@@ -16,6 +16,7 @@ use App\Models\SeatLayout;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
+
 /**
  * The only place a fare is calculated.
  *
