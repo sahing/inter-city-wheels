@@ -449,4 +449,27 @@ class BookingTest extends TestCase
         $apiResponse->assertStatus(200);
         $apiResponse->assertJsonMissing(['name' => 'Bhopal']);
     }
+
+    public function test_guest_login_gate_preserves_route_rider_inputs_fleet_and_server_quote(): void
+    {
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+
+        // 1. Draft must read/restore actual rider input IDs rather than stale non-existent IDs
+        $this->assertStringNotContainsString("getElementById('cab-customer-name')", $js);
+        $this->assertStringNotContainsString("setVal('cab-customer-name'", $js);
+        $this->assertStringContainsString("getElementById('cab-rider-name')", $js);
+        $this->assertStringContainsString("setVal('cab-rider-name'", $js);
+        $this->assertStringContainsString("getElementById('cab-rider-passengers')", $js);
+        $this->assertStringContainsString("setVal('cab-rider-passengers'", $js);
+
+        // 2. Draft must persist & restore Step 1 route inputs, fleet, and authoritative server quote
+        $this->assertStringContainsString("'rental-from-city': snapshotInput('rental-from-city')", $js);
+        $this->assertStringContainsString("'rental-to-city': snapshotInput('rental-to-city')", $js);
+        $this->assertStringContainsString('serverQuote: state.cab.serverQuote || null', $js);
+        $this->assertStringContainsString('await refreshCabQuote()', $js);
+
+        // 3. Location sync must preserve blank placeholder option and never default to 380 km / ₹400 bogus fare
+        $this->assertStringContainsString("sel.innerHTML = '<option value=\"\">Select City</option>'", $js);
+        $this->assertStringNotContainsString("dist: 380, time: \"7h 00m\", toll: 400", $js);
+    }
 }

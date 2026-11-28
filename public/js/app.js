@@ -1627,7 +1627,7 @@ window.syncAllLocationDropdowns = async function (locationsList) {
     const sel = document.getElementById(id);
     if (sel) {
       const currentVal = sel.value;
-      sel.innerHTML = '';
+      sel.innerHTML = '<option value="">Select City</option>';
       locs.filter(l => (l.is_active == 1 || l.is_active === true || l.is_active === '1')).forEach(l => {
         const opt = document.createElement('option');
         opt.value = l.name.toLowerCase().trim();
@@ -1635,6 +1635,15 @@ window.syncAllLocationDropdowns = async function (locationsList) {
         if (opt.value === currentVal) opt.selected = true;
         sel.appendChild(opt);
       });
+      if (!currentVal) {
+        sel.value = '';
+      } else if (sel.value !== currentVal) {
+        const extraOpt = document.createElement('option');
+        extraOpt.value = currentVal;
+        extraOpt.textContent = currentVal.replace(/\b\w/g, c => c.toUpperCase());
+        extraOpt.selected = true;
+        sel.appendChild(extraOpt);
+      }
     }
   });
 
@@ -2971,7 +2980,7 @@ function handleCityChange() {
   state.cab.fromCity = from;
   state.cab.toCity = to;
 
-  if (!from || !to) {
+  if (!from || !to || (from === to && state.cab.tripType !== 'local')) {
     state.cab.distance = 0;
     state.cab.travelTime = '';
     state.cab.tollEstimate = 0;
@@ -2987,7 +2996,7 @@ function handleCityChange() {
   }
 
   const routeKey = `${from}-${to}`;
-  const route = ROUTE_MATRIX[routeKey] || { dist: 380, time: "7h 00m", toll: 400 };
+  const route = ROUTE_MATRIX[routeKey] || { dist: 0, time: '', toll: 0 };
 
   state.cab.distance = route.dist;
   state.cab.travelTime = route.time;
@@ -3192,9 +3201,17 @@ function updateTotalCabFare() {
     addons = Number(serverQuote.addon_fare) || 0;
     discount = Number(serverQuote.discount_fare) || 0;
     total = Number(serverQuote.total_amount) || 0;
+  } else if (!state.cab.fromCity || !state.cab.toCity || Number(dist) <= 0) {
+    baseFare = 0;
+    tolls = 0;
+    extraKmFare = 0;
+    extraKmCount = 0;
+    addons = 0;
+    discount = 0;
+    total = 0;
   } else {
     baseFare = (fleet.baseFareMin || 0) + (dist * fleet.ratePerKm);
-    tolls = state.cab.includeTolls ? (ROUTE_MATRIX[`${state.cab.fromCity}-${state.cab.toCity}`]?.toll || 400) : 0;
+    tolls = state.cab.includeTolls ? (ROUTE_MATRIX[`${state.cab.fromCity}-${state.cab.toCity}`]?.toll || 0) : 0;
     if (state.cab.tripType === 'roundtrip') tolls = tolls * 1.8;
 
     const actKm = Number(state.cab.actualDistanceKm || 0);
@@ -3280,8 +3297,14 @@ function updateTotalCabFare() {
     const fPriceEl = document.getElementById(`fleet-price-${key}`);
     if (fPriceEl) {
       const quoted = serverFleetTotal(key);
-      const fTotal = quoted !== null ? quoted : Math.round(dist * FLEET_TYPES[key].ratePerKm + (state.cab.includeTolls ? 400 : 0));
-      fPriceEl.textContent = `₹${fTotal.toLocaleString('en-IN')}`;
+      if (quoted !== null) {
+        fPriceEl.textContent = `₹${quoted.toLocaleString('en-IN')}`;
+      } else if (!state.cab.fromCity || !state.cab.toCity || Number(dist) <= 0) {
+        fPriceEl.textContent = '—';
+      } else {
+        const fTotal = Math.round(dist * FLEET_TYPES[key].ratePerKm + (state.cab.includeTolls ? (state.cab.tollEstimate || 0) : 0));
+        fPriceEl.textContent = `₹${fTotal.toLocaleString('en-IN')}`;
+      }
     }
   }
 }
@@ -5548,19 +5571,86 @@ window.promptLoginBeforePayment = function (targetStep = 2) {
   try {
     const selectedPayMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value
       || (window.PLATFORM_SETTINGS?.payment_default_option || 'full_online');
+
+    const snapshotInput = (id) => {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      return {
+        value: el.value ?? '',
+        lat: el.dataset ? (el.dataset.lat ?? '') : '',
+        lng: el.dataset ? (el.dataset.lng ?? '') : '',
+      };
+    };
+
+    const dynamicFields = {};
+    document.querySelectorAll('.cab-dynamic-field').forEach(el => {
+      if (el.dataset?.key) dynamicFields[el.dataset.key] = el.value ?? '';
+    });
+
     const draft = {
       targetStep: Number(targetStep) || 0,
       payMode: selectedPayMode,
       tripType: state.cab.tripType || 'oneway',
       fromCity: state.cab.fromCity || '',
       toCity: state.cab.toCity || '',
-      customerName: document.getElementById('cab-customer-name')?.value || '',
-      customerPhone: document.getElementById('cab-customer-phone')?.value || '',
+      selectedFleet: state.cab.selectedFleet || 'sedan',
+      distance: Number(state.cab.distance || 0),
+      travelTime: state.cab.travelTime || '',
+      tollEstimate: Number(state.cab.tollEstimate || 0),
+      includeTolls: state.cab.includeTolls !== false,
+      petFriendly: Boolean(state.cab.petFriendly),
+      nightAllowance: Boolean(state.cab.nightAllowance),
+      luggageCarrier: Boolean(state.cab.luggageCarrier),
+      actualDistanceKm: state.cab.actualDistanceKm ?? null,
+      selectedPriceFields: Array.isArray(state.cab.selectedPriceFields) ? [...state.cab.selectedPriceFields] : [],
+      appliedCoupon: state.cab.appliedCoupon || null,
+      lastAutoCouponCode: state.cab.lastAutoCouponCode || null,
+      disableAutoCoupon: Boolean(state.cab.disableAutoCoupon),
+      discountAmount: Number(state.cab.discountAmount || 0),
+      partPayAgreed: Boolean(state.cab.partPayAgreed),
+      serverQuote: state.cab.serverQuote || null,
+      detectedPickup: state.cab.detectedPickup || null,
+
+      // Hero & route inputs (with GPS coordinates if chosen)
+      inputs: {
+        'rental-from-city': snapshotInput('rental-from-city'),
+        'rental-to-city': snapshotInput('rental-to-city'),
+        'rental-rt-from': snapshotInput('rental-rt-from'),
+        'rental-rt-to': snapshotInput('rental-rt-to'),
+        'rental-rt-pickup-date': snapshotInput('rental-rt-pickup-date'),
+        'rental-rt-pickup-time': snapshotInput('rental-rt-pickup-time'),
+        'rental-rt-return-date': snapshotInput('rental-rt-return-date'),
+        'rental-rt-return-time': snapshotInput('rental-rt-return-time'),
+        'rental-local-city': snapshotInput('rental-local-city'),
+        'rental-local-package': snapshotInput('rental-local-package'),
+        'rental-local-date': snapshotInput('rental-local-date'),
+        'rental-local-time': snapshotInput('rental-local-time'),
+        'rental-airport-name': snapshotInput('rental-airport-name'),
+        'rental-airport-address': snapshotInput('rental-airport-address'),
+        'rental-airport-flight': snapshotInput('rental-airport-flight'),
+        'rental-airport-date': snapshotInput('rental-airport-date'),
+        'rental-airport-time': snapshotInput('rental-airport-time'),
+        'rental-pickup-date': snapshotInput('rental-pickup-date'),
+        'rental-pickup-time': snapshotInput('rental-pickup-time'),
+        'cab-pickup-date': snapshotInput('cab-pickup-date'),
+        'cab-pickup-time': snapshotInput('cab-pickup-time'),
+        'cab-return-date': snapshotInput('cab-return-date'),
+        'cab-actual-km-input': snapshotInput('cab-actual-km-input'),
+        'cab-coupon-input': snapshotInput('cab-coupon-input'),
+      },
+      airportDirection: document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup',
+
+      // Step 3 passenger & address fields
+      customerName: document.getElementById('cab-rider-name')?.value || '',
+      customerPhone: document.getElementById('cab-rider-phone')?.value || '',
+      customerEmail: document.getElementById('cab-rider-email')?.value || '',
+      passengersCount: document.getElementById('cab-rider-passengers')?.value || '',
       pickupLoc: document.getElementById('cab-pickup-address')?.value || '',
       dropLoc: document.getElementById('cab-drop-address')?.value || '',
-      pickupDate: document.getElementById('cab-pickup-date')?.value || '',
-      pickupTime: document.getElementById('cab-pickup-time')?.value || '',
-      returnDate: document.getElementById('cab-return-date')?.value || '',
+      saveToProfile: Boolean(document.getElementById('cab-save-to-profile')?.checked),
+      saveToPassengers: Boolean(document.getElementById('cab-save-to-passengers')?.checked),
+      termsAgree: Boolean(document.getElementById('rental-terms-agree')?.checked),
+      dynamicFields,
       savedAt: Date.now(),
     };
     sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(draft));
@@ -5576,7 +5666,7 @@ window.promptLoginBeforePayment = function (targetStep = 2) {
   showToast('Please sign in before payment so your payment attempts can be tracked.', 'warning');
 };
 
-window.restorePendingPaymentDraft = function () {
+window.restorePendingPaymentDraft = async function () {
   if (!window.isUserLoggedInForPayment()) return;
   let raw = null;
   try {
@@ -5596,17 +5686,119 @@ window.restorePendingPaymentDraft = function () {
   }
   if (!draft || (draft.savedAt && (Date.now() - draft.savedAt) > 30 * 60 * 1000)) return;
 
+  // 1. Restore all Hero & Step 1 route/date/package inputs (+ coordinates)
+  if (draft.inputs && typeof draft.inputs === 'object') {
+    Object.entries(draft.inputs).forEach(([id, meta]) => {
+      const el = document.getElementById(id);
+      if (!el || !meta || typeof meta !== 'object') return;
+      if (meta.value !== undefined && meta.value !== null && meta.value !== '') {
+        el.value = meta.value;
+      }
+      if (el.dataset) {
+        if (meta.lat) el.dataset.lat = meta.lat;
+        if (meta.lng) el.dataset.lng = meta.lng;
+      }
+    });
+  }
+
+  if (draft.airportDirection) {
+    const dirRadio = document.querySelector(`input[name="airport_direction"][value="${draft.airportDirection}"]`);
+    if (dirRadio) dirRadio.checked = true;
+  }
+
+  // 2. Restore state.cab selections & add-on checkboxes
+  state.cab.tripType = draft.tripType || 'oneway';
+  state.cab.fromCity = draft.fromCity || '';
+  state.cab.toCity = draft.toCity || '';
+  if (draft.selectedFleet && FLEET_TYPES[draft.selectedFleet]) {
+    state.cab.selectedFleet = draft.selectedFleet;
+  }
+  state.cab.includeTolls = draft.includeTolls !== false;
+  state.cab.petFriendly = Boolean(draft.petFriendly);
+  state.cab.nightAllowance = Boolean(draft.nightAllowance);
+  state.cab.luggageCarrier = Boolean(draft.luggageCarrier);
+  state.cab.actualDistanceKm = draft.actualDistanceKm ?? null;
+  state.cab.selectedPriceFields = Array.isArray(draft.selectedPriceFields) ? [...draft.selectedPriceFields] : [];
+  state.cab.appliedCoupon = draft.appliedCoupon || null;
+  state.cab.lastAutoCouponCode = draft.lastAutoCouponCode || null;
+  state.cab.disableAutoCoupon = Boolean(draft.disableAutoCoupon);
+  state.cab.partPayAgreed = Boolean(draft.partPayAgreed);
+  state.cab.detectedPickup = draft.detectedPickup || null;
+
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+  setChk('addon-tolls', state.cab.includeTolls);
+  setChk('addon-pet', state.cab.petFriendly);
+  setChk('addon-night', state.cab.nightAllowance);
+  setChk('addon-luggage', state.cab.luggageCarrier);
+  setChk('cab-save-to-profile', draft.saveToProfile);
+  if (typeof draft.saveToPassengers === 'boolean') setChk('cab-save-to-passengers', draft.saveToPassengers);
+  if (typeof draft.termsAgree === 'boolean') setChk('rental-terms-agree', draft.termsAgree);
+
+  // Sync legacy selects cleanly so handleCityChange never picks an arbitrary default city
+  const syncLegacyOption = (id, cityVal) => {
+    const sel = document.getElementById(id);
+    if (!sel || !cityVal) return;
+    const clean = String(cityVal).split(',')[0].trim().toLowerCase();
+    let opt = Array.from(sel.options).find(o => o.value === clean);
+    if (!opt) {
+      opt = document.createElement('option');
+      opt.value = clean;
+      opt.textContent = String(cityVal).split(',')[0].trim();
+      sel.appendChild(opt);
+    }
+    sel.value = clean;
+  };
+  syncLegacyOption('cab-from-city', draft.fromCity);
+  syncLegacyOption('cab-to-city', draft.toCity);
+
+  // 3. Activate the saved trip type tab UI without clobbering serverQuote
+  const tripType = state.cab.tripType || 'oneway';
+  document.querySelectorAll('.rental-type-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.type === tripType);
+  });
+  ['oneway', 'roundtrip', 'local', 'airport'].forEach(p => {
+    const el = document.getElementById(`rental-form-${p}`);
+    if (el) el.style.display = (p === tripType) ? 'block' : 'none';
+  });
+  if (tripType === 'roundtrip' && typeof calculateTripDuration === 'function') {
+    calculateTripDuration();
+  }
+  if (typeof window.updateCabFareConditionsNote === 'function') {
+    window.updateCabFareConditionsNote(tripType);
+  }
+
+  // Re-apply exact cached server quote & distance immediately so Step 3 shows real price right away
+  if (draft.distance) state.cab.distance = Number(draft.distance);
+  if (draft.travelTime) state.cab.travelTime = draft.travelTime;
+  if (draft.tollEstimate) state.cab.tollEstimate = Number(draft.tollEstimate);
+  if (draft.serverQuote) state.cab.serverQuote = draft.serverQuote;
+  state.cab.discountAmount = Number(draft.discountAmount || 0);
+
+  // 4. Restore Step 3 customer details, exact pickup/drop addresses & dynamic fields
   const setVal = (id, val) => {
     const el = document.getElementById(id);
-    if (el && val) el.value = val;
+    if (el && val !== undefined && val !== null && val !== '') el.value = val;
   };
-  setVal('cab-customer-name', draft.customerName);
-  setVal('cab-customer-phone', draft.customerPhone);
+  setVal('cab-rider-name', draft.customerName);
+  setVal('cab-rider-phone', draft.customerPhone);
+  setVal('cab-rider-email', draft.customerEmail);
+  setVal('cab-rider-passengers', draft.passengersCount);
   setVal('cab-pickup-address', draft.pickupLoc);
   setVal('cab-drop-address', draft.dropLoc);
-  setVal('cab-pickup-date', draft.pickupDate);
-  setVal('cab-pickup-time', draft.pickupTime);
-  setVal('cab-return-date', draft.returnDate);
+
+  if (draft.dynamicFields && typeof draft.dynamicFields === 'object') {
+    document.querySelectorAll('.cab-dynamic-field').forEach(el => {
+      const k = el.dataset?.key;
+      if (k && Object.prototype.hasOwnProperty.call(draft.dynamicFields, k)) {
+        el.value = draft.dynamicFields[k];
+      }
+    });
+  }
+
+  // Restore selected fleet summary image & title
+  const fData = FLEET_TYPES[state.cab.selectedFleet] || FLEET_TYPES.suv;
+  const imgEl = document.getElementById('summary-vehicle-img');
+  if (imgEl && fData && fData.image) imgEl.src = fData.image;
 
   if (draft.payMode) {
     const modeRadio = document.querySelector(`input[name="rental_pay_mode"][value="${draft.payMode}"]`);
@@ -5615,12 +5807,18 @@ window.restorePendingPaymentDraft = function () {
 
   if (typeof switchTab === 'function') switchTab('cabs');
   if (typeof goToCabStep === 'function') goToCabStep(3);
+  if (typeof updateRouteRecapTexts === 'function') updateRouteRecapTexts();
   if (typeof updateTotalCabFare === 'function') updateTotalCabFare();
 
+  // Re-fetch authoritative quote now that the user is signed in (preserves entered addresses & rider details)
+  if (typeof refreshCabQuote === 'function') {
+    try {
+      await refreshCabQuote();
+    } catch (_) { }
+  }
+
   if (draft.targetStep > 0 && typeof window.openCheckoutPaymentStepModal === 'function') {
-    window.setTimeout(() => {
-      window.openCheckoutPaymentStepModal(draft.targetStep, true);
-    }, 120);
+    window.openCheckoutPaymentStepModal(draft.targetStep, true);
   }
 };
 
