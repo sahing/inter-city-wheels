@@ -21,6 +21,58 @@
     return meta ? meta.getAttribute('content') : null;
   }
 
+  window.syncCsrfToken = function (token) {
+    if (!token) return;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) meta.setAttribute('content', token);
+    document.querySelectorAll('input[name="_token"]').forEach(el => {
+      el.value = token;
+    });
+  };
+
+  let pendingCsrfRefresh = null;
+  window.refreshCsrfToken = async function () {
+    if (pendingCsrfRefresh) return pendingCsrfRefresh;
+    pendingCsrfRefresh = (async () => {
+      try {
+        const res = await originalFetch('/api/csrf-token', {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { 'Accept': 'application/json', 'Cache-Control': 'no-store' },
+        });
+        if (!res.ok) return csrfToken();
+        const data = await res.json();
+        if (data && data.csrf_token) {
+          window.syncCsrfToken(data.csrf_token);
+          return data.csrf_token;
+        }
+      } catch (_) {
+        // Ignore network errors and keep current token
+      } finally {
+        pendingCsrfRefresh = null;
+      }
+      return csrfToken();
+    })();
+    return pendingCsrfRefresh;
+  };
+
+  // Sync CSRF token if restored from bfcache or returning from another tab
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    let lastFocusSync = 0;
+    window.addEventListener('pageshow', (e) => {
+      if (e && e.persisted) {
+        window.refreshCsrfToken();
+      }
+    });
+    window.addEventListener('focus', () => {
+      const now = Date.now();
+      if (now - lastFocusSync > 15000) {
+        lastFocusSync = now;
+        window.refreshCsrfToken();
+      }
+    });
+  }
+
   function isSameOriginRequest(input) {
     const rawUrl = typeof input === 'string'
       ? input
@@ -38,7 +90,7 @@
     }
   }
 
-  window.fetch = function (input, init) {
+  window.fetch = async function (input, init) {
     const method = String(
       (init && init.method) || (typeof input === 'object' && input && input.method) || 'GET'
     ).toUpperCase();
@@ -51,21 +103,36 @@
     }
 
     const token = csrfToken();
-    if (!token) {
-      return originalFetch(input, init);
-    }
-
     const options = Object.assign({}, init || {});
+    if (!options.credentials) {
+      options.credentials = 'same-origin';
+    }
     const headers = new Headers(
       options.headers || (typeof input === 'object' && input ? input.headers : undefined)
     );
 
-    if (!headers.has('X-CSRF-TOKEN')) headers.set('X-CSRF-TOKEN', token);
+    if (token) {
+      headers.set('X-CSRF-TOKEN', token);
+    }
     if (!headers.has('X-Requested-With')) headers.set('X-Requested-With', 'XMLHttpRequest');
 
     options.headers = headers;
 
-    return originalFetch(input, options);
+    const response = await originalFetch(input, options);
+    if (response.status === 419 && !options._csrfRetried && !(input instanceof Request)) {
+      const freshToken = await window.refreshCsrfToken();
+      if (freshToken) {
+        const retryHeaders = new Headers(options.headers);
+        retryHeaders.set('X-CSRF-TOKEN', freshToken);
+        const retryOptions = Object.assign({}, options, {
+          headers: retryHeaders,
+          _csrfRetried: true,
+        });
+        return originalFetch(input, retryOptions);
+      }
+    }
+
+    return response;
   };
 })();
 
@@ -4680,6 +4747,14 @@ function openPaymentModal(sourceType) {
     const fromName = CITY_DATABASE[state.cab.fromCity]?.name || state.cab.fromCity || 'Origin';
     const toName = CITY_DATABASE[state.cab.toCity]?.name || state.cab.toCity || 'Destination';
     summary = `Outstation Cab: ${fromName} → ${toName}`;
+  }
+
+  const cashBtn = document.getElementById('payment-modal-cash-btn');
+  if (cashBtn) {
+    const cashAllowed = String(window.PLATFORM_SETTINGS?.payment_show_cash ?? '1') === '1';
+    cashBtn.style.display = cashAllowed ? 'flex' : 'none';
+    cashBtn.hidden = !cashAllowed;
+    cashBtn.disabled = !cashAllowed;
   }
 
   document.getElementById('payment-modal-amount').textContent = `₹${amount.toLocaleString('en-IN')}`;
@@ -15558,8 +15633,10 @@ window.approveDriverVehicle = async function (id) {
         const balAmount = Math.max(0, roundedTotal - advAmount);
         const checkedMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value || 'full_online';
         const isRzpActive = String(settings.razorpay_active || '0') === '1';
-        const showManualUpi = true;
+        const showFullOnline = String(settings.payment_show_full_online ?? '1') === '1';
+        const showFullUpi = String(settings.payment_show_full_upi ?? '1') === '1';
         const cashAllowed = String(settings.payment_show_cash ?? '1') === '1';
+        const showManualUpi = showFullUpi || (!isRzpActive && !cashAllowed) || (!isRzpActive && showFullOnline);
 
         return {
           settings,
@@ -15627,19 +15704,47 @@ window.approveDriverVehicle = async function (id) {
         const rzpCard = document.getElementById('step-method-razorpay-card');
         const upiCard = document.getElementById('step-method-manual-upi-card');
         const driverCollectOpt = document.getElementById('step-modal-driver-collect-opt');
-        if (rzpCard) rzpCard.style.display = snap.isRzpActive ? 'flex' : 'none';
-        if (upiCard) upiCard.style.display = snap.showManualUpi ? 'flex' : 'none';
-        if (driverCollectOpt) driverCollectOpt.style.display = (snap.cashAllowed && !isPartPay) ? 'flex' : 'none';
+        const showDriverCollect = Boolean(snap.cashAllowed && !isPartPay);
+        if (rzpCard) {
+          rzpCard.style.display = snap.isRzpActive ? 'flex' : 'none';
+          rzpCard.hidden = !snap.isRzpActive;
+        }
+        if (upiCard) {
+          upiCard.style.display = snap.showManualUpi ? 'flex' : 'none';
+          upiCard.hidden = !snap.showManualUpi;
+        }
+        if (driverCollectOpt) {
+          driverCollectOpt.style.display = showDriverCollect ? 'flex' : 'none';
+          driverCollectOpt.hidden = !showDriverCollect;
+        }
+
+        const rzpRadio = document.getElementById('step-channel-razorpay');
+        const upiRadio = document.getElementById('step-channel-manual-upi');
+        const driverRadio = document.getElementById('step-channel-driver-collect');
+        if (rzpRadio) {
+          rzpRadio.disabled = !snap.isRzpActive;
+          if (!snap.isRzpActive) rzpRadio.checked = false;
+        }
+        if (upiRadio) {
+          upiRadio.disabled = !snap.showManualUpi;
+          if (!snap.showManualUpi) upiRadio.checked = false;
+        }
+        if (driverRadio) {
+          driverRadio.disabled = !showDriverCollect;
+          if (!showDriverCollect) driverRadio.checked = false;
+        }
 
         // Default selected channel on Screen 2
-        const preferredChannel = snap.isRzpActive ? 'razorpay' : 'manual_upi';
+        const preferredChannel = snap.isRzpActive
+          ? 'razorpay'
+          : (snap.showManualUpi ? 'manual_upi' : (showDriverCollect ? 'driver_collect' : 'manual_upi'));
         const currentSelected = document.querySelector('input[name="step_payment_channel"]:checked')?.value;
         const activeChannelValid = (currentSelected === 'razorpay' && snap.isRzpActive)
           || (currentSelected === 'manual_upi' && snap.showManualUpi)
-          || (currentSelected === 'driver_collect' && snap.cashAllowed && !isPartPay);
+          || (currentSelected === 'driver_collect' && showDriverCollect);
         const targetChannel = (step === 2 && !activeChannelValid) ? preferredChannel : (currentSelected || preferredChannel);
         const channelRadio = document.querySelector(`input[name="step_payment_channel"][value="${targetChannel}"]`);
-        if (channelRadio) channelRadio.checked = true;
+        if (channelRadio && !channelRadio.disabled) channelRadio.checked = true;
 
         // Populate Screen 3 (QR Code + UPI ID + Touch & Open UPI App) & Screen 4 (UTR Entry & Verification)
         const upiId = (snap.settings.upi_id || 'intercitywheels@upi').trim();
@@ -15743,9 +15848,12 @@ window.approveDriverVehicle = async function (id) {
           if (agreedBadge) agreedBadge.style.display = 'block';
         }
 
-        let chosen = document.querySelector('input[name="step_payment_channel"]:checked')?.value || 'manual_upi';
-        if (chosen === 'razorpay' && !snap.isRzpActive) chosen = 'manual_upi';
-        if (chosen === 'driver_collect' && (!snap.cashAllowed || snap.checkedMode === 'part_pay')) chosen = 'manual_upi';
+        let chosen = document.querySelector('input[name="step_payment_channel"]:checked')?.value || (snap.isRzpActive ? 'razorpay' : 'manual_upi');
+        if (chosen === 'razorpay' && !snap.isRzpActive) chosen = snap.showManualUpi ? 'manual_upi' : 'driver_collect';
+        if (chosen === 'manual_upi' && !snap.showManualUpi && snap.isRzpActive) chosen = 'razorpay';
+        if (chosen === 'driver_collect' && (!snap.cashAllowed || snap.checkedMode === 'part_pay')) {
+          chosen = snap.isRzpActive ? 'razorpay' : 'manual_upi';
+        }
 
         state.cab._stepPaymentChannel = chosen;
 

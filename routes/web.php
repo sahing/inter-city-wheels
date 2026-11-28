@@ -104,6 +104,13 @@ Route::get('/health', function () {
 */
 
 Route::prefix('api')->group(function () {
+    Route::get('/csrf-token', function () {
+        return response()->json([
+            'success' => true,
+            'csrf_token' => csrf_token(),
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    })->name('api.csrf.token');
+
     Route::get('/routes/calculate', [RouteCalculationController::class, 'calculate'])->name('api.routes.calculate');
     Route::get('/locations/search', [LocationSearchController::class, 'search'])->name('api.locations.search');
     Route::get('/locations/detect', [LocationSearchController::class, 'detect'])->name('api.locations.detect');

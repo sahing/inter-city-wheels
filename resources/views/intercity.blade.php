@@ -986,6 +986,7 @@
                                 ? 'part_pay'
                                 : ($showFullOnline ? 'full_online' : 'part_pay');
                             $isRazorpayActive = ($paySettings['razorpay_active'] ?? '0') === '1';
+                            $isManualUpiActive = $showFullUpi || (! $isRazorpayActive && ! $showCash) || (! $isRazorpayActive && $showFullOnline);
                         @endphp
                         <!-- First Screen: Simple Two-Option Payment Selection (Full Payment vs Partial Payment) -->
                         <div id="checkout-payment-modes-box" style="margin-top:14px; background:#f8fafc; border-radius:8px; padding:12px; border:1px solid #e2e8f0; color-scheme:light; accent-color:#0f172a;">
@@ -5766,8 +5767,6 @@
                                                         {{ $rzpSecretSet ? '(Saved — leave blank to keep)' : '(Required for Razorpay)' }}
                                                     </span>
                                                 </label>
-                                                <input type="password" id="setting-razorpay-key-secret" class="form-control" value="" autocomplete="new-password" placeholder="{{ $rzpSecretSet ? '••••••••••••••••••••' : 'Enter Razorpay Key Secret' }}">
-                                            </div>
                                             <div class="form-group" style="margin-bottom:0;">
                                                 <label class="form-label" for="setting-razorpay-display-name">Checkout Business Name</label>
                                                 <input type="text" id="setting-razorpay-display-name" class="form-control" value="{{ $rzpDisplayName }}" placeholder="Intercity Wheels">
@@ -7268,8 +7267,8 @@
                 <fieldset style="border:0; padding:0; margin:0;">
                     <legend style="font-size:11.5px; font-weight:800; color:#334155; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px; padding:0;">Select How You Want to Pay</legend>
                     <div style="display:flex; flex-direction:column; gap:10px;">
-                        <label id="step-method-razorpay-card" style="display:{{ $isRazorpayActive ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-razorpay">
-                            <input type="radio" id="step-channel-razorpay" name="step_payment_channel" value="razorpay" {{ $isRazorpayActive ? 'checked' : '' }} style="width:18px; height:18px; flex-shrink:0;">
+                        <label id="step-method-razorpay-card" style="display:{{ $isRazorpayActive ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-razorpay"{{ ! $isRazorpayActive ? ' hidden aria-hidden="true"' : '' }}>
+                            <input type="radio" id="step-channel-razorpay" name="step_payment_channel" value="razorpay" {{ $isRazorpayActive ? 'checked' : '' }} {{ ! $isRazorpayActive ? 'disabled' : '' }} style="width:18px; height:18px; flex-shrink:0;">
                             <div style="flex:1;">
                                 <div style="font-size:13.5px; font-weight:800; color:#0f172a;">Payment Gateway (Razorpay)</div>
                                 <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Instant UPI, Card, NetBanking &amp; Wallets — verified automatically</div>
@@ -7277,8 +7276,8 @@
                             <span class="material-symbols-outlined" style="color:#0284c7;">verified_user</span>
                         </label>
 
-                        <label id="step-method-manual-upi-card" style="display:flex; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-manual-upi">
-                            <input type="radio" id="step-channel-manual-upi" name="step_payment_channel" value="manual_upi" {{ !$isRazorpayActive ? 'checked' : '' }} style="width:18px; height:18px; flex-shrink:0;">
+                        <label id="step-method-manual-upi-card" style="display:{{ $isManualUpiActive ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-manual-upi"{{ ! $isManualUpiActive ? ' hidden aria-hidden="true"' : '' }}>
+                            <input type="radio" id="step-channel-manual-upi" name="step_payment_channel" value="manual_upi" {{ (! $isRazorpayActive && $isManualUpiActive) ? 'checked' : '' }} {{ ! $isManualUpiActive ? 'disabled' : '' }} style="width:18px; height:18px; flex-shrink:0;">
                             <div style="flex:1;">
                                 <div style="font-size:13.5px; font-weight:800; color:#0f172a;">Manual UPI Mode (QR &amp; UPI ID)</div>
                                 <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Show QR / UPI ID / Open UPI App, then submit UTR for verification</div>
@@ -7286,8 +7285,8 @@
                             <span class="material-symbols-outlined" style="color:#d49b4c;">qr_code_2</span>
                         </label>
 
-                        <label id="step-modal-driver-collect-opt" style="display:{{ $showCash ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-driver-collect">
-                            <input type="radio" id="step-channel-driver-collect" name="step_payment_channel" value="driver_collect" style="width:18px; height:18px; flex-shrink:0;">
+                        <label id="step-modal-driver-collect-opt" style="display:{{ $showCash ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-driver-collect"{{ ! $showCash ? ' hidden aria-hidden="true"' : '' }}>
+                            <input type="radio" id="step-channel-driver-collect" name="step_payment_channel" value="driver_collect" {{ ! $showCash ? 'disabled' : '' }} style="width:18px; height:18px; flex-shrink:0;">
                             <div style="flex:1;">
                                 <div style="font-size:13.5px; font-weight:800; color:#0f172a;">Pay Driver on Completion</div>
                                 <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Driver collects full fare when drive completes</div>
@@ -7430,7 +7429,7 @@
                     <span class="material-symbols-outlined" style="color:#6366f1;">account_balance</span>
                     <span>NetBanking (HDFC, ICICI, SBI)</span>
                 </button>
-                <button type="button" class="btn btn-outline btn-block" style="justify-content:flex-start; height:48px;" onclick="confirmMockPayment('Cash to Chauffeur')">
+                <button type="button" id="payment-modal-cash-btn" class="btn btn-outline btn-block" style="justify-content:flex-start; height:48px; display:{{ $showCash ? 'flex' : 'none' }};" onclick="confirmMockPayment('Cash to Chauffeur')"{{ ! $showCash ? ' hidden disabled' : '' }}>
                     <span class="material-symbols-outlined" style="color:#16a34a;">payments</span>
                     <span>Pay Later (Cash or UPI at Pickup)</span>
                 </button>

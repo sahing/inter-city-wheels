@@ -690,4 +690,32 @@ class UpiAndDriverCollectionPaymentTest extends TestCase
             ->assertJsonPath('booking.payment_status', 'paid')
             ->assertJsonPath('booking.status', 'Confirmed');
     }
+
+    public function test_manual_and_razorpay_channels_only_display_when_active_and_cash_disabled_disables_driver_collect_controls(): void
+    {
+        // 1. Cash off, Full UPI off, Razorpay active -> ONLY Razorpay visible; Manual UPI & Driver Collect hidden/disabled
+        PlatformSetting::set('payment_show_full_online', '1');
+        PlatformSetting::set('payment_show_part_pay', '1');
+        PlatformSetting::set('payment_show_full_upi', '0');
+        PlatformSetting::set('payment_show_cash', '0');
+        PlatformSetting::set('payment_gateway', 'razorpay');
+        PlatformSetting::set('razorpay_key_id', 'rzp_test_only');
+        PlatformSetting::set('razorpay_key_secret', 'rzp_secret_only');
+
+        $rzpOnlyHtml = $this->actingAs($this->customer)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="step-method-razorpay-card" style="display:flex;', $rzpOnlyHtml);
+        $this->assertStringContainsString('id="step-method-manual-upi-card" style="display:none;', $rzpOnlyHtml);
+        $this->assertStringContainsString('id="step-modal-driver-collect-opt" style="display:none;', $rzpOnlyHtml);
+        $this->assertStringContainsString('id="step-channel-driver-collect" name="step_payment_channel" value="driver_collect" disabled', $rzpOnlyHtml);
+        $this->assertStringContainsString('id="payment-modal-cash-btn"', $rzpOnlyHtml);
+        $this->assertStringContainsString('display:none;" onclick="confirmMockPayment(\'Cash to Chauffeur\')" hidden disabled', $rzpOnlyHtml);
+
+        // 2. Cash off, Full UPI on, Razorpay active -> BOTH Razorpay and Manual UPI visible; Driver Collect still hidden/disabled
+        PlatformSetting::set('payment_show_full_upi', '1');
+
+        $bothHtml = $this->actingAs($this->customer)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="step-method-razorpay-card" style="display:flex;', $bothHtml);
+        $this->assertStringContainsString('id="step-method-manual-upi-card" style="display:flex;', $bothHtml);
+        $this->assertStringContainsString('id="step-modal-driver-collect-opt" style="display:none;', $bothHtml);
+    }
 }

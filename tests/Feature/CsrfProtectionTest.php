@@ -91,4 +91,62 @@ class CsrfProtectionTest extends TestCase
             ->assertStatus(200)
             ->assertSee('name="csrf-token"', false);
     }
+
+    public function test_csrf_token_endpoint_refreshes_session_token_for_manual_upi_booking(): void
+    {
+        $this->actingAsRealBrowserApp();
+
+        $customer = User::where('role', 'customer')->firstOrFail();
+
+        // Stale token rejected with 419
+        $this->actingAs($customer)
+            ->withSession(['_token' => 'fresh-session-token'])
+            ->withHeader('X-CSRF-TOKEN', 'stale-token')
+            ->postJson('/api/bookings', [
+                'service_type' => 'cab',
+                'trip_type' => 'oneway',
+                'from_city' => 'Pune',
+                'to_city' => 'Goa',
+                'pickup_location' => 'Baner',
+                'drop_location' => 'Panjim',
+                'customer_name' => 'Manual UPI Rider',
+                'customer_phone' => '+91 90000 12346',
+                'payment_mode' => 'full_online',
+                'payment_channel' => 'manual_upi',
+                'upi_utr' => 'UTR99887766',
+            ])->assertStatus(419);
+
+        // /api/csrf-token returns the active session token, which succeeds for Manual UPI full payment
+        $tokenRes = $this->actingAs($customer)
+            ->withSession(['_token' => 'fresh-session-token'])
+            ->getJson('/api/csrf-token')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $freshToken = (string) $tokenRes->json('csrf_token');
+        $this->assertNotSame('', $freshToken);
+
+        $this->actingAs($customer)
+            ->withSession(['_token' => $freshToken])
+            ->withHeader('X-CSRF-TOKEN', $freshToken)
+            ->postJson('/api/bookings', [
+                'service_type' => 'cab',
+                'trip_type' => 'oneway',
+                'from_city' => 'Pune',
+                'to_city' => 'Goa',
+                'pickup_location' => 'Baner',
+                'drop_location' => 'Panjim',
+                'customer_name' => 'Manual UPI Rider',
+                'customer_phone' => '+91 90000 12346',
+                'payment_mode' => 'full_online',
+                'payment_channel' => 'manual_upi',
+                'upi_utr' => 'UTR99887766',
+            ])->assertOk()
+            ->assertJsonPath('booking.payment_gateway', 'upi_manual')
+            ->assertJsonPath('booking.upi_utr', 'UTR99887766');
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('refreshCsrfToken', $jsContent);
+        $this->assertStringContainsString('response.status === 419', $jsContent);
+    }
 }
