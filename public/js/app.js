@@ -604,6 +604,12 @@ function initCabsModule() {
     fromSelect.addEventListener('change', handleCityChange);
     toSelect.addEventListener('change', handleCityChange);
   }
+  if (pickupAddr) {
+    pickupAddr.addEventListener('input', () => { delete pickupAddr.dataset.autoSynced; });
+  }
+  if (dropAddr) {
+    dropAddr.addEventListener('input', () => { delete dropAddr.dataset.autoSynced; });
+  }
 
   if (swapBtn) {
     swapBtn.addEventListener('click', () => {
@@ -759,10 +765,6 @@ window.syncRentalFromCity = function (val) {
     }
     legacySelect.value = clean;
   }
-  const pickupAddr = document.getElementById('cab-pickup-address');
-  if (pickupAddr && !pickupAddr.value.trim()) {
-    pickupAddr.value = val.trim();
-  }
   updateRentalRouteStats();
 };
 
@@ -787,10 +789,6 @@ window.syncRentalToCity = function (val) {
       legacySelect.appendChild(opt);
     }
     legacySelect.value = clean;
-  }
-  const dropAddr = document.getElementById('cab-drop-address');
-  if (dropAddr && !dropAddr.value.trim()) {
-    dropAddr.value = val.trim();
   }
   updateRentalRouteStats();
 };
@@ -2375,12 +2373,15 @@ window.selectRentalVehicle = function (fleetKey) {
     const detected = state.cab.detectedPickup;
     if (detected && fromVal && detected.cityFormatted === fromVal && detected.displayName) {
       pInput.value = detected.displayName;
-    } else if (!pInput.value.trim() && fromVal) {
+      pInput.dataset.autoSynced = '1';
+    } else if ((!pInput.value.trim() || pInput.dataset.autoSynced === '1') && fromVal) {
       pInput.value = fromVal.includes('Sector') || fromVal.includes('Bay') || fromVal.includes('Terminal') ? fromVal : `${fromVal} Area`;
+      pInput.dataset.autoSynced = '1';
     }
   }
-  if (dInput && !dInput.value.trim() && toVal) {
+  if (dInput && (!dInput.value.trim() || dInput.dataset.autoSynced === '1') && toVal) {
     dInput.value = toVal.includes('Sector') || toVal.includes('Bay') || toVal.includes('Terminal') ? toVal : `${toVal} Landmark`;
+    dInput.dataset.autoSynced = '1';
   }
 
   // The selected fleet is part of the quote request, so refresh it before the
@@ -5267,6 +5268,19 @@ window.resendOtp = function () {
   handleSendOtp();
 };
 
+function buildSameOriginAuthUrl(rawTargetUrl) {
+  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive();
+  }
+  try {
+    const parsed = new URL(rawTargetUrl || '/', window.location.origin);
+    parsed.searchParams.set('auth', String(Date.now()));
+    return `${window.location.origin}${parsed.pathname}${parsed.search}`;
+  } catch (_) {
+    return '/?auth=' + Date.now();
+  }
+}
+
 window.handleVerifyOtp = async function (event) {
   if (event) event.preventDefault();
   const phoneInput = document.getElementById('login-otp-phone');
@@ -5306,9 +5320,7 @@ window.handleVerifyOtp = async function (event) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      const targetUrl = data.redirect_url || '/';
-      const sep = targetUrl.includes('?') ? '&' : '?';
-      window.location.replace(targetUrl + sep + 'auth=' + Date.now());
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
     } else {
       showToast(data.message || 'OTP verification failed.', 'danger');
       if (verifyBtn) {
@@ -5398,9 +5410,7 @@ window.handleFormRegister = async function (event) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      const targetUrl = data.redirect_url || '/';
-      const sep = targetUrl.includes('?') ? '&' : '?';
-      window.location.replace(targetUrl + sep + 'auth=' + Date.now());
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
     } else {
       const errorMsg = data.errors ? Object.values(data.errors).flat().join(' ') : (data.message || 'Registration failed.');
       showToast(errorMsg, 'warning');
@@ -5494,9 +5504,7 @@ window.handleFormLogin = async function (event) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      const targetUrl = data.redirect_url || '/';
-      const sep = targetUrl.includes('?') ? '&' : '?';
-      window.location.replace(targetUrl + sep + 'auth=' + Date.now());
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
     } else {
       showToast(data.message || 'Authentication failed. Please verify credentials.', 'warning');
       if (submitBtn) {
@@ -5545,9 +5553,7 @@ window.quickDemoLogin = async function (role) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      const targetUrl = data.redirect_url || '/';
-      const sep = targetUrl.includes('?') ? '&' : '?';
-      window.location.replace(targetUrl + sep + 'auth=' + Date.now());
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
     } else {
       showToast(data.message || 'Demo login failed.', 'warning');
     }
@@ -5567,93 +5573,113 @@ window.isUserLoggedInForPayment = function () {
   return Boolean((window.INTERCITY_AUTH && window.INTERCITY_AUTH.authenticated) || window.CURRENT_USER);
 };
 
+window.captureCurrentBookingDraft = function (targetStep = 0) {
+  const selectedPayMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value
+    || (window.PLATFORM_SETTINGS?.payment_default_option || 'full_online');
+
+  const snapshotInput = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    return {
+      value: el.value ?? '',
+      lat: el.dataset ? (el.dataset.lat ?? '') : '',
+      lng: el.dataset ? (el.dataset.lng ?? '') : '',
+    };
+  };
+
+  const dynamicFields = {};
+  document.querySelectorAll('.cab-dynamic-field').forEach(el => {
+    if (el.dataset?.key) dynamicFields[el.dataset.key] = el.value ?? '';
+  });
+
+  return {
+    targetStep: Number(targetStep) || 0,
+    currentStep: Number(state.cab.currentStep || 1),
+    payMode: selectedPayMode,
+    tripType: state.cab.tripType || 'oneway',
+    fromCity: state.cab.fromCity || '',
+    toCity: state.cab.toCity || '',
+    selectedFleet: state.cab.selectedFleet || 'sedan',
+    distance: Number(state.cab.distance || 0),
+    travelTime: state.cab.travelTime || '',
+    tollEstimate: Number(state.cab.tollEstimate || 0),
+    includeTolls: state.cab.includeTolls !== false,
+    petFriendly: Boolean(state.cab.petFriendly),
+    nightAllowance: Boolean(state.cab.nightAllowance),
+    luggageCarrier: Boolean(state.cab.luggageCarrier),
+    actualDistanceKm: state.cab.actualDistanceKm ?? null,
+    selectedPriceFields: Array.isArray(state.cab.selectedPriceFields) ? [...state.cab.selectedPriceFields] : [],
+    appliedCoupon: state.cab.appliedCoupon || null,
+    lastAutoCouponCode: state.cab.lastAutoCouponCode || null,
+    disableAutoCoupon: Boolean(state.cab.disableAutoCoupon),
+    discountAmount: Number(state.cab.discountAmount || 0),
+    partPayAgreed: Boolean(state.cab.partPayAgreed),
+    serverQuote: state.cab.serverQuote || null,
+    detectedPickup: state.cab.detectedPickup || null,
+
+    // Hero & route inputs (with GPS coordinates if chosen)
+    inputs: {
+      'rental-from-city': snapshotInput('rental-from-city'),
+      'rental-to-city': snapshotInput('rental-to-city'),
+      'rental-rt-from': snapshotInput('rental-rt-from'),
+      'rental-rt-to': snapshotInput('rental-rt-to'),
+      'rental-rt-pickup-date': snapshotInput('rental-rt-pickup-date'),
+      'rental-rt-pickup-time': snapshotInput('rental-rt-pickup-time'),
+      'rental-rt-return-date': snapshotInput('rental-rt-return-date'),
+      'rental-rt-return-time': snapshotInput('rental-rt-return-time'),
+      'rental-local-city': snapshotInput('rental-local-city'),
+      'rental-local-package': snapshotInput('rental-local-package'),
+      'rental-local-date': snapshotInput('rental-local-date'),
+      'rental-local-time': snapshotInput('rental-local-time'),
+      'rental-airport-name': snapshotInput('rental-airport-name'),
+      'rental-airport-address': snapshotInput('rental-airport-address'),
+      'rental-airport-flight': snapshotInput('rental-airport-flight'),
+      'rental-airport-date': snapshotInput('rental-airport-date'),
+      'rental-airport-time': snapshotInput('rental-airport-time'),
+      'rental-pickup-date': snapshotInput('rental-pickup-date'),
+      'rental-pickup-time': snapshotInput('rental-pickup-time'),
+      'cab-pickup-date': snapshotInput('cab-pickup-date'),
+      'cab-pickup-time': snapshotInput('cab-pickup-time'),
+      'cab-return-date': snapshotInput('cab-return-date'),
+      'cab-actual-km-input': snapshotInput('cab-actual-km-input'),
+      'cab-coupon-input': snapshotInput('cab-coupon-input'),
+    },
+    airportDirection: document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup',
+
+    // Step 3 passenger & address fields
+    customerName: document.getElementById('cab-rider-name')?.value || '',
+    customerPhone: document.getElementById('cab-rider-phone')?.value || '',
+    customerEmail: document.getElementById('cab-rider-email')?.value || '',
+    passengersCount: document.getElementById('cab-rider-passengers')?.value || '',
+    pickupLoc: document.getElementById('cab-pickup-address')?.value || '',
+    dropLoc: document.getElementById('cab-drop-address')?.value || '',
+    saveToProfile: Boolean(document.getElementById('cab-save-to-profile')?.checked),
+    saveToPassengers: Boolean(document.getElementById('cab-save-to-passengers')?.checked),
+    termsAgree: Boolean(document.getElementById('rental-terms-agree')?.checked),
+    dynamicFields,
+    savedAt: Date.now(),
+  };
+};
+
+window.saveCheckoutDraftBeforeAuthIfActive = function () {
+  try {
+    if (sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY)) return;
+    const stepNow = Number(state.cab.currentStep || 1);
+    const hasRouteText = Boolean(
+      document.getElementById('rental-from-city')?.value?.trim()
+      || document.getElementById('rental-rt-from')?.value?.trim()
+      || document.getElementById('rental-local-city')?.value?.trim()
+      || document.getElementById('rental-airport-address')?.value?.trim()
+    );
+    if (stepNow >= 2 || hasRouteText) {
+      sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(window.captureCurrentBookingDraft(0)));
+    }
+  } catch (_) { }
+};
+
 window.promptLoginBeforePayment = function (targetStep = 2) {
   try {
-    const selectedPayMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value
-      || (window.PLATFORM_SETTINGS?.payment_default_option || 'full_online');
-
-    const snapshotInput = (id) => {
-      const el = document.getElementById(id);
-      if (!el) return null;
-      return {
-        value: el.value ?? '',
-        lat: el.dataset ? (el.dataset.lat ?? '') : '',
-        lng: el.dataset ? (el.dataset.lng ?? '') : '',
-      };
-    };
-
-    const dynamicFields = {};
-    document.querySelectorAll('.cab-dynamic-field').forEach(el => {
-      if (el.dataset?.key) dynamicFields[el.dataset.key] = el.value ?? '';
-    });
-
-    const draft = {
-      targetStep: Number(targetStep) || 0,
-      payMode: selectedPayMode,
-      tripType: state.cab.tripType || 'oneway',
-      fromCity: state.cab.fromCity || '',
-      toCity: state.cab.toCity || '',
-      selectedFleet: state.cab.selectedFleet || 'sedan',
-      distance: Number(state.cab.distance || 0),
-      travelTime: state.cab.travelTime || '',
-      tollEstimate: Number(state.cab.tollEstimate || 0),
-      includeTolls: state.cab.includeTolls !== false,
-      petFriendly: Boolean(state.cab.petFriendly),
-      nightAllowance: Boolean(state.cab.nightAllowance),
-      luggageCarrier: Boolean(state.cab.luggageCarrier),
-      actualDistanceKm: state.cab.actualDistanceKm ?? null,
-      selectedPriceFields: Array.isArray(state.cab.selectedPriceFields) ? [...state.cab.selectedPriceFields] : [],
-      appliedCoupon: state.cab.appliedCoupon || null,
-      lastAutoCouponCode: state.cab.lastAutoCouponCode || null,
-      disableAutoCoupon: Boolean(state.cab.disableAutoCoupon),
-      discountAmount: Number(state.cab.discountAmount || 0),
-      partPayAgreed: Boolean(state.cab.partPayAgreed),
-      serverQuote: state.cab.serverQuote || null,
-      detectedPickup: state.cab.detectedPickup || null,
-
-      // Hero & route inputs (with GPS coordinates if chosen)
-      inputs: {
-        'rental-from-city': snapshotInput('rental-from-city'),
-        'rental-to-city': snapshotInput('rental-to-city'),
-        'rental-rt-from': snapshotInput('rental-rt-from'),
-        'rental-rt-to': snapshotInput('rental-rt-to'),
-        'rental-rt-pickup-date': snapshotInput('rental-rt-pickup-date'),
-        'rental-rt-pickup-time': snapshotInput('rental-rt-pickup-time'),
-        'rental-rt-return-date': snapshotInput('rental-rt-return-date'),
-        'rental-rt-return-time': snapshotInput('rental-rt-return-time'),
-        'rental-local-city': snapshotInput('rental-local-city'),
-        'rental-local-package': snapshotInput('rental-local-package'),
-        'rental-local-date': snapshotInput('rental-local-date'),
-        'rental-local-time': snapshotInput('rental-local-time'),
-        'rental-airport-name': snapshotInput('rental-airport-name'),
-        'rental-airport-address': snapshotInput('rental-airport-address'),
-        'rental-airport-flight': snapshotInput('rental-airport-flight'),
-        'rental-airport-date': snapshotInput('rental-airport-date'),
-        'rental-airport-time': snapshotInput('rental-airport-time'),
-        'rental-pickup-date': snapshotInput('rental-pickup-date'),
-        'rental-pickup-time': snapshotInput('rental-pickup-time'),
-        'cab-pickup-date': snapshotInput('cab-pickup-date'),
-        'cab-pickup-time': snapshotInput('cab-pickup-time'),
-        'cab-return-date': snapshotInput('cab-return-date'),
-        'cab-actual-km-input': snapshotInput('cab-actual-km-input'),
-        'cab-coupon-input': snapshotInput('cab-coupon-input'),
-      },
-      airportDirection: document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup',
-
-      // Step 3 passenger & address fields
-      customerName: document.getElementById('cab-rider-name')?.value || '',
-      customerPhone: document.getElementById('cab-rider-phone')?.value || '',
-      customerEmail: document.getElementById('cab-rider-email')?.value || '',
-      passengersCount: document.getElementById('cab-rider-passengers')?.value || '',
-      pickupLoc: document.getElementById('cab-pickup-address')?.value || '',
-      dropLoc: document.getElementById('cab-drop-address')?.value || '',
-      saveToProfile: Boolean(document.getElementById('cab-save-to-profile')?.checked),
-      saveToPassengers: Boolean(document.getElementById('cab-save-to-passengers')?.checked),
-      termsAgree: Boolean(document.getElementById('rental-terms-agree')?.checked),
-      dynamicFields,
-      savedAt: Date.now(),
-    };
-    sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(draft));
+    sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(window.captureCurrentBookingDraft(targetStep)));
   } catch (err) {
     console.warn('Could not persist payment draft:', err);
   }
@@ -5805,8 +5831,11 @@ window.restorePendingPaymentDraft = async function () {
     if (modeRadio) modeRadio.checked = true;
   }
 
+  const targetCabStep = Number(draft.targetStep || 0) > 0
+    ? 3
+    : Math.max(1, Number(draft.currentStep || 3));
   if (typeof switchTab === 'function') switchTab('cabs');
-  if (typeof goToCabStep === 'function') goToCabStep(3);
+  if (typeof goToCabStep === 'function') goToCabStep(targetCabStep);
   if (typeof updateRouteRecapTexts === 'function') updateRouteRecapTexts();
   if (typeof updateTotalCabFare === 'function') updateTotalCabFare();
 
@@ -6197,9 +6226,7 @@ window.submitAlternateAuth = async function (payload) {
       showToast(data.message || 'Signed in successfully!', 'success');
       closeModal('alternate-auth-modal');
       closeModal('login-modal');
-      const targetUrl = data.redirect_url || '/';
-      const sep = targetUrl.includes('?') ? '&' : '?';
-      window.location.replace(targetUrl + sep + 'auth=' + Date.now());
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
     } else {
       showToast(data.message || 'Alternate authentication failed.', 'warning');
       activeBtns.forEach(btn => {

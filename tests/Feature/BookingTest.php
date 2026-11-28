@@ -471,5 +471,11 @@ class BookingTest extends TestCase
         // 3. Location sync must preserve blank placeholder option and never default to 380 km / ₹400 bogus fare
         $this->assertStringContainsString("sel.innerHTML = '<option value=\"\">Select City</option>'", $js);
         $this->assertStringNotContainsString("dist: 380, time: \"7h 00m\", toll: 400", $js);
+
+        // 4. Typing in Step 1 must not pollute Step 3 pickup/drop addresses, and auth reload stays same-origin
+        $this->assertStringContainsString('window.captureCurrentBookingDraft', $js);
+        $this->assertStringContainsString('window.saveCheckoutDraftBeforeAuthIfActive', $js);
+        $this->assertStringContainsString('function buildSameOriginAuthUrl', $js);
+        $this->assertStringContainsString("dataset.autoSynced = '1'", $js);
     }
 }
