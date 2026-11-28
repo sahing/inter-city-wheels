@@ -250,5 +250,71 @@ class ConditionalAndAutoApplyCouponTest extends TestCase
         $this->assertStringContainsString('id="admin-coupon-drivers"', $html);
         $this->assertStringContainsString('id="admin-coupon-auto-apply"', $html);
         $this->assertStringContainsString('id="cab-checkout-offers-box"', $html);
+        $this->assertStringContainsString('id="step2-available-promos-banner"', $html);
+        $this->assertStringContainsString('id="fare-discount-label"', $html);
+        $this->assertStringContainsString('clearCouponConditionSelect', $html);
+
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('lastAutoCouponCode', $js);
+        $this->assertStringContainsString('clearCouponConditionSelect', $js);
+    }
+
+    public function test_route_calculate_itemized_includes_subtotal_and_admin_edit_driver_applies_driver_coupon(): void
+    {
+        $this->actingAs($this->admin)->postJson('/api/admin/coupons', [
+            'code' => 'EDITDRV250',
+            'title' => 'Edit Modal Driver Bonus',
+            'type' => 'flat',
+            'value' => 250,
+            'target_driver_ids' => [$this->driver->id],
+            'auto_apply' => true,
+            'is_active' => true,
+        ])->assertStatus(201);
+
+        $this->actingAs($this->admin)->postJson('/api/admin/coupons', [
+            'code' => 'SEDAN150',
+            'title' => 'Sedan Auto Discount',
+            'type' => 'flat',
+            'value' => 150,
+            'car_types' => ['sedan'],
+            'route_fare_ids' => [$this->puneGoa->id],
+            'auto_apply' => true,
+            'is_active' => true,
+        ])->assertStatus(201);
+
+        // Itemized breakdown exposes pre-discount subtotal + discount_fare for Step 2 vehicle cards
+        $calc = $this->actingAs($this->customer)
+            ->getJson('/api/routes/calculate?from=Pune&to=Goa&trip_type=oneway&fleet=sedan')
+            ->assertOk();
+
+        $sedanItem = $calc->json('itemized_breakdown.sedan');
+        $this->assertIsArray($sedanItem);
+        $this->assertGreaterThan((float) $sedanItem['total'], (float) $sedanItem['subtotal']);
+        $this->assertEquals(150.0, (float) $sedanItem['discount_fare']);
+
+        // Assigning driver via Admin Edit Booking modal triggers driver-specific auto coupon
+        $bookingRes = $this->actingAs($this->customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Berhampore',
+            'to_city' => 'Digha',
+            'pickup_location' => 'Berhampore',
+            'drop_location' => 'Digha',
+            'customer_name' => 'Edit Modal Promo User',
+            'customer_phone' => '+91 98111 44556',
+            'fleet_category' => 'suv',
+        ])->assertOk();
+
+        $bookingId = (int) $bookingRes->json('booking.id');
+        $origTotal = (float) $bookingRes->json('booking.total_amount');
+
+        $editRes = $this->actingAs($this->admin)->putJson("/api/admin/bookings/{$bookingId}", [
+            'assigned_driver_id' => $this->driver->id,
+            'status' => 'Driver Assigned',
+        ])->assertOk();
+
+        $this->assertSame('EDITDRV250', $editRes->json('booking.coupon_code'));
+        $this->assertEquals(250.0, (float) $editRes->json('booking.discount_fare'));
+        $this->assertEquals($origTotal - 250.0, (float) $editRes->json('booking.total_amount'));
     }
 }

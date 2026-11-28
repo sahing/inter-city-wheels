@@ -1932,10 +1932,17 @@ async function refreshCabQuote() {
         }
         if (couponIn && qCoupon.auto_applied && !state.cab.appliedCoupon) {
           couponIn.value = qCoupon.code;
+          state.cab.lastAutoCouponCode = qCoupon.code;
+        } else if (!qCoupon.auto_applied) {
+          state.cab.lastAutoCouponCode = null;
         }
         if (clearBtn) clearBtn.style.display = 'inline-flex';
       } else {
         if (clearBtn) clearBtn.style.display = 'none';
+        if (couponIn && !state.cab.appliedCoupon && state.cab.lastAutoCouponCode && couponIn.value.trim().toUpperCase() === state.cab.lastAutoCouponCode) {
+          couponIn.value = '';
+        }
+        state.cab.lastAutoCouponCode = null;
         if (msgEl && !state.cab.appliedCoupon && (!qCoupon || !qCoupon.message)) {
           msgEl.style.display = 'none';
         }
@@ -2136,6 +2143,10 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
     let totalFare = quotedTotal !== null ? quotedTotal : (baseFare + tollFare);
     const bookedKmDisplay = serverItem && serverItem.booked_distance_km != null ? serverItem.booked_distance_km : dist;
     const extraKmDisplay = serverItem && serverItem.extra_km_rate != null ? serverItem.extra_km_rate : f.extraKm;
+    const promoDiscount = serverItem && Number(serverItem.discount_fare || 0) > 0 ? Math.round(Number(serverItem.discount_fare)) : 0;
+    const promoSubtotal = serverItem && Number(serverItem.subtotal || 0) > 0 ? Math.round(Number(serverItem.subtotal)) : null;
+    const promoCouponCode = serverItem && serverItem.coupon && serverItem.coupon.applied ? serverItem.coupon.code : '';
+    const promoAuto = Boolean(serverItem && serverItem.coupon && serverItem.coupon.auto_applied);
 
     return {
       key,
@@ -2144,9 +2155,35 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
       extraKmDisplay,
       calculatedBase: baseFare,
       calculatedToll: tollFare,
-      totalFare
+      totalFare,
+      promoDiscount,
+      promoSubtotal,
+      promoCouponCode,
+      promoAuto
     };
   });
+
+  // Render Step 2 active promo summary banner when promotions apply or are eligible
+  const step2PromoBanner = document.getElementById('step2-available-promos-banner');
+  if (step2PromoBanner) {
+    const promos = (state.cab.serverQuote && state.cab.serverQuote.quote && Array.isArray(state.cab.serverQuote.quote.available_promotions))
+      ? state.cab.serverQuote.quote.available_promotions
+      : (state.cab.serverQuote && Array.isArray(state.cab.serverQuote.available_promotions) ? state.cab.serverQuote.available_promotions : []);
+    if (promos.length > 0) {
+      const chips = promos.slice(0, 4).map(p => {
+        const amtTxt = p.type === 'percentage' ? `${p.value}% OFF` : `₹${Math.round(p.value)} OFF`;
+        return `<span style="display:inline-flex; align-items:center; gap:4px; background:#ffffff; border:1px solid #86efac; border-radius:6px; padding:3px 8px; font-weight:700; color:#15803d;"><code>${escapeHtml(p.code)}</code> &bull; ${escapeHtml(amtTxt)}${p.auto_apply ? ' <span style="background:#fef3c7; color:#92400e; padding:0 4px; border-radius:3px; font-size:9.5px;">AUTO</span>' : ''}</span>`;
+      }).join(' ');
+      step2PromoBanner.style.display = 'flex';
+      step2PromoBanner.style.flexWrap = 'wrap';
+      step2PromoBanner.style.alignItems = 'center';
+      step2PromoBanner.style.gap = '8px';
+      step2PromoBanner.innerHTML = `<span style="font-weight:800; color:#15803d;">🏷️ Available Promotions on Checkout:</span> ${chips}`;
+    } else {
+      step2PromoBanner.style.display = 'none';
+      step2PromoBanner.innerHTML = '';
+    }
+  }
 
   // Filter by Category
   if (filterCat !== 'all') {
@@ -2181,9 +2218,11 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
             <span>✓ Tolls &amp; taxes included</span>
             <span>✓ Free cancellation</span>
           </div>
+          ${f.promoDiscount > 0 ? `<div style="margin-top:6px; display:inline-flex; align-items:center; gap:4px; background:#f0fdf4; border:1px solid #bbf7d0; color:#15803d; font-size:11px; font-weight:700; padding:3px 8px; border-radius:6px;">${f.promoAuto ? '⚡ Auto Offer' : '🏷️ Promo'} ${escapeHtml(f.promoCouponCode)}: -₹${f.promoDiscount.toLocaleString('en-IN')}</div>` : ''}
         </div>
         <div class="rental-vehicle-footer">
           <div class="rental-fare-block">
+            ${f.promoDiscount > 0 && f.promoSubtotal ? `<div style="font-size:11px; color:#94a3b8; text-decoration:line-through;">₹${f.promoSubtotal.toLocaleString('en-IN')}</div>` : ''}
             <div class="rental-fare-total">₹${f.totalFare.toLocaleString('en-IN')}</div>
             <div class="rental-fare-sub">up to ${f.bookedKmDisplay} km • ₹${f.extraKmDisplay}/km after</div>
           </div>
@@ -2337,6 +2376,9 @@ window.renderCabCheckoutOffers = function (offers, activeCoupon) {
     const saveText = offer.eligible_now && Number(offer.estimated_discount || 0) > 0
       ? `Save ₹${Math.round(offer.estimated_discount).toLocaleString('en-IN')}`
       : `Min spend ₹${Math.round(offer.min_spend || 0).toLocaleString('en-IN')}`;
+    const usesTxt = offer.remaining_uses !== null && offer.remaining_uses !== undefined
+      ? ` • ${offer.remaining_uses} left`
+      : '';
     const badgesHtml = Array.isArray(offer.condition_badges) && offer.condition_badges.length
       ? `<div style="font-size:10px; color:#64748b; margin-top:2px;">${offer.condition_badges.map(b => escapeHtml(b)).join(' &bull; ')}</div>`
       : '';
@@ -2348,7 +2390,7 @@ window.renderCabCheckoutOffers = function (offers, activeCoupon) {
                 <strong style="color:#0f172a;">${escapeHtml(offer.title || offer.code)}</strong>
                 ${offer.auto_apply ? '<span style="font-size:9.5px; background:#fef3c7; color:#92400e; padding:1px 5px; border-radius:4px; font-weight:700;">AUTO</span>' : ''}
               </div>
-              <div style="font-size:10.5px; color:#334155; margin-top:2px;">${escapeHtml(valText)} &bull; <span style="color:#15803d; font-weight:700;">${escapeHtml(saveText)}</span></div>
+              <div style="font-size:10.5px; color:#334155; margin-top:2px;">${escapeHtml(valText)} &bull; <span style="color:#15803d; font-weight:700;">${escapeHtml(saveText)}${escapeHtml(usesTxt)}</span></div>
               ${badgesHtml}
             </div>
             ${isApplied
@@ -3087,6 +3129,13 @@ function updateTotalCabFare() {
     if (elPriceFieldsAmt) elPriceFieldsAmt.textContent = `₹${Math.round(customPriceFieldsFare).toLocaleString('en-IN')}`;
   }
   if (elAddons) elAddons.textContent = `₹${Math.round(addons).toLocaleString('en-IN')}`;
+  const elDiscountLabel = document.getElementById('fare-discount-label');
+  if (elDiscountLabel) {
+    const activeC = serverQuote && serverQuote.coupon && serverQuote.coupon.applied ? serverQuote.coupon : null;
+    elDiscountLabel.textContent = activeC
+      ? `Promo Discount (${activeC.code}${activeC.auto_applied ? ' · Auto' : ''})`
+      : 'Promo Discount';
+  }
   if (elDiscount) elDiscount.textContent = `-₹${Math.round(discount).toLocaleString('en-IN')}`;
   if (elTotal) elTotal.textContent = `₹${Math.round(total).toLocaleString('en-IN')}`;
 
@@ -11258,87 +11307,6 @@ window.saveAdminBerth = async function (e) {
                 <td>${b.deck.toUpperCase()}</td>
                 <td>${b.berth_type}</td>
                 <td><strong>₹${Number(b.price).toLocaleString('en-IN')}</strong></td>
-                <td>${b.is_ladies_quota ? '<span class="admin-badge badge-warning">Ladies</span>' : '<span style="color:#94a3b8; font-size:11px;">General</span>'}</td>
-                <td>${b.is_booked ? '<span class="admin-badge badge-danger">Booked</span>' : '<span class="admin-badge badge-success">Available</span>'}</td>
-                <td style="text-align:right;">
-                  <div class="admin-action-btn-group" style="justify-content:flex-end;">
-                    <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditBerthModal(${b.id})" title="Edit Berth">
-                      <span class="material-symbols-outlined">edit</span>
-                    </button>
-                    <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteBerth(${b.id})" title="Delete Berth">
-                      <span class="material-symbols-outlined">delete</span>
-                    </button>
-                  </div>
-                </td>
-              `;
-            tbody.prepend(tr);
-          }
-        }
-        const totalBerths = document.querySelectorAll('#admin-berths-table tbody tr[id^="admin-berth-row-"]').length;
-        const navBadge = document.getElementById('admin-badge-berths-count');
-        if (navBadge) navBadge.textContent = totalBerths;
-      }
-    } else {
-      showToast(data.message || 'Error saving berth configuration.', 'danger');
-    }
-  } catch (err) {
-    showToast('Network error while saving berth.', 'warning');
-  }
-};
-
-window.deleteBerth = async function (id) {
-  if (!confirm('Are you sure you want to remove this berth from the vehicle?')) return;
-  try {
-    const res = await fetch(`/api/admin/berths/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-berth-row-${id}`);
-      if (row) row.remove();
-      const totalBerths = document.querySelectorAll('#admin-berths-table tbody tr[id^="admin-berth-row-"]').length;
-      const navBadge = document.getElementById('admin-badge-berths-count');
-      if (navBadge) navBadge.textContent = totalBerths;
-    }
-  } catch (err) {
-    showToast('Failed to delete berth.', 'warning');
-  }
-};
-
-// ========================================================
-// 4. DRIVER VEHICLE LISTING & FLEET APPROVALS (Admin + Driver)
-// ========================================================
-function updateVehiclePendingBadgeInDOM() {
-  const pendingCount = document.querySelectorAll('.admin-veh-row[data-status="Pending"]').length;
-  const badge = document.getElementById('admin-badge-pending-vehicles');
-  if (badge) {
-    if (pendingCount > 0) {
-      badge.className = 'admin-badge badge-danger';
-      badge.textContent = `${pendingCount} Pending`;
-    } else {
-      const totalCount = document.querySelectorAll('.admin-veh-row').length;
-      badge.className = 'admin-badge badge-success';
-      badge.textContent = `${totalCount} Cars`;
-    }
-  }
-}
-
-function updateVehicleRowStatusInDOM(id, status, notes) {
-  const row = document.getElementById(`admin-veh-row-${id}`);
-  if (row) {
-    row.dataset.status = status;
-    const statusCell = document.getElementById(`admin-veh-status-cell-${id}`);
-    if (statusCell) {
-      if (status === 'Approved') {
-        statusCell.innerHTML = `<span class="admin-badge badge-success">Approved</span>`;
-      } else if (status === 'Pending') {
-        statusCell.innerHTML = `<span class="admin-badge badge-warning">Pending Approval</span>`;
-      } else {
         statusCell.innerHTML = `<span class="admin-badge badge-danger">Rejected</span>`;
       }
     }
@@ -14684,6 +14652,14 @@ window.vehicleFeatureChips = function (features, limit = 3) {
       } catch (err) {
         console.error('loadAdminCoupons', err);
       }
+    };
+
+    window.clearCouponConditionSelect = function (selectId) {
+      const el = document.getElementById(selectId);
+      if (!el) return;
+      Array.from(el.options).forEach(opt => {
+        opt.selected = false;
+      });
     };
 
     window.openAddCouponModal = function () {

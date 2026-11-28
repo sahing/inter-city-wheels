@@ -117,6 +117,7 @@ class RouteCalculationController extends Controller
                 'extra_km_fare' => $quote['extra_km_fare'],
                 'route_additional_fare' => $quote['route_additional_fare'],
                 'custom_price_fields_fare' => $quote['custom_price_fields_fare'],
+                'subtotal' => $quote['subtotal'],
                 'discount_fare' => $quote['discount_fare'],
                 'coupon' => $quote['coupon'],
                 'total' => $quote['total_amount'],

@@ -657,6 +657,8 @@
                     </div>
                 </div>
 
+                <div id="step2-available-promos-banner" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:10px 14px; margin-bottom:14px; font-size:12px;"></div>
+
                 <!-- Vehicle Comparison Cards Grid -->
                 <div class="rental-vehicle-grid" id="rental-vehicles-grid">
                     <!-- Cards will be dynamically calculated & refreshed by JS -->
@@ -920,7 +922,7 @@
                                 <span id="fare-addons" style="font-weight:700; color:#0f172a;" class="text-tabular">₹0</span>
                             </div>
                             <div style="display:flex; justify-content:space-between; color:#16a34a; font-weight:600;">
-                                <span>Promo Discount</span>
+                                <span id="fare-discount-label">Promo Discount</span>
                                 <span id="fare-discount" class="text-tabular">-₹0</span>
                             </div>
 
@@ -10005,7 +10007,10 @@
                     <div style="font-size:11px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:8px;">Conditional Targeting Rules (Leave unselected for ALL)</div>
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:10px;">
                         <div class="form-group" style="margin:0;">
-                            <label class="form-label" for="admin-coupon-booking-types">Booking Type(s)</label>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-booking-types">Booking Type(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-booking-types')">Clear</button>
+                            </div>
                             <select id="admin-coupon-booking-types" class="form-control" multiple size="4" style="height:auto;">
                                 <option value="oneway">One-Way</option>
                                 <option value="roundtrip">Round-Trip</option>
@@ -10017,7 +10022,10 @@
                             </select>
                         </div>
                         <div class="form-group" style="margin:0;">
-                            <label class="form-label" for="admin-coupon-car-types">Car Type(s)</label>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-car-types">Car Type(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-car-types')">Clear</button>
+                            </div>
                             <select id="admin-coupon-car-types" class="form-control" multiple size="4" style="height:auto;">
                                 @foreach($allCarTypes ?? [] as $ct)
                                     <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }} ({{ $ct->category_key }})</option>
@@ -10028,7 +10036,10 @@
 
                     <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
                         <div class="form-group" style="margin:0;">
-                            <label class="form-label" for="admin-coupon-routes">Route(s)</label>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-routes">Route(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-routes')">Clear</button>
+                            </div>
                             <select id="admin-coupon-routes" class="form-control" multiple size="4" style="height:auto;">
                                 @foreach($allCabRoutes ?? [] as $cr)
                                     <option value="{{ $cr->id }}">{{ $cr->from_city }} → {{ $cr->to_city }}</option>
@@ -10036,7 +10047,10 @@
                             </select>
                         </div>
                         <div class="form-group" style="margin:0;">
-                            <label class="form-label" for="admin-coupon-users">Specific Customer(s)</label>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-users">Specific Customer(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-users')">Clear</button>
+                            </div>
                             <select id="admin-coupon-users" class="form-control" multiple size="4" style="height:auto;">
                                 @foreach(($allUsers ?? collect())->where('role', 'customer') as $u)
                                     <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->phone ?? $u->email }})</option>
@@ -10044,7 +10058,10 @@
                             </select>
                         </div>
                         <div class="form-group" style="margin:0;">
-                            <label class="form-label" for="admin-coupon-drivers">Specific Driver(s)</label>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-drivers">Specific Driver(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-drivers')">Clear</button>
+                            </div>
                             <select id="admin-coupon-drivers" class="form-control" multiple size="4" style="height:auto;">
                                 @foreach($allDrivers ?? [] as $d)
                                     <option value="{{ $d->id }}">{{ $d->name }} ({{ $d->vehicle_plate }})</option>
