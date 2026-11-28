@@ -163,10 +163,10 @@ const state = {
   // Cabs Booking State
   cab: {
     tripType: 'oneway', // oneway, roundtrip, airport
-    fromCity: 'kolkata',
-    toCity: 'mayapur',
-    distance: 132,
-    travelTime: '3h 30m',
+    fromCity: '',
+    toCity: '',
+    distance: 0,
+    travelTime: '',
     selectedFleet: 'suv', // sedan, prime, suv, luxury
     includeTolls: true,
     petFriendly: false,
@@ -671,7 +671,13 @@ window.switchRentalTab = function (type) {
 };
 
 window.syncRentalFromCity = function (val) {
-  if (!val) return;
+  if (!val || !String(val).trim()) {
+    state.cab.fromCity = '';
+    const legacySelect = document.getElementById('cab-from-city');
+    if (legacySelect) legacySelect.value = '';
+    updateRentalRouteStats();
+    return;
+  }
   const cityName = val.split(',')[0].trim();
   const clean = cityName.toLowerCase();
   state.cab.fromCity = clean;
@@ -687,14 +693,20 @@ window.syncRentalFromCity = function (val) {
     legacySelect.value = clean;
   }
   const pickupAddr = document.getElementById('cab-pickup-address');
-  if (pickupAddr && (!pickupAddr.value.trim() || pickupAddr.value === 'Salt Lake Sector V, Kolkata')) {
+  if (pickupAddr && !pickupAddr.value.trim()) {
     pickupAddr.value = val.trim();
   }
   updateRentalRouteStats();
 };
 
 window.syncRentalToCity = function (val) {
-  if (!val) return;
+  if (!val || !String(val).trim()) {
+    state.cab.toCity = '';
+    const legacySelect = document.getElementById('cab-to-city');
+    if (legacySelect) legacySelect.value = '';
+    updateRentalRouteStats();
+    return;
+  }
   const cityName = val.split(',')[0].trim();
   const clean = cityName.toLowerCase();
   state.cab.toCity = clean;
@@ -710,7 +722,7 @@ window.syncRentalToCity = function (val) {
     legacySelect.value = clean;
   }
   const dropAddr = document.getElementById('cab-drop-address');
-  if (dropAddr && (!dropAddr.value.trim() || dropAddr.value === 'Mayapur ISKCON Temple Main Gate')) {
+  if (dropAddr && !dropAddr.value.trim()) {
     dropAddr.value = val.trim();
   }
   updateRentalRouteStats();
@@ -1635,31 +1647,40 @@ window.toggleAirportDirection = function (dir) {
 };
 
 function updateRentalRouteStats() {
-  let from = state.cab.fromCity || 'kolkata';
-  let to = state.cab.toCity || 'mayapur';
+  let from = state.cab.fromCity || '';
+  let to = state.cab.toCity || '';
 
   if (state.cab.tripType === 'oneway') {
-    const rawFrom = document.getElementById('rental-from-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || from;
-    const rawTo = document.getElementById('rental-to-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || to;
+    const rawFrom = document.getElementById('rental-from-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+    const rawTo = document.getElementById('rental-to-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
     from = rawFrom;
     to = rawTo;
     state.cab.fromCity = from;
     state.cab.toCity = to;
   } else if (state.cab.tripType === 'roundtrip') {
-    from = document.getElementById('rental-rt-from')?.value?.split(',')[0].trim().toLowerCase() || from;
-    to = document.getElementById('rental-rt-to')?.value?.split(',')[0].trim().toLowerCase() || to;
+    from = document.getElementById('rental-rt-from')?.value?.split(',')[0].trim().toLowerCase() || '';
+    to = document.getElementById('rental-rt-to')?.value?.split(',')[0].trim().toLowerCase() || '';
     state.cab.fromCity = from;
     state.cab.toCity = to;
   } else if (state.cab.tripType === 'local') {
-    from = document.getElementById('rental-local-city')?.value?.split(',')[0].trim().toLowerCase() || from;
+    from = document.getElementById('rental-local-city')?.value?.split(',')[0].trim().toLowerCase() || '';
     to = from;
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
-    const aptRaw = document.getElementById('rental-airport-name')?.value || 'kolkata';
-    const aptCity = (aptRaw.includes(',') ? aptRaw.split(',').pop() : aptRaw).trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'kolkata';
-    const addrCity = (document.getElementById('rental-airport-address')?.value || 'kolkata').split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || aptCity;
+    const aptRaw = document.getElementById('rental-airport-name')?.value || '';
+    const aptCity = (aptRaw.includes(',') ? aptRaw.split(',').pop() : aptRaw).trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+    const addrCity = (document.getElementById('rental-airport-address')?.value || '').split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || aptCity;
     from = dir === 'pickup' ? aptCity : addrCity;
     to = dir === 'pickup' ? addrCity : aptCity;
+  }
+
+  if (!from || !to) {
+    state.cab.distance = 0;
+    state.cab.travelTime = '';
+    state.cab.tollEstimate = 0;
+    updateRouteRecapTexts();
+    updateTotalCabFare();
+    return;
   }
 
   const ALIAS_MAP = {
@@ -2253,36 +2274,38 @@ window.selectRentalVehicle = function (fleetKey) {
   if (fleetTitle) fleetTitle.textContent = `${fData.name} (${fData.models.split(',')[0]})`;
 
   // Sync pickup / drop into Step 3 inputs based on trip type
-  let fromVal = 'Kolkata';
-  let toVal = 'Mayapur, West Bengal';
+  let fromVal = '';
+  let toVal = '';
   if (state.cab.tripType === 'roundtrip') {
-    fromVal = document.getElementById('rental-rt-from')?.value || 'Kolkata';
-    toVal = document.getElementById('rental-rt-to')?.value || 'Mayapur, West Bengal';
+    fromVal = document.getElementById('rental-rt-from')?.value?.trim() || '';
+    toVal = document.getElementById('rental-rt-to')?.value?.trim() || '';
   } else if (state.cab.tripType === 'local') {
-    fromVal = document.getElementById('rental-local-city')?.value || 'Kolkata';
-    toVal = `${fromVal} Local Sightseeing`;
+    fromVal = document.getElementById('rental-local-city')?.value?.trim() || '';
+    toVal = fromVal ? `${fromVal} Local Sightseeing` : '';
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
-    const apt = document.getElementById('rental-airport-name')?.value || 'Airport';
-    const city = document.getElementById('rental-airport-address')?.value || 'City Area';
+    const apt = document.getElementById('rental-airport-name')?.value?.trim() || '';
+    const city = document.getElementById('rental-airport-address')?.value?.trim() || '';
     fromVal = dir === 'pickup' ? apt : city;
     toVal = dir === 'pickup' ? city : apt;
   } else {
-    fromVal = document.getElementById('rental-from-city')?.value || 'Kolkata';
-    toVal = document.getElementById('rental-to-city')?.value || 'Mayapur, West Bengal';
+    fromVal = document.getElementById('rental-from-city')?.value?.trim() || '';
+    toVal = document.getElementById('rental-to-city')?.value?.trim() || '';
   }
 
   const pInput = document.getElementById('cab-pickup-address');
   const dInput = document.getElementById('cab-drop-address');
   if (pInput) {
     const detected = state.cab.detectedPickup;
-    if (detected && detected.cityFormatted === fromVal && detected.displayName) {
+    if (detected && fromVal && detected.cityFormatted === fromVal && detected.displayName) {
       pInput.value = detected.displayName;
-    } else {
+    } else if (!pInput.value.trim() && fromVal) {
       pInput.value = fromVal.includes('Sector') || fromVal.includes('Bay') || fromVal.includes('Terminal') ? fromVal : `${fromVal} Area`;
     }
   }
-  if (dInput) dInput.value = toVal.includes('Sector') || toVal.includes('Bay') || toVal.includes('Terminal') ? toVal : `${toVal} Landmark`;
+  if (dInput && !dInput.value.trim() && toVal) {
+    dInput.value = toVal.includes('Sector') || toVal.includes('Bay') || toVal.includes('Terminal') ? toVal : `${toVal} Landmark`;
+  }
 
   // The selected fleet is part of the quote request, so refresh it before the
   // summary is shown.
@@ -2518,29 +2541,31 @@ window.setQuickCabDate = function (preset) {
 };
 
 function updateRouteRecapTexts() {
-  let fromName = 'Kolkata';
-  let toName = 'Mayapur, West Bengal';
+  let fromName = '';
+  let toName = '';
 
   if (state.cab.tripType === 'oneway') {
-    fromName = document.getElementById('rental-from-city')?.value || 'Kolkata';
-    toName = document.getElementById('rental-to-city')?.value || 'Mayapur, West Bengal';
+    fromName = document.getElementById('rental-from-city')?.value?.trim() || '';
+    toName = document.getElementById('rental-to-city')?.value?.trim() || '';
   } else if (state.cab.tripType === 'roundtrip') {
-    fromName = document.getElementById('rental-rt-from')?.value || 'Kolkata';
-    toName = document.getElementById('rental-rt-to')?.value || 'Mayapur, West Bengal';
+    fromName = document.getElementById('rental-rt-from')?.value?.trim() || '';
+    toName = document.getElementById('rental-rt-to')?.value?.trim() || '';
   } else if (state.cab.tripType === 'local') {
-    fromName = document.getElementById('rental-local-city')?.value || 'Kolkata';
-    toName = 'Local Package';
+    fromName = document.getElementById('rental-local-city')?.value?.trim() || '';
+    toName = fromName ? 'Local Package' : '';
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
-    const aptName = document.getElementById('rental-airport-name')?.value || 'Airport';
-    const cityAddr = document.getElementById('rental-airport-address')?.value || 'City Address';
+    const aptName = document.getElementById('rental-airport-name')?.value?.trim() || '';
+    const cityAddr = document.getElementById('rental-airport-address')?.value?.trim() || '';
     fromName = dir === 'drop' ? cityAddr : aptName;
     toName = dir === 'drop' ? aptName : cityAddr;
   }
 
-  const dist = state.cab.distance || 132;
-  const time = state.cab.travelTime || '3h 30m';
-  const toll = state.cab.tollEstimate || 120;
+  const hasRoute = Boolean(fromName && toName);
+  const routeLabel = hasRoute ? `${fromName} → ${toName}` : 'Enter pickup & drop city';
+  const dist = state.cab.distance || 0;
+  const time = state.cab.travelTime || '';
+  const toll = state.cab.tollEstimate || 0;
 
   const dateVal = document.getElementById('rental-pickup-date')?.value || document.getElementById('cab-pickup-date')?.value;
   const timeVal = document.getElementById('rental-pickup-time')?.value || document.getElementById('cab-pickup-time')?.value || '12:15 AM';
@@ -2556,30 +2581,30 @@ function updateRouteRecapTexts() {
 
   // Step 1 strip
   const s1Route = document.getElementById('step1-route-name');
-  if (s1Route) s1Route.textContent = `${fromName} → ${toName}`;
+  if (s1Route) s1Route.textContent = routeLabel;
   const s1Dist = document.getElementById('step1-dist');
-  if (s1Dist) s1Dist.textContent = `${dist} km`;
+  if (s1Dist) s1Dist.textContent = dist > 0 ? `${dist} km` : '—';
   const s1Time = document.getElementById('step1-time');
-  if (s1Time) s1Time.textContent = time;
+  if (s1Time) s1Time.textContent = time || '—';
   const s1Toll = document.getElementById('step1-toll');
-  if (s1Toll) s1Toll.textContent = `₹${toll} Included`;
+  if (s1Toll) s1Toll.textContent = dist > 0 ? `₹${toll} Included` : '—';
 
   // Step 2 banner
   const recapRoute = document.getElementById('recap-route');
-  if (recapRoute) recapRoute.textContent = `${fromName} → ${toName}`;
+  if (recapRoute) recapRoute.textContent = routeLabel;
   const recapDatetime = document.getElementById('recap-datetime');
   if (recapDatetime) recapDatetime.textContent = dateDisplay;
   const recapTripType = document.getElementById('recap-trip-type');
   if (recapTripType) recapTripType.textContent = state.cab.tripType || 'One Way';
   const recapDistance = document.getElementById('recap-distance');
-  if (recapDistance) recapDistance.textContent = `${dist} km (~${time})`;
+  if (recapDistance) recapDistance.textContent = dist > 0 ? `${dist} km (~${time || '—'})` : '—';
 
   // Step 3 banner
   const fleetData = FLEET_TYPES[state.cab.selectedFleet] || FLEET_TYPES.suv;
   const recapFleet = document.getElementById('recap-fleet-title');
   if (recapFleet) recapFleet.textContent = `${fleetData.name} (${fleetData.models.split(',')[0]})`;
   const recapRouteMini = document.getElementById('recap-route-mini');
-  if (recapRouteMini) recapRouteMini.textContent = `${fromName} → ${toName}`;
+  if (recapRouteMini) recapRouteMini.textContent = routeLabel;
   if (typeof syncBeyondRegionNoticeUi === 'function') syncBeyondRegionNoticeUi();
 }
 
@@ -2623,9 +2648,9 @@ async function handleConfirmCabBooking() {
     return;
   }
 
-  const customerName = nameInput ? nameInput.value.trim() : (window.CURRENT_USER?.name || 'Aditya Sharma');
-  const customerPhone = phoneInput ? phoneInput.value.trim() : '+91 98220 11920';
-  const customerEmail = (emailInput && emailInput.value.trim()) ? emailInput.value.trim() : (window.CURRENT_USER?.email || '');
+  const customerName = nameInput ? nameInput.value.trim() : '';
+  const customerPhone = phoneInput ? phoneInput.value.trim() : '';
+  const customerEmail = emailInput ? emailInput.value.trim() : '';
 
   if (!customerName) {
     showToast('Please enter passenger full name.', 'warning');
@@ -2638,33 +2663,33 @@ async function handleConfirmCabBooking() {
     return;
   }
 
-  let fromCityName = 'Kolkata';
-  let toCityName = 'Mayapur';
+  let fromCityName = '';
+  let toCityName = '';
   let pickupLoc = '';
   let dropLoc = '';
 
   if (state.cab.tripType === 'oneway') {
-    fromCityName = document.getElementById('rental-from-city')?.value.split(',')[0].trim() || 'Kolkata';
-    toCityName = document.getElementById('rental-to-city')?.value.split(',')[0].trim() || 'Mayapur';
-    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : `${fromCityName} Central Area`;
-    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : `${toCityName} Center`;
+    fromCityName = document.getElementById('rental-from-city')?.value.split(',')[0].trim() || '';
+    toCityName = document.getElementById('rental-to-city')?.value.split(',')[0].trim() || '';
+    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : (fromCityName ? `${fromCityName} Central Area` : '');
+    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : (toCityName ? `${toCityName} Center` : '');
   } else if (state.cab.tripType === 'roundtrip') {
-    fromCityName = document.getElementById('rental-rt-from')?.value.split(',')[0].trim() || 'Kolkata';
-    toCityName = document.getElementById('rental-rt-to')?.value.split(',')[0].trim() || 'Mayapur';
-    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : `${fromCityName} Central Area`;
-    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : `${toCityName} Center`;
+    fromCityName = document.getElementById('rental-rt-from')?.value.split(',')[0].trim() || '';
+    toCityName = document.getElementById('rental-rt-to')?.value.split(',')[0].trim() || '';
+    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : (fromCityName ? `${fromCityName} Central Area` : '');
+    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : (toCityName ? `${toCityName} Center` : '');
   } else if (state.cab.tripType === 'local') {
-    fromCityName = document.getElementById('rental-local-city')?.value.split(',')[0].trim() || 'Kolkata';
-    toCityName = `${fromCityName} Local`;
-    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : `${fromCityName} Central`;
-    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : `${fromCityName} Sightseeing`;
+    fromCityName = document.getElementById('rental-local-city')?.value.split(',')[0].trim() || '';
+    toCityName = fromCityName ? `${fromCityName} Local` : '';
+    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : (fromCityName ? `${fromCityName} Central` : '');
+    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : (fromCityName ? `${fromCityName} Sightseeing` : '');
   } else if (state.cab.tripType === 'airport') {
     const airportDirection = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
-    const airportName = document.getElementById('rental-airport-name')?.value.trim() || 'Netaji Subhash Chandra Bose Intl (CCU), Kolkata';
-    const cityAddress = document.getElementById('rental-airport-address')?.value.trim() || 'Salt Lake Sector V, Kolkata';
-    const cityExtracted = airportName.split(',').pop()?.trim() || 'Kolkata';
+    const airportName = document.getElementById('rental-airport-name')?.value.trim() || '';
+    const cityAddress = document.getElementById('rental-airport-address')?.value.trim() || '';
+    const cityExtracted = airportName.split(',').pop()?.trim() || cityAddress.split(',')[0]?.trim() || '';
     fromCityName = cityExtracted;
-    toCityName = airportName.includes('(') ? airportName.split('(')[0].trim() : 'Airport Hub';
+    toCityName = airportName ? (airportName.includes('(') ? airportName.split('(')[0].trim() : airportName) : '';
     if (airportDirection === 'pickup') {
       pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : airportName;
       dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : cityAddress;
@@ -2672,6 +2697,11 @@ async function handleConfirmCabBooking() {
       pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : cityAddress;
       dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : airportName;
     }
+  }
+
+  if (!fromCityName || !toCityName) {
+    showToast('Please enter both pickup and drop cities/locations.', 'warning');
+    return;
   }
 
   if (!pickupLoc) pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : `${fromCityName} Central Area`;
@@ -2788,7 +2818,9 @@ async function handleConfirmCabBooking() {
     part_pay_agreed: selectedPayMode === 'part_pay' ? Boolean(state.cab.partPayAgreed) : undefined,
     upi_utr: (chosenChannel === 'manual_upi' && stepUtrVal) ? stepUtrVal : undefined,
     payment_collection_by: chosenChannel === 'driver_collect' ? 'driver' : (chosenChannel === 'manual_upi' && selectedPayMode !== 'part_pay' ? 'platform' : undefined),
-    dynamic_fields: dynamicFieldsData
+    dynamic_fields: dynamicFieldsData,
+    save_to_profile: Boolean(document.getElementById('cab-save-to-profile')?.checked),
+    save_to_passenger_list: Boolean(document.getElementById('cab-save-to-passengers')?.checked)
   };
 
   try {
@@ -2813,6 +2845,19 @@ async function handleConfirmCabBooking() {
 
     if (data.success && data.booking) {
       const b = data.booking;
+
+      if (data.saved_profile && window.CURRENT_USER) {
+        window.CURRENT_USER.name = data.saved_profile.name || window.CURRENT_USER.name;
+        window.CURRENT_USER.phone = data.saved_profile.phone ?? window.CURRENT_USER.phone;
+        window.CURRENT_USER.email = data.saved_profile.email || window.CURRENT_USER.email;
+        if (typeof data.saved_profile.email_verified !== 'undefined') {
+          window.CURRENT_USER.email_verified = Boolean(data.saved_profile.email_verified);
+        }
+        syncCabRiderProfileEmail();
+      }
+      if (Array.isArray(data.saved_travellers) && typeof window.renderCustomerTravellers === 'function') {
+        window.renderCustomerTravellers(data.saved_travellers);
+      }
 
       if (data.requires_razorpay && data.razorpay) {
         try {
@@ -2858,6 +2903,21 @@ function handleCityChange() {
 
   state.cab.fromCity = from;
   state.cab.toCity = to;
+
+  if (!from || !to) {
+    state.cab.distance = 0;
+    state.cab.travelTime = '';
+    state.cab.tollEstimate = 0;
+    const distEl = document.getElementById('cab-stat-distance');
+    if (distEl) distEl.textContent = '—';
+    const timeEl = document.getElementById('cab-stat-time');
+    if (timeEl) timeEl.textContent = '—';
+    const tollEl = document.getElementById('cab-stat-toll');
+    if (tollEl) tollEl.textContent = '—';
+    updateRouteRecapTexts();
+    updateTotalCabFare();
+    return;
+  }
 
   const routeKey = `${from}-${to}`;
   const route = ROUTE_MATRIX[routeKey] || { dist: 380, time: "7h 00m", toll: 400 };
@@ -4899,10 +4959,10 @@ function syncCabRiderProfileEmail() {
   const emailInput = document.getElementById('cab-rider-email');
   const statusEl = document.getElementById('cab-rider-email-status');
   const user = window.CURRENT_USER;
+  if (emailInput && emailInput.value.trim() === 'traveller@intercitywheels.com') {
+    emailInput.value = '';
+  }
   if (user && user.email) {
-    if (emailInput && (!emailInput.value.trim() || emailInput.value.trim() === 'traveller@intercitywheels.com')) {
-      emailInput.value = user.email;
-    }
     if (statusEl) {
       const verified = Boolean(user.email_verified);
       statusEl.style.display = 'inline-flex';
@@ -16159,9 +16219,157 @@ window.approveDriverVehicle = async function (id) {
           });
           const data = await res.json();
           showToast(data.message || (res.ok ? 'Test email sent!' : 'Failed to send test email.'), res.ok && data.success ? 'success' : 'warning');
+          if (typeof window.loadAdminEmailLogs === 'function') {
+            window.loadAdminEmailLogs(1);
+          }
         } catch (err) {
           console.error('sendAdminTestEmail', err);
           showToast('Network error sending test email.', 'warning');
+        }
+      };
+
+      const escEmailLog = (val) => String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+      window.loadAdminEmailLogs = async function (page = 1) {
+        const tbody = document.getElementById('admin-email-logs-tbody');
+        if (!tbody) return;
+
+        const status = document.getElementById('admin-email-log-status-filter')?.value || 'all';
+        const q = document.getElementById('admin-email-log-search')?.value.trim() || '';
+        const params = new URLSearchParams({ page: String(page), status, per_page: '25' });
+        if (q) params.set('q', q);
+
+        try {
+          const res = await fetch(`/api/admin/settings/email/logs?${params.toString()}`, {
+            headers: { 'Accept': 'application/json' },
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            window.renderAdminEmailLogs(data.logs || [], data.stats || {}, data.pagination || {});
+          }
+        } catch (err) {
+          console.error('loadAdminEmailLogs', err);
+        }
+      };
+
+      window.renderAdminEmailLogs = function (logs, stats, pagination) {
+        const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+        if (stats) {
+          setTxt('email-log-stat-total', `Total: ${Number(stats.total || 0)}`);
+          setTxt('email-log-stat-sent', `Sent: ${Number(stats.sent || 0)}`);
+          setTxt('email-log-stat-skipped', `Skipped: ${Number(stats.skipped || 0)}`);
+          setTxt('email-log-stat-failed', `Failed: ${Number(stats.failed || 0)}`);
+        }
+
+        const tbody = document.getElementById('admin-email-logs-tbody');
+        if (!tbody) return;
+
+        if (!Array.isArray(logs) || logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No matching email log entries found.</td></tr>';
+        } else {
+          tbody.innerHTML = logs.map(log => {
+            const stClass = log.status === 'sent' ? 'badge-success' : (log.status === 'failed' ? 'badge-danger' : 'badge-warning');
+            const stLabel = log.status === 'sent' ? '✓ Sent' : (log.status === 'failed' ? '✕ Failed' : '⏸ Skipped');
+            const noteColor = log.status === 'failed' ? '#dc2626' : '#b45309';
+            const noteHtml = log.error_message
+              ? `<div style="font-size:10.5px; color:${noteColor}; margin-top:2px;">${escEmailLog(String(log.error_message).slice(0, 95))}</div>`
+              : `<div style="font-size:10.5px; color:#64748b; margin-top:2px;">Mailer: ${escEmailLog(log.mailer || 'log')}</div>`;
+            const refBadge = log.booking_reference
+              ? `<span class="admin-badge badge-info" style="font-size:9.5px; margin-left:4px;">${escEmailLog(log.booking_reference)}</span>`
+              : '';
+            const payloadJson = escEmailLog(JSON.stringify(log));
+
+            return `<tr>
+              <td style="font-size:11.5px; color:#475569; white-space:nowrap;">${escEmailLog(log.sent_at_human || log.sent_at || '')}</td>
+              <td><span class="admin-badge ${stClass}" style="font-size:10.5px;">${stLabel}</span></td>
+              <td style="font-size:11.5px;">
+                <div style="font-weight:700; color:#0f172a;">${escEmailLog(log.event_label || log.event)}</div>
+                <code style="font-size:10px; color:#64748b;">${escEmailLog(log.event)}</code>${refBadge}
+              </td>
+              <td style="font-size:11.5px;">
+                ${log.recipient_name ? `<div style="font-weight:700; color:#0f172a;">${escEmailLog(log.recipient_name)}</div>` : ''}
+                <div style="color:#475569;">${escEmailLog(log.recipient_email || '')}</div>
+              </td>
+              <td style="font-size:11.5px; max-width:300px;">
+                <div style="font-weight:600; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escEmailLog(log.subject || '')}</div>
+                ${noteHtml}
+              </td>
+              <td style="text-align:right;">
+                <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(${payloadJson})'>View</button>
+              </td>
+            </tr>`;
+          }).join('');
+        }
+
+        const pagEl = document.getElementById('admin-email-logs-pagination');
+        if (pagEl && pagination) {
+          const cur = Number(pagination.current_page || 1);
+          const last = Number(pagination.last_page || 1);
+          const tot = Number(pagination.total || logs.length || 0);
+          pagEl.innerHTML = `
+            <span>Page ${cur} of ${last} (${tot} entries)</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-xs btn-outline" ${cur <= 1 ? 'disabled' : ''} onclick="loadAdminEmailLogs(${cur - 1})">Prev</button>
+              <button type="button" class="btn btn-xs btn-outline" ${cur >= last ? 'disabled' : ''} onclick="loadAdminEmailLogs(${cur + 1})">Next</button>
+            </div>`;
+        }
+      };
+
+      window.clearAdminEmailLogs = async function () {
+        const status = document.getElementById('admin-email-log-status-filter')?.value || 'all';
+        const scopeLabel = status === 'all' ? 'ALL email logs' : `all "${status}" email logs`;
+        if (!window.confirm(`Clear ${scopeLabel}? This action cannot be undone.`)) return;
+
+        try {
+          const res = await fetch(`/api/admin/settings/email/logs?status=${encodeURIComponent(status)}`, {
+            method: 'DELETE',
+            headers: {
+              'Accept': 'application/json',
+              'X-CSRF-TOKEN': getAdminCsrfToken(),
+            },
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            showToast(data.message || 'Email logs cleared.', 'success');
+            window.loadAdminEmailLogs(1);
+          } else {
+            showToast(data.message || 'Could not clear email logs.', 'warning');
+          }
+        } catch (err) {
+          console.error('clearAdminEmailLogs', err);
+          showToast('Network error clearing email logs.', 'warning');
+        }
+      };
+
+      window.viewAdminEmailLogDetail = function (log) {
+        if (!log) return;
+        const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt || '—'; };
+        const statusUpper = String(log.status || 'sent').toUpperCase();
+        setTxt('email-log-detail-status-time', `${statusUpper} · ${log.sent_at_human || log.sent_at || ''}`);
+        setTxt('email-log-detail-mailer', `${log.mailer || 'log'}${log.from_address ? ` (${log.from_address})` : ''}`);
+        setTxt('email-log-detail-recipient', `${log.recipient_name ? `${log.recipient_name} · ` : ''}${log.recipient_email || ''}`);
+        setTxt('email-log-detail-event', `${log.event_label || log.event || ''}${log.booking_reference ? ` · Ref: ${log.booking_reference}` : ''}`);
+        setTxt('email-log-detail-subject', log.subject || '(No Subject)');
+        setTxt('email-log-detail-body', log.body_text || '(Empty body)');
+
+        const errWrap = document.getElementById('email-log-detail-error-wrap');
+        const errEl = document.getElementById('email-log-detail-error');
+        if (errWrap && errEl) {
+          if (log.error_message) {
+            errEl.textContent = log.error_message;
+            errWrap.style.display = 'block';
+          } else {
+            errWrap.style.display = 'none';
+          }
+        }
+
+        if (typeof openModal === 'function') {
+          openModal('admin-email-log-modal');
         }
       };
 
@@ -16247,6 +16455,9 @@ window.approveDriverVehicle = async function (id) {
         document.querySelectorAll('.admin-system-tab-panel').forEach(panel => {
           panel.style.display = (panel.id === `admin-system-panel-${key}`) ? 'block' : 'none';
         });
+        if (key === 'emails' && typeof window.loadAdminEmailLogs === 'function') {
+          window.loadAdminEmailLogs(1);
+        }
       };
 
       window.openAdminInvoiceTemplateEditor = function () {
@@ -16558,7 +16769,8 @@ window.approveDriverVehicle = async function (id) {
           const bar = document.getElementById('cab-saved-travellers-bar');
           const chips = document.getElementById('cab-saved-travellers-chips');
           if (bar && chips) {
-            bar.style.display = travellers.length > 0 ? 'flex' : 'none';
+            const isCust = window.CURRENT_USER && window.CURRENT_USER.role === 'customer';
+            bar.style.display = (isCust || travellers.length > 0) ? 'flex' : 'none';
             chips.innerHTML = travellers.map(tr => {
               const payload = custEsc(JSON.stringify({ name: tr.name, phone: tr.phone, email: tr.email }));
               return `<button type="button" class="btn btn-xs btn-outline" style="min-height:30px; font-size:11.5px;" onclick='useTravellerForBooking(${payload})'><span>${custEsc(tr.name)}</span>${tr.relation ? ` <span style="color:#64748b;">(${custEsc(tr.relation)})</span>` : ''}</button>`;
@@ -16698,5 +16910,101 @@ window.approveDriverVehicle = async function (id) {
             window.switchTab('cabs');
           }
           showToast(`Autofilled passenger details for ${tr.name}.`, 'success');
+        };
+
+        window.useMyProfileForBooking = function () {
+          const user = window.CURRENT_USER;
+          if (!user) {
+            showToast('Please sign in first to load your profile details.', 'warning');
+            return;
+          }
+          const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+          setVal('cab-rider-name', user.name || '');
+          setVal('cab-rider-phone', window.formatIndianPhone(user.phone || ''));
+          setVal('cab-rider-email', user.email || '');
+          showToast('Loaded your saved profile details into the booking form.', 'success');
+        };
+
+        window.saveCheckoutRiderToProfileAndList = async function () {
+          const name = document.getElementById('cab-rider-name')?.value?.trim() || '';
+          const phoneEl = document.getElementById('cab-rider-phone');
+          const phone = window.formatIndianPhone(phoneEl?.value || '');
+          const email = document.getElementById('cab-rider-email')?.value?.trim() || '';
+          const saveProfile = Boolean(document.getElementById('cab-save-to-profile')?.checked);
+          const savePassenger = Boolean(document.getElementById('cab-save-to-passengers')?.checked);
+
+          if (!name || !phone) {
+            showToast('Please enter passenger name and mobile number before saving.', 'warning');
+            return;
+          }
+          if (phoneEl && phone) phoneEl.value = phone;
+
+          if (!window.CURRENT_USER) {
+            showToast('Sign in to save your details to Profile & Passenger List.', 'warning');
+            return;
+          }
+          if (!saveProfile && !savePassenger) {
+            showToast('Select at least Profile or Passenger List checkbox to save.', 'warning');
+            return;
+          }
+
+          const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+          const savedTargets = [];
+
+          try {
+            if (saveProfile) {
+              const profileRes = await fetch('/api/customer/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({
+                  name,
+                  phone,
+                  email: email || (window.CURRENT_USER?.email || '')
+                })
+              });
+              const profileData = await profileRes.json();
+              if (profileRes.ok && profileData.success && profileData.user) {
+                window.CURRENT_USER.name = profileData.user.name;
+                window.CURRENT_USER.phone = profileData.user.phone;
+                window.CURRENT_USER.email = profileData.user.email;
+                window.CURRENT_USER.email_verified = Boolean(profileData.user.email_verified);
+                syncCabRiderProfileEmail();
+                if (document.getElementById('profile-name')) document.getElementById('profile-name').value = profileData.user.name || '';
+                if (document.getElementById('profile-phone')) document.getElementById('profile-phone').value = profileData.user.phone || '';
+                if (document.getElementById('profile-email')) document.getElementById('profile-email').value = profileData.user.email || '';
+                savedTargets.push('Profile');
+              } else {
+                showToast(profileData.message || 'Could not update profile.', 'warning');
+              }
+            }
+
+            if (savePassenger) {
+              const existingList = Array.isArray(window.__customerTravellersCache) ? window.__customerTravellersCache : [];
+              const norm = String(phone).replace(/\D/g, '').slice(-10);
+              const existing = existingList.find(t => String(t.phone || '').replace(/\D/g, '').slice(-10) === norm);
+              const url = existing ? `/api/customer/travellers/${existing.id}` : '/api/customer/travellers';
+              const method = existing ? 'PUT' : 'POST';
+
+              const trRes = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({ name, phone, email: email || null, relation: existing?.relation || 'Saved' })
+              });
+              const trData = await trRes.json();
+              if (trRes.ok && trData.success && Array.isArray(trData.travellers)) {
+                window.renderCustomerTravellers(trData.travellers);
+                savedTargets.push('Passenger List');
+              } else {
+                showToast(trData.message || 'Could not save passenger.', 'warning');
+              }
+            }
+
+            if (savedTargets.length > 0) {
+              showToast(`Saved rider details to ${savedTargets.join(' & ')}.`, 'success');
+            }
+          } catch (err) {
+            console.error('saveCheckoutRiderToProfileAndList', err);
+            showToast('Network error while saving rider details.', 'warning');
+          }
         };
       })();

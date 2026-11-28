@@ -56,7 +56,7 @@
     // Resolve Airport / Station Transfer prefill values
     $airportDirection = 'pickup';
     $initialAirportName = 'Netaji Subhash Chandra Bose Intl (CCU), Kolkata';
-    $initialAirportAddress = 'Salt Lake Sector V, Kolkata';
+    $initialAirportAddress = '';
     if ($initialRentalType === 'airport' && ($queryPickup !== '' || $queryDrop !== '')) {
         $matchHubLabel = static function (string $q) use ($airportHubs): ?string {
             if ($q === '') {
@@ -108,9 +108,9 @@
         }
     }
 
-    $initialFromCity = $queryPickup !== '' ? $queryPickup : 'Kolkata';
-    $initialToCity = $queryDrop !== '' ? $queryDrop : 'Mayapur, West Bengal';
-    $initialLocalCity = $queryPickup !== '' ? $queryPickup : ($queryDrop !== '' ? $queryDrop : 'Kolkata');
+    $initialFromCity = $queryPickup !== '' ? $queryPickup : '';
+    $initialToCity = $queryDrop !== '' ? $queryDrop : '';
+    $initialLocalCity = $queryPickup !== '' ? $queryPickup : ($queryDrop !== '' ? $queryDrop : '');
     $petRate = (float) ($ps['addon_pet_friendly_rate'] ?? 350);
     $nightRate = (float) ($ps['addon_night_allowance_rate'] ?? 400);
     $luggageRate = (float) ($ps['addon_luggage_carrier_rate'] ?? 200);
@@ -181,16 +181,18 @@
 
                     <!-- Hidden legacy inputs for backward compatibility -->
                     <select id="cab-from-city" style="display:none;">
+                        <option value="" selected>Select City</option>
                         @foreach($serviceLocations as $loc)
                             @if($loc->is_active)
-                                <option value="{{ strtolower($loc->name) }}" {{ strtolower($loc->name) === 'kolkata' ? 'selected' : '' }}>{{ $loc->name }}</option>
+                                <option value="{{ strtolower($loc->name) }}">{{ $loc->name }}</option>
                             @endif
                         @endforeach
                     </select>
                     <select id="cab-to-city" style="display:none;">
+                        <option value="" selected>Select City</option>
                         @foreach($serviceLocations as $loc)
                             @if($loc->is_active)
-                                <option value="{{ strtolower($loc->name) }}" {{ strtolower($loc->name) === 'mayapur' ? 'selected' : '' }}>{{ $loc->name }}</option>
+                                <option value="{{ strtolower($loc->name) }}">{{ $loc->name }}</option>
                             @endif
                         @endforeach
                     </select>
@@ -468,11 +470,11 @@
                     <div class="cab-route-insight-strip" style="margin-top:14px; background:#0f172a; border-radius:8px; padding:10px 16px; color:#ffffff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div style="display:flex; align-items:center; gap:8px;">
                             <span class="material-symbols-outlined" style="color:#20A9D2; font-size:18px;">alt_route</span>
-                            <span><strong id="step1-route-name">{{ ($queryPickup !== '' && $queryDrop !== '') ? ($queryPickup . ' → ' . $queryDrop) : ($queryPickup !== '' ? ($queryPickup . ' → ' . $initialToCity) : 'Kolkata → Mayapur, West Bengal') }}</strong></span>
+                            <span><strong id="step1-route-name">{{ ($queryPickup !== '' && $queryDrop !== '') ? ($queryPickup . ' → ' . $queryDrop) : ($queryPickup !== '' ? ($queryPickup . ' → Select Destination') : 'Enter pickup & destination cities above') }}</strong></span>
                         </div>
                         <div style="display:flex; align-items:center; gap:16px; font-size:12px;">
-                            <span><strong id="step1-dist" style="color:#f8fafc;">132 km</strong> (<span id="step1-time">3h 30m</span>)</span>
-                            <span>Highway Tolls: <strong id="step1-toll" style="color:#20A9D2;">₹120 Included</strong></span>
+                            <span><strong id="step1-dist" style="color:#f8fafc;">{{ ($queryPickup !== '' && $queryDrop !== '') ? 'Measuring...' : '-- km' }}</strong> (<span id="step1-time">{{ ($queryPickup !== '' && $queryDrop !== '') ? 'Calculating' : 'Select route' }}</span>)</span>
+                            <span>Highway Tolls: <strong id="step1-toll" style="color:#20A9D2;">Calculated on route</strong></span>
                         </div>
                     </div>
 
@@ -608,7 +610,7 @@
                 <div class="rental-summary-bar">
                     <div class="rental-summary-info">
                         <span class="material-symbols-outlined" style="color:#20A9D2; font-size:22px;">navigation</span>
-                        <span style="font-weight:700; font-size:15px; color:#0f172a;" id="recap-route">Kolkata → Mayapur, West Bengal</span>
+                        <span style="font-weight:700; font-size:15px; color:#0f172a;" id="recap-route">{{ ($initialFromCity !== '' && $initialToCity !== '') ? ($initialFromCity . ' → ' . $initialToCity) : 'Select Pickup → Destination' }}</span>
                         <span style="color:#cbd5e1;">•</span>
                         <span id="recap-datetime" style="color:#475569; font-weight:600;">11 Nov 2026, 12:15 AM</span>
                         <span style="color:#cbd5e1;">•</span>
@@ -699,8 +701,11 @@
 
                         @if($userRole === 'customer')
                         @php $savedTravellersList = $customerTravellers ?? collect(); @endphp
-                        <div id="cab-saved-travellers-bar" style="display:{{ count($savedTravellersList) > 0 ? 'flex' : 'none' }}; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid #e2e8f0;">
-                            <span style="font-size:11px; font-weight:800; color:#475569; text-transform:uppercase;">Quick-fill Saved Traveller:</span>
+                        <div id="cab-saved-travellers-bar" style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid #e2e8f0;">
+                            <span style="font-size:11px; font-weight:800; color:#475569; text-transform:uppercase;">Quick-fill Passenger:</span>
+                            <button type="button" id="cab-use-my-profile-btn" class="btn btn-xs btn-outline-primary" style="min-height:30px; font-size:11.5px;" onclick="useMyProfileForBooking()">
+                                <span>Use My Profile</span>
+                            </button>
                             <div id="cab-saved-travellers-chips" style="display:flex; flex-wrap:wrap; gap:6px;">
                                 @foreach($savedTravellersList as $st)
                                     @php
@@ -722,14 +727,14 @@
                                 <label class="rental-field-label">Full Name *</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">person</span>
-                                    <input type="text" id="cab-rider-name" class="form-control" placeholder="Full Name" value="{{ Auth::check() ? Auth::user()->name : 'Aditya Sharma' }}" required>
+                                    <input type="text" id="cab-rider-name" class="form-control" placeholder="Enter passenger full name" value="" required>
                                 </div>
                             </div>
                             <div class="form-group" style="flex:1;">
                                 <label class="rental-field-label">Mobile Number *</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">call</span>
-                                    <input type="tel" id="cab-rider-phone" class="form-control" placeholder="Mobile Number (+91)" value="{{ Auth::check() ? (Auth::user()->phone ?? '+91 98220 11920') : '+91 98220 11920' }}" required>
+                                    <input type="tel" id="cab-rider-phone" class="form-control" placeholder="Enter mobile number (+91)" value="" required>
                                 </div>
                             </div>
                         </div>
@@ -741,7 +746,7 @@
                                     $checkoutEmailVerified = $checkoutAuthUser ? $checkoutAuthUser->hasVerifiedEmail() : false;
                                 @endphp
                                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
-                                    <label class="rental-field-label" style="margin-bottom:0;">Email Address (Fetched from Profile)</label>
+                                    <label class="rental-field-label" style="margin-bottom:0;">Email Address</label>
                                     @if($checkoutAuthUser)
                                         <span id="cab-rider-email-status" class="admin-badge {{ $checkoutEmailVerified ? 'badge-success' : 'badge-warning' }}" style="font-size:9.5px; padding:1px 7px;">
                                             {{ $checkoutEmailVerified ? '✓ Verified (Once)' : '⚠ Unverified in Profile' }}
@@ -752,7 +757,7 @@
                                 </div>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">mail</span>
-                                    <input type="email" id="cab-rider-email" class="form-control" placeholder="Email Address" value="{{ $checkoutAuthUser ? $checkoutAuthUser->email : '' }}">
+                                    <input type="email" id="cab-rider-email" class="form-control" placeholder="Enter email (optional if using profile)" value="">
                                 </div>
                             </div>
                             <div class="form-group" style="flex:1;">
@@ -790,17 +795,37 @@
                                 </div>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">my_location</span>
-                                    <input type="text" id="cab-pickup-address" class="form-control" placeholder="Building, Street, Landmark" value="{{ $queryPickup !== '' ? $queryPickup : 'Salt Lake Sector V, Kolkata' }}">
+                                    <input type="text" id="cab-pickup-address" class="form-control" placeholder="Building, Street, Landmark" value="{{ $queryPickup }}">
                                 </div>
                             </div>
                             <div class="form-group" style="flex:1;">
                                 <label class="rental-field-label">Exact Drop Address *</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined" style="color:#0284c7;">pin_drop</span>
-                                    <input type="text" id="cab-drop-address" class="form-control" placeholder="Drop Hotel / Landmark" value="{{ $queryDrop !== '' ? $queryDrop : 'Mayapur ISKCON Temple Main Gate' }}">
+                                    <input type="text" id="cab-drop-address" class="form-control" placeholder="Drop Hotel / Landmark" value="{{ $queryDrop }}">
                                 </div>
                             </div>
                         </div>
+
+                        @if($userRole === 'customer' || !Auth::check())
+                        <div id="cab-save-rider-options" style="margin-top:12px; padding:10px 12px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                            <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
+                                <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#0f172a; cursor:pointer; margin:0;">
+                                    <input type="checkbox" id="cab-save-to-profile" style="accent-color:#0284c7;">
+                                    <span>Save to My Profile</span>
+                                </label>
+                                <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#0f172a; cursor:pointer; margin:0;">
+                                    <input type="checkbox" id="cab-save-to-passengers" checked style="accent-color:#0284c7;">
+                                    <span>Save to Passenger List</span>
+                                </label>
+                            </div>
+                            @if($userRole === 'customer')
+                            <button type="button" id="cab-save-rider-now-btn" class="btn btn-xs btn-outline-primary" onclick="saveCheckoutRiderToProfileAndList()" style="font-size:11.5px; min-height:28px;">
+                                <span>Save Details Now</span>
+                            </button>
+                            @endif
+                        </div>
+                        @endif
 
                         <!-- Special Instructions -->
                         <div class="form-group" style="margin-top:12px;">
@@ -891,7 +916,7 @@
                             <img id="summary-vehicle-img" src="https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=400&q=80" alt="Selected Cab" style="width:70px; height:45px; object-fit:cover; border-radius:6px;">
                             <div>
                                 <div style="font-weight:800; font-size:14px; color:#0f172a;" id="recap-fleet-title">Executive SUV (Innova Crysta)</div>
-                                <div style="font-size:11.5px; color:#64748b;" id="recap-route-mini">Kolkata → Mayapur, West Bengal</div>
+                                <div style="font-size:11.5px; color:#64748b;" id="recap-route-mini">{{ ($initialFromCity !== '' && $initialToCity !== '') ? ($initialFromCity . ' → ' . $initialToCity) : 'Select Pickup → Destination' }}</div>
                             </div>
                         </div>
 
@@ -6204,6 +6229,127 @@
                                     </div>
                                 </div>
 
+                                <!-- Outbound Email Audit Log Card -->
+                                <div class="card" id="admin-email-logs-card" style="margin-bottom:20px;">
+                                    <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                        <div>
+                                            <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                                <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">history</span>
+                                                <span>Outbound Email Log</span>
+                                            </h3>
+                                            <p class="card-subtitle">Tracks all email dispatches, SMTP failures, and messages skipped by the Anti-Spam verification gate or disabled event toggles.</p>
+                                        </div>
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                            <span class="admin-badge badge-info" id="email-log-stat-total">Total: {{ $adminEmailLogStats['total'] ?? 0 }}</span>
+                                            <span class="admin-badge badge-success" id="email-log-stat-sent">Sent: {{ $adminEmailLogStats['sent'] ?? 0 }}</span>
+                                            <span class="admin-badge badge-warning" id="email-log-stat-skipped">Skipped: {{ $adminEmailLogStats['skipped'] ?? 0 }}</span>
+                                            <span class="admin-badge badge-danger" id="email-log-stat-failed">Failed: {{ $adminEmailLogStats['failed'] ?? 0 }}</span>
+                                        </div>
+                                    </div>
+                                    <div style="padding:12px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc; display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+                                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                                            <select id="admin-email-log-status-filter" class="form-control" style="height:32px; font-size:12px; width:150px;" onchange="loadAdminEmailLogs(1)">
+                                                <option value="all">All Statuses</option>
+                                                <option value="sent">Sent Only</option>
+                                                <option value="skipped">Skipped Only</option>
+                                                <option value="failed">Failed Only</option>
+                                            </select>
+                                            <input type="text" id="admin-email-log-search" class="form-control" placeholder="Search email, subject, booking ref..." style="height:32px; font-size:12px; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault();loadAdminEmailLogs(1);}">
+                                            <button type="button" class="btn btn-xs btn-outline" onclick="loadAdminEmailLogs(1)">Filter</button>
+                                        </div>
+                                        <div style="display:flex; gap:8px; align-items:center;">
+                                            <button type="button" class="btn btn-xs btn-outline" onclick="loadAdminEmailLogs(1)">
+                                                <span class="material-symbols-outlined" style="font-size:14px;">refresh</span>
+                                                <span>Refresh</span>
+                                            </button>
+                                            <button type="button" class="btn btn-xs btn-outline" style="color:#b91c1c; border-color:#fecaca;" onclick="clearAdminEmailLogs()">
+                                                <span class="material-symbols-outlined" style="font-size:14px;">delete_sweep</span>
+                                                <span>Clear Logs</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
+                                        <table class="admin-table" id="admin-email-logs-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Timestamp</th>
+                                                    <th>Status</th>
+                                                    <th>Event</th>
+                                                    <th>Recipient</th>
+                                                    <th>Subject &amp; Delivery Note</th>
+                                                    <th style="text-align:right;">Details</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="admin-email-logs-tbody">
+                                                @forelse(($adminEmailLogs ?? collect()) as $elog)
+                                                    @php
+                                                        $stClass = match ($elog->status) {
+                                                            'sent' => 'badge-success',
+                                                            'failed' => 'badge-danger',
+                                                            default => 'badge-warning',
+                                                        };
+                                                        $stLabel = match ($elog->status) {
+                                                            'sent' => '✓ Sent',
+                                                            'failed' => '✕ Failed',
+                                                            default => '⏸ Skipped',
+                                                        };
+                                                        $elogPayload = [
+                                                            'id' => $elog->id,
+                                                            'event' => $elog->event,
+                                                            'event_label' => $elog->event_label ?: $elog->event,
+                                                            'status' => $elog->status,
+                                                            'recipient_name' => $elog->recipient_name,
+                                                            'recipient_email' => $elog->recipient_email,
+                                                            'subject' => $elog->subject,
+                                                            'body_text' => $elog->body_text,
+                                                            'mailer' => $elog->mailer,
+                                                            'from_address' => $elog->from_address,
+                                                            'booking_reference' => $elog->booking_reference,
+                                                            'error_message' => $elog->error_message,
+                                                            'sent_at_human' => ($elog->sent_at ?? $elog->created_at)?->format('d M Y, h:i:s A'),
+                                                        ];
+                                                    @endphp
+                                                    <tr>
+                                                        <td style="font-size:11.5px; color:#475569; white-space:nowrap;">{{ ($elog->sent_at ?? $elog->created_at)?->format('d M Y, h:i A') }}</td>
+                                                        <td><span class="admin-badge {{ $stClass }}" style="font-size:10.5px;">{{ $stLabel }}</span></td>
+                                                        <td style="font-size:11.5px;">
+                                                            <div style="font-weight:700; color:#0f172a;">{{ $elog->event_label ?: $elog->event }}</div>
+                                                            <code style="font-size:10px; color:#64748b;">{{ $elog->event }}</code>
+                                                            @if($elog->booking_reference)
+                                                                <span class="admin-badge badge-info" style="font-size:9.5px; margin-left:4px;">{{ $elog->booking_reference }}</span>
+                                                            @endif
+                                                        </td>
+                                                        <td style="font-size:11.5px;">
+                                                            @if($elog->recipient_name)
+                                                                <div style="font-weight:700; color:#0f172a;">{{ $elog->recipient_name }}</div>
+                                                            @endif
+                                                            <div style="color:#475569;">{{ $elog->recipient_email }}</div>
+                                                        </td>
+                                                        <td style="font-size:11.5px; max-width:300px;">
+                                                            <div style="font-weight:600; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ $elog->subject }}</div>
+                                                            @if($elog->error_message)
+                                                                <div style="font-size:10.5px; color:{{ $elog->status === 'failed' ? '#dc2626' : '#b45309' }}; margin-top:2px;">{{ \Illuminate\Support\Str::limit($elog->error_message, 90) }}</div>
+                                                            @else
+                                                                <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Mailer: {{ $elog->mailer ?: config('mail.default') }}</div>
+                                                            @endif
+                                                        </td>
+                                                        <td style="text-align:right;">
+                                                            <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(@json($elogPayload))'>View</button>
+                                                        </td>
+                                                    </tr>
+                                                @empty
+                                                    <tr>
+                                                        <td colspan="6" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No email activity logged yet. Dispatches, skipped verification gates, and test emails will appear here.</td>
+                                                    </tr>
+                                                @endforelse
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div id="admin-email-logs-pagination" style="padding:8px 20px; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:#64748b;">
+                                        <span>Showing latest entries</span>
+                                    </div>
+                                </div>
+
                                 <!-- Per-Event Email Toggles & Editable Templates -->
                                 <div class="card" id="admin-email-events-card">
                                     <form id="admin-email-settings-form" onsubmit="saveAdminEmailSettings(event)">
@@ -10121,6 +10267,60 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN EMAIL LOG DETAIL INSPECTOR                  -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-email-log-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 660px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">mail</span>
+                <span>Email Log Inspection</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-email-log-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; font-size:12px;">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Status &amp; Time</div>
+                    <div id="email-log-detail-status-time" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Mailer &amp; From</div>
+                    <div id="email-log-detail-mailer" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Recipient</div>
+                    <div id="email-log-detail-recipient" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Event / Reference</div>
+                    <div id="email-log-detail-event" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+            </div>
+
+            <div id="email-log-detail-error-wrap" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:6px; padding:9px 12px; font-size:12px; margin-bottom:12px;">
+                <strong>Delivery Note / Error:</strong>
+                <div id="email-log-detail-error" style="margin-top:3px;"></div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:10px;">
+                <label class="form-label" style="font-size:11px;">Subject</label>
+                <div id="email-log-detail-subject" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; font-size:12.5px; font-weight:700; color:#0f172a;">—</div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:14px;">
+                <label class="form-label" style="font-size:11px;">Rendered Message Body</label>
+                <pre id="email-log-detail-body" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:12px; color:#1e293b; white-space:pre-wrap; word-break:break-word; max-height:240px; overflow-y:auto; margin:0; font-family:inherit;"></pre>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-email-log-modal')">Close</button>
+            </div>
         </div>
     </div>
 </div>

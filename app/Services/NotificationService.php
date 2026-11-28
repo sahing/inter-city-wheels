@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Driver;
 use App\Models\DriverPayoutRequest;
 use App\Models\DriverVehicle;
+use App\Models\EmailLog;
 use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Notifications\PlatformAlertNotification;
@@ -916,7 +917,42 @@ class NotificationService
             sendEmail: PlatformSetting::isEmailEventEnabled('auth.email_verification'),
         );
 
-        Notification::route('mail', $user->email)->notify($notification);
+        if (! $notification->sendEmail) {
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SKIPPED,
+                (string) $user->email,
+                $user->name,
+                $user->id,
+                'Disabled in Admin Email Settings'
+            );
+
+            return;
+        }
+
+        try {
+            Notification::route('mail', $user->email)->notify($notification);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SENT,
+                (string) $user->email,
+                $user->name,
+                $user->id
+            );
+        } catch (Throwable $e) {
+            Log::warning('Failed to dispatch verification email.', [
+                'email' => $user->email,
+                'error' => $e->getMessage(),
+            ]);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_FAILED,
+                (string) $user->email,
+                $user->name,
+                $user->id,
+                $e->getMessage()
+            );
+        }
     }
 
     /**
@@ -924,33 +960,58 @@ class NotificationService
      */
     public function sendTestEmail(User $admin, string $toEmail): bool
     {
+        $notification = new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'SMTP & Template Configuration Test',
+            message: 'Your SMTP configuration from .env is working and email alerts are ready for verified recipients.',
+            category: 'system',
+            meta: [
+                'booking_reference' => 'ICW-TEST-SMTP',
+                'route_summary' => 'Kolkata → Murshidabad',
+                'fare' => '₹3,100',
+                'status' => 'Test Delivered',
+                'otp' => '4829',
+                'payment_info' => 'Verified SMTP Channel ('.config('mail.default').')',
+            ],
+            lines: [
+                'Triggered by Admin: '.$admin->name,
+                'Mailer Driver: '.config('mail.default'),
+                'SMTP Host: '.config('mail.mailers.smtp.host').':'.config('mail.mailers.smtp.port'),
+            ],
+            actionLabel: 'Open Admin Settings',
+            actionUrl: url('/?tab=admin&section=system'),
+            sendEmail: true,
+        );
+
+        $extraMeta = ['is_test' => true, 'triggered_by' => $admin->name];
+
         if (! $this->isEmailAddressVerified($toEmail)) {
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SKIPPED,
+                $toEmail,
+                null,
+                null,
+                'Blocked by Anti-Spam Gate (recipient email unverified)',
+                $extraMeta,
+                'SMTP Configuration Test'
+            );
+
             return false;
         }
 
         try {
-            Notification::route('mail', $toEmail)->notify(new PlatformAlertNotification(
-                event: 'booking.created',
-                title: 'SMTP & Template Configuration Test',
-                message: 'Your SMTP configuration from .env is working and email alerts are ready for verified recipients.',
-                category: 'system',
-                meta: [
-                    'booking_reference' => 'ICW-TEST-SMTP',
-                    'route_summary' => 'Kolkata → Murshidabad',
-                    'fare' => '₹3,100',
-                    'status' => 'Test Delivered',
-                    'otp' => '4829',
-                    'payment_info' => 'Verified SMTP Channel ('.config('mail.default').')',
-                ],
-                lines: [
-                    'Triggered by Admin: '.$admin->name,
-                    'Mailer Driver: '.config('mail.default'),
-                    'SMTP Host: '.config('mail.mailers.smtp.host').':'.config('mail.mailers.smtp.port'),
-                ],
-                actionLabel: 'Open Admin Settings',
-                actionUrl: url('/?tab=admin&section=system'),
-                sendEmail: true,
-            ));
+            Notification::route('mail', $toEmail)->notify($notification);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SENT,
+                $toEmail,
+                null,
+                null,
+                null,
+                $extraMeta,
+                'SMTP Configuration Test'
+            );
 
             return true;
         } catch (Throwable $e) {
@@ -958,6 +1019,16 @@ class NotificationService
                 'email' => $toEmail,
                 'error' => $e->getMessage(),
             ]);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_FAILED,
+                $toEmail,
+                null,
+                null,
+                $e->getMessage(),
+                $extraMeta,
+                'SMTP Configuration Test'
+            );
 
             return false;
         }
@@ -1016,32 +1087,168 @@ class NotificationService
 
     public function notifyUser(User $user, PlatformAlertNotification $notification): void
     {
+        $channels = $notification->via($user);
+        $willEmail = in_array('mail', $channels, true);
+
         try {
             $user->notify($notification);
+
+            if ($willEmail) {
+                $this->recordNotificationEmailLog(
+                    $notification,
+                    EmailLog::STATUS_SENT,
+                    (string) $user->email,
+                    $user->name,
+                    $user->id
+                );
+            } elseif (trim((string) $user->email) !== '') {
+                $skipReason = (! $notification->sendEmail || ! PlatformSetting::isEmailEventEnabled($notification->event))
+                    ? 'Disabled in Admin Email Settings'
+                    : 'Blocked by Anti-Spam Gate (recipient email unverified)';
+                $this->recordNotificationEmailLog(
+                    $notification,
+                    EmailLog::STATUS_SKIPPED,
+                    (string) $user->email,
+                    $user->name,
+                    $user->id,
+                    $skipReason
+                );
+            }
         } catch (Throwable $e) {
             Log::warning('Failed to deliver notification to user.', [
                 'user_id' => $user->id,
                 'event' => $notification->event,
                 'error' => $e->getMessage(),
             ]);
+
+            if ($willEmail) {
+                $this->recordNotificationEmailLog(
+                    $notification,
+                    EmailLog::STATUS_FAILED,
+                    (string) $user->email,
+                    $user->name,
+                    $user->id,
+                    $e->getMessage()
+                );
+            }
         }
     }
 
     public function notifyEmailAddress(string $email, PlatformAlertNotification $notification): void
     {
         if (! $this->isEmailAddressVerified($email) && $notification->event !== 'auth.email_verification') {
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SKIPPED,
+                $email,
+                null,
+                null,
+                'Blocked by Anti-Spam Gate (recipient email unverified)'
+            );
+
+            return;
+        }
+
+        if (! $notification->sendEmail || ! PlatformSetting::isEmailEventEnabled($notification->event)) {
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SKIPPED,
+                $email,
+                null,
+                null,
+                'Disabled in Admin Email Settings'
+            );
+
             return;
         }
 
         try {
             Notification::route('mail', $email)->notify($notification);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SENT,
+                $email
+            );
         } catch (Throwable $e) {
             Log::warning('Failed to deliver email notification.', [
                 'email' => $email,
                 'event' => $notification->event,
                 'error' => $e->getMessage(),
             ]);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_FAILED,
+                $email,
+                null,
+                null,
+                $e->getMessage()
+            );
         }
+    }
+
+    /**
+     * Persist an outbound email audit row for the Admin Email Log.
+     *
+     * @param  array<string, mixed>  $extraMeta
+     */
+    private function recordNotificationEmailLog(
+        PlatformAlertNotification $notification,
+        string $status,
+        string $recipientEmail,
+        ?string $recipientName = null,
+        ?int $recipientUserId = null,
+        ?string $errorMessage = null,
+        array $extraMeta = [],
+        ?string $overrideEventLabel = null
+    ): void {
+        $tokens = [
+            'recipient_name' => $recipientName ?: 'Traveller',
+            'action_url' => (string) ($notification->actionUrl ?? ''),
+            'route' => (string) ($notification->meta['route_summary'] ?? $notification->meta['route'] ?? ''),
+        ];
+        foreach ($notification->meta as $k => $v) {
+            if (is_scalar($v)) {
+                $tokens[(string) $k] = $v;
+            }
+        }
+
+        $rendered = PlatformSetting::resolveEmailTemplate(
+            $notification->event,
+            $tokens,
+            $notification->title,
+            $notification->message,
+            $notification->lines
+        );
+
+        $slug = PlatformSetting::emailEventSlug($notification->event);
+        $evMeta = PlatformSetting::emailEventsMeta()[$slug] ?? null;
+        $eventLabel = $overrideEventLabel ?? ($evMeta['label'] ?? $notification->title);
+
+        $meta = array_filter([
+            'category' => $notification->category,
+            'action_url' => $notification->actionUrl,
+            'is_test' => $extraMeta['is_test'] ?? null,
+            'triggered_by' => $extraMeta['triggered_by'] ?? null,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        EmailLog::record([
+            'event' => ! empty($extraMeta['is_test']) ? 'system.smtp_test' : $notification->event,
+            'event_label' => $eventLabel,
+            'status' => $status,
+            'recipient_user_id' => $recipientUserId,
+            'recipient_name' => $recipientName,
+            'recipient_email' => strtolower(trim($recipientEmail)),
+            'subject' => mb_substr($rendered['subject'], 0, 250),
+            'body_text' => implode("\n", $rendered['lines']),
+            'mailer' => (string) config('mail.default', 'log'),
+            'from_address' => (string) config('mail.from.address', ''),
+            'booking_reference' => isset($notification->meta['booking_reference'])
+                ? (string) $notification->meta['booking_reference']
+                : null,
+            'error_message' => $errorMessage,
+            'meta' => $meta !== [] ? $meta : null,
+            'sent_at' => now(),
+        ]);
     }
 
     public function resolveCustomerUser(Booking $booking): ?User

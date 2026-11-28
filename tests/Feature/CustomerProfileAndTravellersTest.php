@@ -168,4 +168,69 @@ class CustomerProfileAndTravellersTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('traveller.phone', '+91 99887 76655');
     }
+
+    public function test_route_and_customer_fields_are_not_autofilled_and_checkout_can_save_to_profile_and_passenger_list(): void
+    {
+        $customer = User::factory()->create([
+            'role' => 'customer',
+            'name' => 'Ananya Roy',
+            'phone' => '+91 98300 11122',
+            'email' => 'ananya@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        // Bare root must NOT auto-fill Kolkata/Mayapur or prefill passenger details
+        $guestHtml = $this->get('/')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/id="rental-from-city"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="rental-to-city"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="rental-rt-from"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="rental-rt-to"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="cab-pickup-address"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="cab-drop-address"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="cab-rider-name"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="cab-rider-phone"[^>]*value=""/', $guestHtml);
+        $this->assertMatchesRegularExpression('/id="cab-rider-email"[^>]*value=""/', $guestHtml);
+        $this->assertStringNotContainsString('Aditya Sharma', $guestHtml);
+
+        $custHtml = $this->actingAs($customer)->get('/')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/id="cab-rider-name"[^>]*value=""/', $custHtml);
+        $this->assertMatchesRegularExpression('/id="cab-rider-phone"[^>]*value=""/', $custHtml);
+        $this->assertMatchesRegularExpression('/id="cab-rider-email"[^>]*value=""/', $custHtml);
+        $this->assertStringContainsString('id="cab-save-to-profile"', $custHtml);
+        $this->assertStringContainsString('id="cab-save-to-passengers"', $custHtml);
+        $this->assertStringContainsString('id="cab-save-rider-now-btn"', $custHtml);
+        $this->assertStringContainsString('useMyProfileForBooking', $custHtml);
+
+        // Saving entered checkout customer details to both Profile and Passenger List during booking
+        $bookRes = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Pune',
+            'to_city' => 'Goa',
+            'pickup_location' => 'Kothrud Stand, Pune',
+            'drop_location' => 'Panaji Bus Hub, Goa',
+            'customer_name' => 'Ananya Roy Chatterjee',
+            'customer_phone' => '9876501234',
+            'customer_email' => 'ananya@example.com',
+            'fleet_category' => 'sedan',
+            'save_to_profile' => true,
+            'save_to_passenger_list' => true,
+        ])->assertOk();
+
+        $bookRes->assertJsonPath('saved_profile.name', 'Ananya Roy Chatterjee')
+            ->assertJsonPath('saved_profile.phone', '+91 98765 01234')
+            ->assertJsonPath('saved_profile.email_verified', true);
+
+        $freshUser = $customer->fresh();
+        $this->assertSame('Ananya Roy Chatterjee', $freshUser->name);
+        $this->assertSame('+91 98765 01234', $freshUser->phone);
+        $this->assertNotNull($freshUser->email_verified_at);
+
+        $this->assertDatabaseHas('customer_travellers', [
+            'user_id' => $customer->id,
+            'name' => 'Ananya Roy Chatterjee',
+            'phone' => '+91 98765 01234',
+            'email' => 'ananya@example.com',
+        ]);
+    }
 }

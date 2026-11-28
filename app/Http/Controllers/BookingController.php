@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Exceptions\BerthUnavailable;
 use App\Exceptions\DistanceUnresolvable;
 use App\Models\Booking;
+use App\Models\CustomerTraveller;
 use App\Models\PaymentAttempt;
 use App\Models\PlatformSetting;
 use App\Models\SeatLayout;
+use App\Models\User;
 use App\Services\BiddingService;
 use App\Services\BookingReferenceGenerator;
 use App\Services\BookingWorkflow;
@@ -82,6 +84,8 @@ class BookingController extends Controller
             'payment_collection_by' => 'nullable|string|in:platform,driver',
             'part_pay_agreed' => 'nullable|boolean',
             'dynamic_fields' => 'nullable|array',
+            'save_to_profile' => 'nullable|boolean',
+            'save_to_passenger_list' => 'nullable|boolean',
             'from_lat' => 'nullable|numeric|between:-90,90',
             'from_lng' => 'nullable|numeric|between:-180,180',
             'to_lat' => 'nullable|numeric|between:-90,90',
@@ -496,6 +500,8 @@ class BookingController extends Controller
             'resolved_at' => $initialAttemptStatus === 'verified' ? now() : null,
         ]);
 
+        $savedCustomerMeta = $this->syncCustomerProfileAndTravellerFromBooking($request, $booking);
+
         return response()->json([
             'success' => true,
             'message' => $useRazorpay
@@ -539,6 +545,8 @@ class BookingController extends Controller
             ] : null,
             'booking' => $booking->fresh(),
             'quote' => $quote,
+            'saved_profile' => $savedCustomerMeta['profile'] ?? null,
+            'saved_travellers' => $savedCustomerMeta['travellers'] ?? null,
             'lookup_url' => URL::temporarySignedRoute(
                 'api.bookings.show',
                 now()->addDays(7),
@@ -990,5 +998,84 @@ class BookingController extends Controller
         }
 
         return $inCoach->values();
+    }
+
+    /**
+     * Optionally persist customer-entered checkout rider details into their
+     * profile (users row) and passenger list (customer_travellers).
+     *
+     * @return array{profile?: array<string, mixed>, travellers?: Collection<int, CustomerTraveller>}
+     */
+    private function syncCustomerProfileAndTravellerFromBooking(Request $request, Booking $booking): array
+    {
+        $user = $request->user();
+        if (! $user || $user->role !== 'customer') {
+            return [];
+        }
+
+        $saveProfile = $request->boolean('save_to_profile');
+        $savePassenger = $request->boolean('save_to_passenger_list');
+        if (! $saveProfile && ! $savePassenger) {
+            return [];
+        }
+
+        $result = [];
+        $formattedPhone = IndianPhone::format((string) $booking->customer_phone);
+        $cleanName = trim((string) $booking->customer_name);
+        $cleanEmail = $booking->customer_email ? strtolower(trim((string) $booking->customer_email)) : null;
+
+        if ($saveProfile && $cleanName !== '' && $formattedPhone !== '') {
+            $user->name = $cleanName;
+            $user->phone = $formattedPhone;
+
+            $emailChanged = false;
+            if ($cleanEmail && $cleanEmail !== 'traveller@intercitywheels.com' && filter_var($cleanEmail, FILTER_VALIDATE_EMAIL)) {
+                $currentEmail = strtolower(trim((string) $user->email));
+                if ($cleanEmail !== $currentEmail && ! User::where('email', $cleanEmail)->where('id', '!=', $user->id)->exists()) {
+                    $user->email = $cleanEmail;
+                    $user->email_verified_at = null;
+                    $emailChanged = true;
+                }
+            }
+
+            $user->save();
+            if ($emailChanged) {
+                User::whereKey($user->id)->update(['email_verified_at' => null]);
+            }
+
+            $freshUser = $user->fresh();
+            $result['profile'] = [
+                'name' => $freshUser->name,
+                'phone' => $freshUser->phone,
+                'email' => $freshUser->email,
+                'email_verified' => $freshUser->email_verified_at !== null,
+            ];
+        }
+
+        if ($savePassenger && $cleanName !== '' && $formattedPhone !== '') {
+            $existing = CustomerTraveller::where('user_id', $user->id)
+                ->where('phone', $formattedPhone)
+                ->first();
+
+            if ($existing) {
+                $existing->forceFill([
+                    'name' => $cleanName,
+                    'email' => $cleanEmail ?: $existing->email,
+                ])->save();
+            } else {
+                CustomerTraveller::create([
+                    'user_id' => $user->id,
+                    'name' => $cleanName,
+                    'phone' => $formattedPhone,
+                    'email' => $cleanEmail,
+                    'relation' => 'Self',
+                    'is_default' => ! CustomerTraveller::where('user_id', $user->id)->exists(),
+                ]);
+            }
+
+            $result['travellers'] = $user->travellers()->get();
+        }
+
+        return $result;
     }
 }

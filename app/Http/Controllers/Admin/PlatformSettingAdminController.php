@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\EmailLog;
 use App\Models\PlatformSetting;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class PlatformSettingAdminController extends Controller
 {
@@ -612,6 +614,144 @@ class PlatformSettingAdminController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Test email dispatched via .env mailer (".config('mail.default').") to verified address {$targetEmail}.",
+            'stats' => $this->emailLogStats(),
         ]);
+    }
+
+    /**
+     * List recorded outbound email attempts (sent, skipped, failed) for Admin Email Settings.
+     */
+    public function emailLogs(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        if (! Schema::hasTable('email_logs')) {
+            return response()->json([
+                'success' => true,
+                'logs' => [],
+                'stats' => ['total' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0],
+                'pagination' => ['current_page' => 1, 'last_page' => 1, 'total' => 0],
+            ]);
+        }
+
+        $status = strtolower(trim((string) $request->query('status', 'all')));
+        $search = trim((string) $request->query('q', ''));
+        $eventFilter = trim((string) $request->query('event', ''));
+        $perPage = max(5, min(100, (int) $request->query('per_page', 25)));
+
+        $query = EmailLog::query()->orderByDesc('id');
+
+        if (in_array($status, [EmailLog::STATUS_SENT, EmailLog::STATUS_FAILED, EmailLog::STATUS_SKIPPED], true)) {
+            $query->where('status', $status);
+        }
+
+        if ($eventFilter !== '' && $eventFilter !== 'all') {
+            $query->where('event', $eventFilter);
+        }
+
+        if ($search !== '') {
+            $like = '%'.addcslashes($search, '%_\\').'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('recipient_email', 'like', $like)
+                    ->orWhere('recipient_name', 'like', $like)
+                    ->orWhere('subject', 'like', $like)
+                    ->orWhere('event', 'like', $like)
+                    ->orWhere('event_label', 'like', $like)
+                    ->orWhere('booking_reference', 'like', $like)
+                    ->orWhere('error_message', 'like', $like);
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        $logs = collect($paginator->items())->map(function (EmailLog $log) {
+            return [
+                'id' => $log->id,
+                'event' => $log->event,
+                'event_label' => $log->event_label ?: $log->event,
+                'status' => $log->status,
+                'recipient_user_id' => $log->recipient_user_id,
+                'recipient_name' => $log->recipient_name,
+                'recipient_email' => $log->recipient_email,
+                'subject' => $log->subject,
+                'body_text' => $log->body_text,
+                'mailer' => $log->mailer,
+                'from_address' => $log->from_address,
+                'booking_reference' => $log->booking_reference,
+                'error_message' => $log->error_message,
+                'meta' => $log->meta,
+                'sent_at' => $log->sent_at ? $log->sent_at->toIso8601String() : ($log->created_at ? $log->created_at->toIso8601String() : null),
+                'sent_at_human' => ($log->sent_at ?? $log->created_at)?->format('d M Y, h:i:s A'),
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'logs' => $logs,
+            'stats' => $this->emailLogStats(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * Clear email audit logs (all or filtered by status).
+     */
+    public function clearEmailLogs(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        if (! Schema::hasTable('email_logs')) {
+            return response()->json([
+                'success' => true,
+                'deleted' => 0,
+                'stats' => ['total' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0],
+            ]);
+        }
+
+        $status = strtolower(trim((string) $request->input('status', 'all')));
+        $query = EmailLog::query();
+        if (in_array($status, [EmailLog::STATUS_SENT, EmailLog::STATUS_FAILED, EmailLog::STATUS_SKIPPED], true)) {
+            $query->where('status', $status);
+        }
+
+        $deleted = $query->delete();
+
+        return response()->json([
+            'success' => true,
+            'deleted' => $deleted,
+            'message' => $deleted > 0 ? "Cleared {$deleted} email log entries." : 'No matching email log entries to clear.',
+            'stats' => $this->emailLogStats(),
+        ]);
+    }
+
+    /**
+     * @return array{total: int, sent: int, failed: int, skipped: int}
+     */
+    private function emailLogStats(): array
+    {
+        if (! Schema::hasTable('email_logs')) {
+            return ['total' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0];
+        }
+
+        return [
+            'total' => EmailLog::count(),
+            'sent' => EmailLog::where('status', EmailLog::STATUS_SENT)->count(),
+            'failed' => EmailLog::where('status', EmailLog::STATUS_FAILED)->count(),
+            'skipped' => EmailLog::where('status', EmailLog::STATUS_SKIPPED)->count(),
+        ];
     }
 }

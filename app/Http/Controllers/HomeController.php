@@ -10,6 +10,7 @@ use App\Models\DriverDueSettlement;
 use App\Models\DriverPayoutRequest;
 use App\Models\DriverVehicle;
 use App\Models\DynamicFormField;
+use App\Models\EmailLog;
 use App\Models\GeoPlaceCache;
 use App\Models\RouteFare;
 use App\Models\SeatLayout;
@@ -79,6 +80,8 @@ class HomeController extends Controller
         $driverPaymentHistory = app(DriverPaymentHistoryService::class)->buildForDriver(null);
         $adminPayoutRequests = collect();
         $adminDueSettlements = collect();
+        $adminEmailLogs = collect();
+        $adminEmailLogStats = ['total' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0];
 
         if ($currentUser && $currentUser->role === 'customer') {
             $customerTravellers = $currentUser->travellers()->get();
@@ -128,6 +131,15 @@ class HomeController extends Controller
         } elseif ($currentUser && $currentUser->role === 'admin') {
             $adminPayoutRequests = DriverPayoutRequest::with(['driver', 'processor'])->latest('id')->limit(100)->get();
             $adminDueSettlements = DriverDueSettlement::with(['driver', 'verifier'])->latest('id')->limit(100)->get();
+            if (\Illuminate\Support\Facades\Schema::hasTable('email_logs')) {
+                $adminEmailLogs = EmailLog::orderByDesc('id')->limit(25)->get();
+                $adminEmailLogStats = [
+                    'total' => EmailLog::count(),
+                    'sent' => EmailLog::where('status', EmailLog::STATUS_SENT)->count(),
+                    'failed' => EmailLog::where('status', EmailLog::STATUS_FAILED)->count(),
+                    'skipped' => EmailLog::where('status', EmailLog::STATUS_SKIPPED)->count(),
+                ];
+            }
             $driverProfile = Driver::first();
             if ($driverProfile) {
                 $driverMyVehicles = DriverVehicle::where('driver_id', $driverProfile->id)->latest()->get();
@@ -176,6 +188,8 @@ class HomeController extends Controller
             'driverPaymentHistory',
             'adminPayoutRequests',
             'adminDueSettlements',
+            'adminEmailLogs',
+            'adminEmailLogStats',
             'localPackages',
             'airportHubs',
             'allCarTypes',

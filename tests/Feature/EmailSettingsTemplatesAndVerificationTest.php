@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\CarType;
 use App\Models\Driver;
+use App\Models\EmailLog;
 use App\Models\PlatformSetting;
 use App\Models\RouteFare;
 use App\Models\User;
 use App\Notifications\PlatformAlertNotification;
+use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -368,5 +370,129 @@ class EmailSettingsTemplatesAndVerificationTest extends TestCase
 
         $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
         $this->assertStringContainsString('syncCabRiderProfileEmail', $jsContent);
+    }
+
+    public function test_admin_email_logs_record_sent_skipped_failed_and_support_filtering_and_clearing(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'name' => 'Ops Admin',
+            'email' => 'ops.verified@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        $verifiedCustomer = User::factory()->create([
+            'role' => 'customer',
+            'name' => 'Verified Rider',
+            'email' => 'verified.log@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        $unverifiedCustomer = User::factory()->unverified()->create([
+            'role' => 'customer',
+            'name' => 'Unverified Rider',
+            'email' => 'unverified.log@example.com',
+        ]);
+
+        /** @var NotificationService $notifier */
+        $notifier = app(NotificationService::class);
+
+        // 1. Verified recipient -> logged as 'sent'
+        $notifier->notifyUser($verifiedCustomer, new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Booking Confirmed: ICW-LOG1',
+            message: 'Confirmed.',
+            meta: ['booking_reference' => 'ICW-LOG1', 'route_summary' => 'Kolkata → Digha'],
+            sendEmail: true,
+        ));
+
+        // 2. Unverified recipient -> suppressed by anti-spam gate & logged as 'skipped'
+        $notifier->notifyUser($unverifiedCustomer, new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Booking Confirmed: ICW-LOG2',
+            message: 'Confirmed.',
+            meta: ['booking_reference' => 'ICW-LOG2', 'route_summary' => 'Kolkata → Digha'],
+            sendEmail: true,
+        ));
+
+        // 3. Admin SMTP test email -> logged as 'sent'
+        $this->actingAs($admin)->postJson('/api/admin/settings/email/test', [
+            'email' => 'ops.verified@example.com',
+        ])->assertOk();
+
+        // 4. Failed log entry directly recorded
+        EmailLog::record([
+            'event' => 'trip.started',
+            'event_label' => 'Trip Started',
+            'status' => EmailLog::STATUS_FAILED,
+            'recipient_email' => 'bounce.log@example.com',
+            'subject' => 'Trip Live Error',
+            'body_text' => 'Body',
+            'mailer' => 'smtp',
+            'error_message' => 'Connection refused to SMTP host',
+        ]);
+
+        $this->assertDatabaseHas('email_logs', [
+            'recipient_email' => 'verified.log@example.com',
+            'status' => 'sent',
+            'booking_reference' => 'ICW-LOG1',
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'recipient_email' => 'unverified.log@example.com',
+            'status' => 'skipped',
+            'booking_reference' => 'ICW-LOG2',
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'recipient_email' => 'ops.verified@example.com',
+            'status' => 'sent',
+            'event' => 'system.smtp_test',
+        ]);
+
+        // Non-admin blocked from viewing or clearing email logs
+        $this->actingAs($verifiedCustomer)->getJson('/api/admin/settings/email/logs')->assertStatus(403);
+        $this->actingAs($verifiedCustomer)->deleteJson('/api/admin/settings/email/logs')->assertStatus(403);
+
+        // Admin filters logs cleanly
+        $allRes = $this->actingAs($admin)->getJson('/api/admin/settings/email/logs');
+        $allRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('stats.total', 4)
+            ->assertJsonPath('stats.sent', 2)
+            ->assertJsonPath('stats.skipped', 1)
+            ->assertJsonPath('stats.failed', 1);
+
+        $skippedRes = $this->actingAs($admin)->getJson('/api/admin/settings/email/logs?status=skipped&q=ICW-LOG2');
+        $skippedRes->assertOk()
+            ->assertJsonCount(1, 'logs')
+            ->assertJsonPath('logs.0.recipient_email', 'unverified.log@example.com')
+            ->assertJsonPath('logs.0.status', 'skipped');
+
+        // Admin HTML & JS expose the Email Log UI and inspector modal
+        $html = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="admin-email-logs-card"', $html);
+        $this->assertStringContainsString('id="admin-email-logs-table"', $html);
+        $this->assertStringContainsString('id="admin-email-log-modal"', $html);
+        $this->assertStringContainsString('verified.log@example.com', $html);
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('loadAdminEmailLogs', $jsContent);
+        $this->assertStringContainsString('viewAdminEmailLogDetail', $jsContent);
+        $this->assertStringContainsString('clearAdminEmailLogs', $jsContent);
+
+        // Clearing only skipped logs removes skipped row while keeping sent/failed
+        $clearSkipped = $this->actingAs($admin)->deleteJson('/api/admin/settings/email/logs?status=skipped');
+        $clearSkipped->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('deleted', 1)
+            ->assertJsonPath('stats.total', 3)
+            ->assertJsonPath('stats.skipped', 0);
+
+        // Clearing remaining logs empties table
+        $this->actingAs($admin)->deleteJson('/api/admin/settings/email/logs')
+            ->assertOk()
+            ->assertJsonPath('deleted', 3)
+            ->assertJsonPath('stats.total', 0);
     }
 }

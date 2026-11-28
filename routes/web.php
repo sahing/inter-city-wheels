@@ -372,6 +372,8 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/settings/legal-pages', [PlatformSettingAdminController::class, 'updateLegalPages'])->name('api.admin.settings.legalPages');
     Route::post('/admin/settings/email', [PlatformSettingAdminController::class, 'updateEmailSettings'])->name('api.admin.settings.email');
     Route::post('/admin/settings/email/test', [PlatformSettingAdminController::class, 'sendTestEmail'])->name('api.admin.settings.emailTest');
+    Route::get('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'emailLogs'])->name('api.admin.settings.emailLogs');
+    Route::delete('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'clearEmailLogs'])->name('api.admin.settings.emailLogsClear');
     Route::post('/admin/users/{id}/verify-email', [UserAdminController::class, 'toggleEmailVerification'])->name('api.admin.users.verifyEmail');
 
     // Driver Bidding Marketplace
