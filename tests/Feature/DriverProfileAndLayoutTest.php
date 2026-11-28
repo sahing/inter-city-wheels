@@ -128,8 +128,15 @@ class DriverProfileAndLayoutTest extends TestCase
         $response = $this->actingAs($driverUser)->get('/');
         $response->assertStatus(200);
 
-        // Assert Driver Master Header Banner components
+        // Assert Driver Master Header Banner components & full-page desktop classes
+        $response->assertSee('role-driver-mode', false);
+        $response->assertSee('driver-active-view', false);
+        $response->assertSee('Available Outstation Trips for Driver Bidding', false);
         $response->assertSee('driver-master-banner', false);
+
+        $css = file_get_contents(public_path('css/styles.css')) ?: '';
+        $this->assertStringContainsString('#tab-bidding,', $css);
+        $this->assertStringContainsString('body.driver-active-view .main-header .header-container', $css);
         $response->assertSee('driver-duty-toggle-pill', false);
         $response->assertSee('openDriverEditProfileModal', false);
         $response->assertSee('Edit Profile', false);

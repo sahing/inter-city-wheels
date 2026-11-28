@@ -423,11 +423,15 @@ h1, h2, h3, h4, .font-display {
   width: 100%;
 }
 
-#tab-bidding {
-  max-width: 920px;
-  margin: 24px auto 48px;
-  padding: 0 16px;
-  width: 100%;
+/* Full Width Desktop Driver Console & Bidding Screens */
+#tab-bidding,
+#tab-driver-trips,
+#tab-driver-wallet,
+#tab-driver-profile {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 20px 28px 48px;
 }
 
 #tab-cabs {
@@ -468,12 +472,16 @@ h1, h2, h3, h4, .font-display {
     padding: 0 32px !important;
   }
   body.admin-active-view .main-header .header-container,
-  body.role-admin-mode .main-header .header-container {
+  body.role-admin-mode .main-header .header-container,
+  body.driver-active-view .main-header .header-container,
+  body.role-driver-mode .main-header .header-container {
     max-width: 100% !important;
     padding: 10px 28px !important;
   }
   body.admin-active-view .top-notice-bar .notice-container,
-  body.role-admin-mode .top-notice-bar .notice-container {
+  body.role-admin-mode .top-notice-bar .notice-container,
+  body.driver-active-view .top-notice-bar .notice-container,
+  body.role-driver-mode .top-notice-bar .notice-container {
     max-width: 100% !important;
     padding: 0 28px !important;
   }

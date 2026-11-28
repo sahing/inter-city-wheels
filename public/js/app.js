@@ -471,12 +471,10 @@ function switchTab(tabId, options = {}) {
 
   state.activeTab = tabId;
 
-  // Full-width desktop admin panel layout toggle
-  if (tabId === 'admin') {
-    document.body.classList.add('admin-active-view');
-  } else {
-    document.body.classList.remove('admin-active-view');
-  }
+  // Full-width desktop admin & driver panel layout toggle
+  const isDriverTab = ['bidding', 'driver-trips', 'driver-wallet', 'driver-profile'].includes(tabId);
+  document.body.classList.toggle('admin-active-view', tabId === 'admin');
+  document.body.classList.toggle('driver-active-view', isDriverTab);
 
   // Update header buttons
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
@@ -4934,6 +4932,7 @@ function initAuth() {
         switchAdminSection(secParam);
       }
     } else if (window.CURRENT_USER.role === 'driver') {
+      document.body.classList.add('role-driver-mode', 'driver-active-view');
       const driverAllowed = ['bidding', 'driver-trips', 'driver-wallet', 'driver-profile'];
       const targetTab = driverAllowed.includes(tabParam)
         ? tabParam

@@ -50,8 +50,22 @@
     } elseif (($hasValidBookedParam || $hasValidBookingParam) && in_array('my-bookings', $allowedTabsForRole, true)) {
         $defaultTab = 'my-bookings';
     }
+
+    $bodyClasses = [];
+    if ($defaultTab === 'admin') {
+        $bodyClasses[] = 'role-admin-mode';
+        $bodyClasses[] = 'admin-active-view';
+    } elseif ($userRole === 'driver') {
+        $bodyClasses[] = 'role-driver-mode';
+    }
+    if (in_array($defaultTab, ['bidding', 'driver-trips', 'driver-wallet', 'driver-profile'], true)) {
+        $bodyClasses[] = 'driver-active-view';
+    }
+    if (! config('demo.enabled')) {
+        $bodyClasses[] = 'no-demo';
+    }
 @endphp
-<body class="{{ $defaultTab === 'admin' ? 'role-admin-mode admin-active-view' : '' }}@unless(config('demo.enabled')) no-demo @endunless">
+<body class="{{ implode(' ', $bodyClasses) }}">
 
     <script>
         // Auth state for client-side gates (e.g. booking confirmation).
