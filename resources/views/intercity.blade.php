@@ -5768,6 +5768,18 @@
                             <!-- Invoice Template & Branding Settings -->
                             @php
                                 $invCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                                $invStyle = $invCfg['invoice_template_style'] ?? 'classic_gst';
+                                $invAccent = $invCfg['invoice_accent_color'] ?? '#d49b4c';
+                            @endphp
+                            <div class="card" id="admin-invoice-template-card">
+                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                    <div>
+                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">receipt_long</span>
+                                            <span>Tax Invoice Template &amp; Branding</span>
+                                        </h3>
+                                        <p class="card-subtitle">Choose from 4 pre-built invoice layouts and customize company details, GST rates, and footer notes</p>
+                                    </div>
                                     <button type="button" class="btn btn-sm btn-outline" onclick="previewInvoiceTemplate()">
                                         <span class="material-symbols-outlined" style="font-size:16px;">visibility</span>
                                         <span>Preview Sample Invoice</span>
