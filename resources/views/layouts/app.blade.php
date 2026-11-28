@@ -746,6 +746,7 @@
             'id' => Auth::user()->id,
             'name' => Auth::user()->name,
             'email' => Auth::user()->email,
+            'email_verified' => Auth::user()->hasVerifiedEmail(),
             'role' => Auth::user()->role,
             'phone' => Auth::user()->phone,
             'avatar' => Auth::user()->avatar ?? '👤',

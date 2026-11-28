@@ -155,44 +155,51 @@ class DatabaseSeeder extends Seeder
         // demo mode. A production deploy provisions its admin from environment
         // values instead of shipping known credentials.
         if (config('demo.enabled')) {
-            User::firstOrCreate(
-                ['email' => 'admin@intercitywheels.com'],
+            $seededAccounts = [
                 [
+                    'email' => 'admin@intercitywheels.com',
                     'name' => 'Vikram Singhania (Ops Admin)',
-                    'password' => Hash::make('password123'),
                     'role' => 'admin',
                     'phone' => '+91 99000 00001',
                     'avatar' => '🛡️',
-                ]
-            );
-
-            User::firstOrCreate(
-                ['email' => 'driver@intercitywheels.com'],
+                ],
                 [
+                    'email' => 'driver@intercitywheels.com',
                     'name' => 'Ramesh Patil (Partner Chauffeur)',
-                    'password' => Hash::make('password123'),
                     'role' => 'driver',
                     'phone' => '+91 98220 11920',
                     'avatar' => '👨🏽‍✈️',
-                ]
-            );
-
-            User::firstOrCreate(
-                ['email' => 'customer@intercitywheels.com'],
+                ],
                 [
+                    'email' => 'customer@intercitywheels.com',
                     'name' => 'Rahul Sharma (Traveler)',
-                    'password' => Hash::make('password123'),
                     'role' => 'customer',
                     'phone' => '+91 98765 43210',
                     'avatar' => '👤',
-                ]
-            );
+                ],
+            ];
+
+            foreach ($seededAccounts as $acct) {
+                $seeded = User::firstOrCreate(
+                    ['email' => $acct['email']],
+                    [
+                        'name' => $acct['name'],
+                        'password' => Hash::make('password123'),
+                        'role' => $acct['role'],
+                        'phone' => $acct['phone'],
+                        'avatar' => $acct['avatar'],
+                    ]
+                );
+                if ($seeded->wasRecentlyCreated && $seeded->email_verified_at === null) {
+                    $seeded->forceFill(['email_verified_at' => now()])->save();
+                }
+            }
         } else {
             $adminEmail = env('ADMIN_EMAIL');
             $adminPassword = env('ADMIN_PASSWORD');
 
             if ($adminEmail && $adminPassword) {
-                User::firstOrCreate(
+                $seededAdmin = User::firstOrCreate(
                     ['email' => $adminEmail],
                     [
                         'name' => env('ADMIN_NAME', 'Platform Admin'),
@@ -202,6 +209,9 @@ class DatabaseSeeder extends Seeder
                         'avatar' => '🛡️',
                     ]
                 );
+                if ($seededAdmin->wasRecentlyCreated && $seededAdmin->email_verified_at === null) {
+                    $seededAdmin->forceFill(['email_verified_at' => now()])->save();
+                }
             } else {
                 $this->command?->warn(
                     'Demo mode is off and ADMIN_EMAIL/ADMIN_PASSWORD are unset — no admin account was created.'

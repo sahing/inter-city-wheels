@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Driver;
 use App\Models\DriverPayoutRequest;
 use App\Models\DriverVehicle;
+use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Notifications\PlatformAlertNotification;
 use Illuminate\Support\Collection;
@@ -86,6 +87,12 @@ class NotificationService
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
                 'route_summary' => $booking->route_summary,
+                'pickup' => $booking->pickup_location,
+                'drop' => $booking->drop_location,
+                'departure' => $departure,
+                'fare' => $fare,
+                'otp' => $booking->start_otp,
+                'payment_info' => $paymentLine,
                 'status' => $booking->status,
                 'is_beyond_region' => $isBeyondRegion,
                 'availability_status' => $booking->availability_status ?? ($isBeyondRegion ? 'unconfirmed' : 'guaranteed'),
@@ -100,7 +107,7 @@ class NotificationService
             lines: $customerLines,
             actionLabel: 'View Booking Details',
             actionUrl: $customerBookingUrl,
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('booking.created'),
         );
 
         $this->notifyBookingCustomer($booking, $customerNotification);
@@ -134,6 +141,13 @@ class NotificationService
             meta: [
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
+                'pickup' => $booking->pickup_location,
+                'drop' => $booking->drop_location,
+                'departure' => $departure,
+                'fare' => $fare,
+                'otp' => $booking->start_otp,
+                'payment_info' => $paymentLine,
                 'customer_name' => $booking->customer_name,
                 'customer_phone' => $booking->customer_phone,
                 'status' => $booking->status,
@@ -149,7 +163,7 @@ class NotificationService
             actionUrl: $isBeyondRegion
                 ? url('/?tab=admin&section=locations#admin-discovered-cities-card')
                 : url('/?tab=admin&section=bookings&booking='.urlencode((string) $booking->booking_reference)),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('booking.created'),
         );
 
         $this->notifyAdmins($adminNotification);
@@ -186,7 +200,7 @@ class NotificationService
             ],
             actionLabel: 'Open Bidding Room',
             actionUrl: $bidUrl,
-            sendEmail: false,
+            sendEmail: PlatformSetting::isEmailEventEnabled('bidding.opened'),
         );
 
         foreach ($driverUsers as $user) {
@@ -211,9 +225,10 @@ class NotificationService
                 'session_id' => $session->id,
                 'booking_id' => $session->booking_id,
                 'booking_reference' => $ref,
+                'route_summary' => "{$session->pickup_city} → {$session->drop_city}",
                 'driver_id' => $driver->id,
                 'driver_name' => $driver->name,
-                'bid_amount' => $amount,
+                'bid_amount' => $formatted,
                 'instant_win' => $instantWin,
                 'tab' => 'admin',
                 'section' => 'bidding',
@@ -221,7 +236,7 @@ class NotificationService
             ],
             actionLabel: 'Review Bids',
             actionUrl: url('/?tab=admin&section=bidding'),
-            sendEmail: false,
+            sendEmail: PlatformSetting::isEmailEventEnabled('bidding.bid_placed'),
         );
 
         $this->notifyAdmins($notification);
@@ -240,10 +255,12 @@ class NotificationService
                 meta: [
                     'booking_id' => $booking->id,
                     'booking_reference' => $booking->booking_reference,
+                    'route_summary' => $booking->route_summary,
                     'driver_name' => $driver->name,
                     'driver_phone' => $driver->phone,
                     'vehicle_model' => $driver->vehicle_model,
                     'vehicle_plate' => $driver->vehicle_plate,
+                    'otp' => $booking->start_otp,
                     'start_otp' => $booking->start_otp,
                     'tab' => 'my-bookings',
                     'focus' => 'driver',
@@ -258,7 +275,7 @@ class NotificationService
                 ],
                 actionLabel: 'View Chauffeur & OTP',
                 actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=driver'),
-                sendEmail: true,
+                sendEmail: PlatformSetting::isEmailEventEnabled('booking.driver_assigned'),
             );
 
             $this->notifyBookingCustomer($booking, $customerNotification);
@@ -278,9 +295,13 @@ class NotificationService
                         'booking_id' => $booking->id,
                         'booking_reference' => $booking->booking_reference,
                         'route_summary' => $booking->route_summary,
+                        'driver_name' => $driver->name,
+                        'driver_phone' => $driver->phone,
+                        'vehicle_model' => $driver->vehicle_model,
+                        'vehicle_plate' => $driver->vehicle_plate,
                         'customer_name' => $booking->customer_name,
                         'customer_phone' => $booking->customer_phone,
-                        'payout' => $payout ?? $booking->driver_payout_amount,
+                        'payout' => $payoutText,
                         'tab' => 'driver-trips',
                         'focus' => 'trip',
                     ],
@@ -294,7 +315,7 @@ class NotificationService
                     ],
                     actionLabel: 'Open Assigned Trips',
                     actionUrl: url('/?tab=driver-trips&booking='.urlencode((string) $booking->booking_reference)),
-                    sendEmail: true,
+                    sendEmail: PlatformSetting::isEmailEventEnabled('booking.driver_assigned'),
                 );
 
                 $this->notifyUser($driverUser, $driverNotification);
@@ -331,13 +352,14 @@ class NotificationService
             meta: [
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
                 'status' => $booking->status,
                 'tab' => 'my-bookings',
                 'focus' => 'driver',
             ],
             actionLabel: 'Check Trip Status',
             actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=driver'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('booking.driver_unassigned'),
         );
 
         $this->notifyBookingCustomer($booking, $unassignedNotification);
@@ -365,6 +387,7 @@ class NotificationService
             meta: [
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
                 'from_status' => $fromStatus,
                 'status' => $toStatus,
                 'tab' => 'my-bookings',
@@ -378,7 +401,7 @@ class NotificationService
             ],
             actionLabel: 'View Booking',
             actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=status'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled($event),
         );
 
         $this->notifyBookingCustomer($booking, $customerNotification);
@@ -394,13 +417,14 @@ class NotificationService
                     meta: [
                         'booking_id' => $booking->id,
                         'booking_reference' => $booking->booking_reference,
+                        'route_summary' => $booking->route_summary,
                         'status' => $toStatus,
                         'tab' => 'driver-trips',
                         'focus' => 'status',
                     ],
                     actionLabel: 'View Assigned Trips',
                     actionUrl: url('/?tab=driver-trips&booking='.urlencode((string) $booking->booking_reference)),
-                    sendEmail: true,
+                    sendEmail: PlatformSetting::isEmailEventEnabled('booking.cancelled'),
                 ));
             }
         }
@@ -421,6 +445,7 @@ class NotificationService
             meta: [
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
                 'status' => $booking->status,
                 'tab' => 'my-bookings',
                 'focus' => 'status',
@@ -432,7 +457,7 @@ class NotificationService
             ],
             actionLabel: 'Track My Trip',
             actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=status'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('trip.started'),
         );
 
         $this->notifyBookingCustomer($booking, $customerNotification);
@@ -468,6 +493,7 @@ class NotificationService
                 meta: [
                     'booking_id' => $booking->id,
                     'booking_reference' => $booking->booking_reference,
+                    'fare' => $fare,
                     'tab' => 'admin',
                     'section' => 'bookings',
                     'focus' => 'payment',
@@ -488,6 +514,7 @@ class NotificationService
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
                 'upi_utr' => $booking->upi_utr,
+                'fare' => $fare,
                 'tab' => 'admin',
                 'section' => 'bookings',
                 'focus' => 'payment',
@@ -499,7 +526,7 @@ class NotificationService
             ],
             actionLabel: 'Verify UPI UTR',
             actionUrl: url('/?tab=admin&section=bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=payment'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('booking.upi_utr_submitted'),
         ));
     }
 
@@ -508,6 +535,7 @@ class NotificationService
         $booking->loadMissing('customer', 'driver');
         $fare = '₹'.number_format((float) $booking->total_amount);
         $isDriverCollect = $action === 'reject_assign_driver';
+        $customerEvent = $isDriverCollect ? 'booking.payment_driver_collect' : 'booking.payment_verified';
 
         $customerTitle = $isDriverCollect
             ? "Pay Driver on Completion: {$booking->booking_reference}"
@@ -517,13 +545,14 @@ class NotificationService
             : "Admin confirmed your UPI payment ({$fare}".($booking->upi_utr ? " · UTR {$booking->upi_utr}" : '').").";
 
         $this->notifyBookingCustomer($booking, new PlatformAlertNotification(
-            event: $isDriverCollect ? 'booking.payment_driver_collect' : 'booking.payment_verified',
+            event: $customerEvent,
             title: $customerTitle,
             message: $customerMsg,
             category: 'booking',
             meta: [
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
+                'fare' => $fare,
                 'payment_status' => $booking->payment_status,
                 'payment_collection_by' => $booking->payment_collection_by,
                 'upi_utr' => $booking->upi_utr,
@@ -532,7 +561,7 @@ class NotificationService
             ],
             actionLabel: 'View Payment Status',
             actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=payment'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled($customerEvent),
         ));
 
         if ($booking->driver) {
@@ -550,6 +579,7 @@ class NotificationService
                     meta: [
                         'booking_id' => $booking->id,
                         'booking_reference' => $booking->booking_reference,
+                        'fare' => $fare,
                         'payment_status' => $booking->payment_status,
                         'payment_collection_by' => $booking->payment_collection_by,
                         'tab' => 'driver-trips',
@@ -575,6 +605,8 @@ class NotificationService
             meta: [
                 'booking_id' => $booking->id,
                 'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
+                'fare' => $fare,
                 'total_amount' => (float) $booking->total_amount,
                 'tab' => 'my-bookings',
                 'focus' => 'receipt',
@@ -586,7 +618,7 @@ class NotificationService
             ],
             actionLabel: 'View Trip Receipt',
             actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=receipt'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('trip.completed'),
         );
 
         $this->notifyBookingCustomer($booking, $customerNotification);
@@ -603,7 +635,9 @@ class NotificationService
                     meta: [
                         'booking_id' => $booking->id,
                         'booking_reference' => $booking->booking_reference,
-                        'payout' => $payout,
+                        'route_summary' => $booking->route_summary,
+                        'fare' => $fare,
+                        'payout' => $payoutText,
                         'tab' => 'driver-wallet',
                         'focus' => 'wallet',
                     ],
@@ -614,7 +648,7 @@ class NotificationService
                     ],
                     actionLabel: 'View Driver Wallet',
                     actionUrl: url('/?tab=driver-wallet&booking='.urlencode((string) $booking->booking_reference)),
-                    sendEmail: true,
+                    sendEmail: PlatformSetting::isEmailEventEnabled('trip.completed'),
                 ));
             }
         }
@@ -665,7 +699,7 @@ class NotificationService
                 ],
                 actionLabel: 'View Wallet & Payout Status',
                 actionUrl: url('/?tab=driver-wallet'),
-                sendEmail: true,
+                sendEmail: PlatformSetting::isEmailEventEnabled('wallet.withdrawal'),
             ));
         }
 
@@ -678,14 +712,14 @@ class NotificationService
                 'driver_id' => $driver->id,
                 'payout_request_id' => $payoutRequest?->id,
                 'payout_reference' => $payoutRequest?->payout_reference,
-                'amount' => $amount,
-                'balance_after' => $balanceAfter,
+                'amount' => $amountText,
+                'balance_after' => $balanceText,
                 'tab' => 'admin',
                 'section' => 'payouts',
                 'focus' => 'wallet',
             ],
             actionUrl: url('/?tab=admin&section=payouts'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('wallet.withdrawal'),
         ));
     }
 
@@ -723,13 +757,14 @@ class NotificationService
             meta: [
                 'payout_request_id' => $payoutRequest->id,
                 'payout_reference' => $ref,
+                'amount' => $amountText,
                 'status' => $payoutRequest->status,
                 'tab' => 'driver-wallet',
                 'focus' => 'wallet',
             ],
             actionLabel: 'View Wallet History',
             actionUrl: url('/?tab=driver-wallet'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('wallet.payout_processed'),
         ));
     }
 
@@ -753,13 +788,13 @@ class NotificationService
                 'driver_id' => $driver->id,
                 'settlement_id' => $settlement->id,
                 'settlement_reference' => $settlement->settlement_reference,
-                'amount' => (float) $settlement->amount,
+                'amount' => $amountText,
                 'tab' => 'admin',
                 'section' => 'payouts',
                 'focus' => 'wallet',
             ],
             actionUrl: url('/?tab=admin&section=payouts'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('wallet.due_submitted'),
         ));
     }
 
@@ -796,13 +831,14 @@ class NotificationService
             meta: [
                 'settlement_id' => $settlement->id,
                 'settlement_reference' => $ref,
+                'amount' => $amountText,
                 'status' => $settlement->status,
                 'tab' => 'driver-wallet',
                 'focus' => 'wallet',
             ],
             actionLabel: 'View Driver Wallet',
             actionUrl: url('/?tab=driver-wallet'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled('wallet.due_settled'),
         ));
     }
 
@@ -821,7 +857,7 @@ class NotificationService
                 'focus' => 'fleet',
             ],
             actionUrl: url('/?tab=admin&section=vehicles'),
-            sendEmail: false,
+            sendEmail: PlatformSetting::isEmailEventEnabled('vehicle.submitted'),
         ));
     }
 
@@ -837,8 +873,10 @@ class NotificationService
             return;
         }
 
+        $eventName = 'vehicle.'.strtolower($status);
+
         $this->notifyUser($driverUser, new PlatformAlertNotification(
-            event: 'vehicle.'.strtolower($status),
+            event: $eventName,
             title: "Vehicle {$status}: {$vehicle->vehicle_plate}",
             message: "Your vehicle {$vehicle->vehicle_model} ({$vehicle->vehicle_plate}) was {$status} by Admin.",
             category: 'fleet',
@@ -856,8 +894,99 @@ class NotificationService
             ],
             actionLabel: 'View Driver Fleet',
             actionUrl: url('/?tab=driver-profile'),
-            sendEmail: true,
+            sendEmail: PlatformSetting::isEmailEventEnabled($eventName),
         ));
+    }
+
+    /**
+     * Send an explicit email verification link (allowed even before email_verified_at is set).
+     */
+    public function sendEmailVerification(User $user, string $verifyUrl): void
+    {
+        $notification = new PlatformAlertNotification(
+            event: 'auth.email_verification',
+            title: 'Verify Your Email Address',
+            message: 'Please click the button below to verify your email address.',
+            category: 'auth',
+            meta: [
+                'verify_url' => $verifyUrl,
+            ],
+            actionLabel: 'Verify Email Address',
+            actionUrl: $verifyUrl,
+            sendEmail: PlatformSetting::isEmailEventEnabled('auth.email_verification'),
+        );
+
+        Notification::route('mail', $user->email)->notify($notification);
+    }
+
+    /**
+     * Send an admin SMTP test email strictly to an already-verified email address.
+     */
+    public function sendTestEmail(User $admin, string $toEmail): bool
+    {
+        if (! $this->isEmailAddressVerified($toEmail)) {
+            return false;
+        }
+
+        try {
+            Notification::route('mail', $toEmail)->notify(new PlatformAlertNotification(
+                event: 'booking.created',
+                title: 'SMTP & Template Configuration Test',
+                message: 'Your SMTP configuration from .env is working and email alerts are ready for verified recipients.',
+                category: 'system',
+                meta: [
+                    'booking_reference' => 'ICW-TEST-SMTP',
+                    'route_summary' => 'Kolkata → Murshidabad',
+                    'fare' => '₹3,100',
+                    'status' => 'Test Delivered',
+                    'otp' => '4829',
+                    'payment_info' => 'Verified SMTP Channel ('.config('mail.default').')',
+                ],
+                lines: [
+                    'Triggered by Admin: '.$admin->name,
+                    'Mailer Driver: '.config('mail.default'),
+                    'SMTP Host: '.config('mail.mailers.smtp.host').':'.config('mail.mailers.smtp.port'),
+                ],
+                actionLabel: 'Open Admin Settings',
+                actionUrl: url('/?tab=admin&section=system'),
+                sendEmail: true,
+            ));
+
+            return true;
+        } catch (Throwable $e) {
+            Log::warning('SMTP test email failed.', [
+                'email' => $toEmail,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    public function userHasVerifiedEmail(?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        $email = trim((string) $user->email);
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        return $user->email_verified_at !== null;
+    }
+
+    public function isEmailAddressVerified(string $email): bool
+    {
+        $clean = strtolower(trim($email));
+        if ($clean === '' || ! filter_var($clean, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        return User::whereRaw('LOWER(email) = ?', [$clean])
+            ->whereNotNull('email_verified_at')
+            ->exists();
     }
 
     public function notifyBookingCustomer(Booking $booking, PlatformAlertNotification $notification): void
@@ -871,7 +1000,7 @@ class NotificationService
 
         if ($bookingEmail !== '' && filter_var($bookingEmail, FILTER_VALIDATE_EMAIL)) {
             $userEmail = $customerUser ? strtolower(trim((string) $customerUser->email)) : '';
-            if ($userEmail !== $bookingEmail) {
+            if ($userEmail !== $bookingEmail && $this->isEmailAddressVerified($bookingEmail)) {
                 $this->notifyEmailAddress($bookingEmail, $notification);
             }
         }
@@ -900,6 +1029,10 @@ class NotificationService
 
     public function notifyEmailAddress(string $email, PlatformAlertNotification $notification): void
     {
+        if (! $this->isEmailAddressVerified($email) && $notification->event !== 'auth.email_verification') {
+            return;
+        }
+
         try {
             Notification::route('mail', $email)->notify($notification);
         } catch (Throwable $e) {

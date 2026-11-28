@@ -62,6 +62,9 @@ Route::post('/admin/login', [AuthController::class, 'adminLogin'])->name('admin.
 
 Route::post('/auth/send-otp', [AuthController::class, 'sendMobileOtp'])->name('auth.sendOtp');
 Route::post('/auth/verify-otp', [AuthController::class, 'verifyMobileOtp'])->name('auth.verifyOtp');
+Route::get('/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmailLink'])
+    ->middleware(['signed', 'throttle:12,1'])
+    ->name('verification.verify');
 Route::get('/auth/alternate-config', [AuthController::class, 'alternateConfig'])->name('auth.alternateConfig');
 Route::post('/auth/firebase-login', [AuthController::class, 'firebaseLogin'])->name('auth.firebaseLogin');
 
@@ -153,6 +156,11 @@ Route::prefix('api')->middleware(['auth'])->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index'])->name('api.notifications.index');
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('api.notifications.readAll');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead'])->name('api.notifications.read');
+
+    // Account Email Verification (Anti-Spam Verified Opt-In)
+    Route::post('/email/verification/send', [AuthController::class, 'sendEmailVerification'])
+        ->middleware('throttle:6,1')
+        ->name('api.email.verification.send');
 
     // Confirming a booking requires a signed-in customer, so every trip is
     // owned by an account. Guests are sent to the one-tap login gate.
@@ -362,6 +370,9 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/settings/upi-qr', [PlatformSettingAdminController::class, 'uploadUpiQr'])->name('api.admin.settings.upiQr');
     Route::post('/admin/settings/invoice-template', [PlatformSettingAdminController::class, 'updateInvoiceSettings'])->name('api.admin.settings.invoiceTemplate');
     Route::post('/admin/settings/legal-pages', [PlatformSettingAdminController::class, 'updateLegalPages'])->name('api.admin.settings.legalPages');
+    Route::post('/admin/settings/email', [PlatformSettingAdminController::class, 'updateEmailSettings'])->name('api.admin.settings.email');
+    Route::post('/admin/settings/email/test', [PlatformSettingAdminController::class, 'sendTestEmail'])->name('api.admin.settings.emailTest');
+    Route::post('/admin/users/{id}/verify-email', [UserAdminController::class, 'toggleEmailVerification'])->name('api.admin.users.verifyEmail');
 
     // Driver Bidding Marketplace
     Route::get('/admin/biddings', [BiddingAdminController::class, 'index'])->name('api.admin.biddings.index');

@@ -48,9 +48,20 @@ class AdminModularRoutesAndPackagesTest extends TestCase
         $response->assertDontSee('data-tab="car-types"', false);
 
         // Modals
-        $response->assertSee('id="admin-cab-route-modal"', false);
-        $response->assertSee('id="admin-local-package-modal"', false);
-        $response->assertSee('id="admin-airport-hub-modal"', false);
+        $response->assertSee('id="admin-cab-route-modal" data-static-backdrop="1"', false);
+        $response->assertSee('id="admin-local-package-modal" data-static-backdrop="1"', false);
+        $response->assertSee('id="admin-airport-hub-modal" data-static-backdrop="1"', false);
+        $response->assertSee('id="admin-bt-quick-add-route-bar"', false);
+        $response->assertSee('quickCalculateAndOpenRouteModal()', false);
+        $response->assertSee('calculateAdminCabRoutePopupAll()', false);
+        $response->assertSee('autoFillCabRouteCarFaresFromKm()', false);
+        $response->assertSee('swapAdminCabRouteCities()', false);
+        $response->assertSee('Save &amp; Add Another', false);
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString("staticBackdrop === '1'", $jsContent);
+        $this->assertStringContainsString('calculateAdminCabRoutePopupAll', $jsContent);
+        $this->assertStringContainsString('autoFillCabRouteCarFaresFromKm', $jsContent);
     }
 
     public function test_admin_can_manage_local_packages_lifecycle(): void

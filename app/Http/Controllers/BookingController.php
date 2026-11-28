@@ -320,6 +320,12 @@ class BookingController extends Controller
                     $paymentNotes = $paymentNotes ? "{$paymentNotes} | {$partPayAgreementNote}" : $partPayAgreementNote;
                 }
 
+                $customerProfileEmail = auth()->user()?->email ? strtolower(trim((string) auth()->user()->email)) : null;
+                $submittedCustomerEmail = isset($validated['customer_email']) ? strtolower(trim((string) $validated['customer_email'])) : '';
+                $resolvedCustomerEmail = ($submittedCustomerEmail !== '' && $submittedCustomerEmail !== 'traveller@intercitywheels.com')
+                    ? $submittedCustomerEmail
+                    : ($customerProfileEmail ?: null);
+
                 $booking = $this->workflow->create([
                     'booking_reference' => $this->references->generate(),
                     'customer_user_id' => auth()->id(),
@@ -336,7 +342,7 @@ class BookingController extends Controller
                         : null,
                     'customer_name' => $validated['customer_name'],
                     'customer_phone' => IndianPhone::format($validated['customer_phone']),
-                    'customer_email' => $validated['customer_email'] ?? null,
+                    'customer_email' => $resolvedCustomerEmail,
                     'passengers' => $validated['passengers'] ?? [],
                     'selected_units' => $isBus ? $selectedUnits : [$fleet],
                     'base_fare' => $quote['base_fare'],

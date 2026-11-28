@@ -548,14 +548,14 @@
                     <!-- Card 1 -->
                     <div class="rental-promo-card card-zero-cost" onclick="exploreCabs()">
                         <span class="rental-promo-badge">PROMO ASSURED</span>
-                        <h3 class="rental-promo-title">Book Now at zero cost</h3>
+                        <h3 class="rental-promo-title">Book Now</h3>
                         <p class="rental-promo-sub" id="promo-advance-copy">
                             @if($promoPartPayOn && $promoCashOn)
-                                No booking charges. Pay {{ $promoAdvPct }}% advance or pay later to driver.
+                                Pay {{ $promoAdvPct }}% advance or pay later to driver.
                             @elseif($promoPartPayOn)
-                                No booking charges. Pay just {{ $promoAdvPct }}% advance to lock your ride.
+                                Pay just {{ $promoAdvPct }}% advance to lock your ride.
                             @elseif($promoCashOn)
-                                No booking charges. Pay directly to driver on pickup.
+                                 Pay directly to driver on pickup.
                             @else
                                 Instant online booking confirmation with transparent pricing.
                             @endif
@@ -734,10 +734,23 @@
 
                         <div class="form-row" style="margin-top:12px;">
                             <div class="form-group" style="flex:1;">
-                                <label class="rental-field-label">Email Address (For Tax Invoice & Receipt)</label>
+                                @php
+                                    $checkoutAuthUser = Auth::user();
+                                    $checkoutEmailVerified = $checkoutAuthUser ? $checkoutAuthUser->hasVerifiedEmail() : false;
+                                @endphp
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                                    <label class="rental-field-label" style="margin-bottom:0;">Email Address (Fetched from Profile)</label>
+                                    @if($checkoutAuthUser)
+                                        <span id="cab-rider-email-status" class="admin-badge {{ $checkoutEmailVerified ? 'badge-success' : 'badge-warning' }}" style="font-size:9.5px; padding:1px 7px;">
+                                            {{ $checkoutEmailVerified ? '✓ Verified (Once)' : '⚠ Unverified in Profile' }}
+                                        </span>
+                                    @else
+                                        <span id="cab-rider-email-status" class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 7px; display:none;"></span>
+                                    @endif
+                                </div>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">mail</span>
-                                    <input type="email" id="cab-rider-email" class="form-control" placeholder="Email Address" value="{{ Auth::check() ? Auth::user()->email : 'traveller@intercitywheels.com' }}">
+                                    <input type="email" id="cab-rider-email" class="form-control" placeholder="Email Address" value="{{ $checkoutAuthUser ? $checkoutAuthUser->email : '' }}">
                                 </div>
                             </div>
                             <div class="form-group" style="flex:1;">
@@ -1665,8 +1678,24 @@
                             </div>
 
                             <div class="form-group" style="margin-bottom:0;">
-                                <label class="form-label" for="cust-profile-email">Email Address</label>
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                                    <label class="form-label" for="cust-profile-email" style="margin-bottom:0;">Email Address</label>
+                                    @php $custEmailVerified = Auth::user()->email_verified_at !== null; @endphp
+                                    <span id="cust-email-verify-badge" class="admin-badge {{ $custEmailVerified ? 'badge-success' : 'badge-warning' }}" style="font-size:10px; padding:2px 8px;">
+                                        {{ $custEmailVerified ? '✓ Verified (Once)' : '⚠ Unverified (No emails sent)' }}
+                                    </span>
+                                </div>
                                 <input type="email" id="cust-profile-email" class="form-control" value="{{ Auth::user()->email }}" style="min-height:44px;">
+                                <div id="cust-email-verify-actions" style="margin-top:6px; display:{{ $custEmailVerified ? 'none' : 'flex' }}; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                                    <span style="font-size:11px; color:#64748b;">Verify your email once to receive booking alerts &amp; receipts.</span>
+                                    <button type="button" class="btn btn-xs btn-outline" onclick="sendAccountVerificationEmail()">
+                                        <span class="material-symbols-outlined" style="font-size:13px;">mark_email_read</span>
+                                        <span>Verify Email Once</span>
+                                    </button>
+                                </div>
+                                <div id="cust-email-verified-note" style="margin-top:4px; font-size:11px; color:#15803d; font-weight:600; display:{{ $custEmailVerified ? 'block' : 'none' }};">
+                                    ✓ Verified once — automatically fetched at booking checkout.
+                                </div>
                             </div>
 
                             <button type="submit" id="cust-profile-save-btn" class="btn btn-primary" style="min-height:44px; justify-content:center; font-weight:800;">
@@ -2701,6 +2730,22 @@
                         </div>
 
                         <div class="driver-details-grid">
+                            @php
+                                $driverAccountUser = Auth::user();
+                                $driverEmailVerified = $driverAccountUser && $driverAccountUser->email_verified_at !== null;
+                            @endphp
+                            <div class="driver-details-row" style="align-items:center;">
+                                <span class="driver-details-label">Account Email</span>
+                                <span class="driver-details-value" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                                    <span id="driver-profile-email-display">{{ $driverAccountUser?->email ?? 'Not set' }}</span>
+                                    <span id="driver-email-verify-badge" class="admin-badge {{ $driverEmailVerified ? 'badge-success' : 'badge-warning' }}" style="font-size:9.5px; padding:1px 7px;">
+                                        {{ $driverEmailVerified ? '✓ Verified (Once)' : '⚠ Unverified' }}
+                                    </span>
+                                    <button type="button" id="driver-email-verify-btn" class="btn btn-xs btn-outline" onclick="sendAccountVerificationEmail()" style="font-size:10px; padding:2px 7px; display:{{ $driverEmailVerified ? 'none' : 'inline-flex' }};">
+                                        Verify Once
+                                    </button>
+                                </span>
+                            </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Primary Vehicle</span>
                                 <span class="driver-details-value driver-vehicle-display">{{ $driverProfile->vehicle_model ?? 'Toyota Innova Crysta' }}</span>
@@ -3150,6 +3195,12 @@
                                         <a href="javascript:void(0)" class="admin-system-sublink" data-system-sub="legal" onclick="switchAdminSection('system'); switchSystemSubTab('legal');" style="display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:6px; font-size:11.5px; font-weight:600; color:#cbd5e1; text-decoration:none;">
                                             <span class="material-symbols-outlined" style="font-size:14px;">policy</span>
                                             <span>Legal &amp; Policy Pages</span>
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a href="javascript:void(0)" class="admin-system-sublink" data-system-sub="emails" onclick="switchAdminSection('system'); switchSystemSubTab('emails');" style="display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:6px; font-size:11.5px; font-weight:600; color:#cbd5e1; text-decoration:none;">
+                                            <span class="material-symbols-outlined" style="font-size:14px;">mail</span>
+                                            <span>Emails &amp; Templates</span>
                                         </a>
                                     </li>
                                     <li>
@@ -3810,7 +3861,23 @@
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    <div class="cell-primary-text" style="font-size:11.5px;">{{ $u->email }}</div>
+                                                    <div class="cell-primary-text" style="font-size:11.5px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                        <span>{{ $u->email }}</span>
+                                                        @if($u->email_verified_at)
+                                                            <span id="user-email-verify-badge-{{ $u->id }}" class="admin-badge badge-success" style="font-size:9.5px; padding:1px 6px;" title="Verified once permanently for this email">
+                                                                ✓ Verified
+                                                            </span>
+                                                        @else
+                                                            <button type="button"
+                                                                id="user-email-verify-badge-{{ $u->id }}"
+                                                                class="admin-badge badge-warning"
+                                                                style="font-size:9.5px; padding:1px 6px; border:none; cursor:pointer;"
+                                                                onclick="toggleAdminUserEmailVerification({{ $u->id }})"
+                                                                title="Unverified email — click once to verify">
+                                                                Verify Once
+                                                            </button>
+                                                        @endif
+                                                    </div>
                                                     <div class="cell-subtext">
                                                         <a href="tel:{{ $u->phone }}" style="color:#64748b; text-decoration:none;">{{ $u->phone }}</a>
                                                     </div>
@@ -4463,6 +4530,22 @@
 
                                 <!-- SUB-PANEL 1: ONE-WAY OUTSTATION HIGHWAY ROUTES -->
                                 <div class="admin-bt-tab-panel" id="admin-bt-panel-oneway" style="display:block;">
+                                    <div id="admin-bt-quick-add-route-bar" style="padding:10px 18px; background:#eff6ff; border-bottom:1px solid #bfdbfe; display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between;">
+                                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
+                                            <span style="font-size:11.5px; font-weight:800; color:#1e40af; display:inline-flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:16px;">add_road</span>
+                                                <span>Quick Add Route:</span>
+                                            </span>
+                                            <input type="text" id="admin-bt-quick-from" class="form-control" list="route-cities-list" placeholder="From City (e.g. Murshidabad)" style="max-width:190px; height:32px; font-size:12px;">
+                                            <button type="button" class="btn btn-xs btn-outline" onclick="swapQuickAddRouteCities()" title="Swap From & To" style="height:32px; padding:0 8px;">⇄</button>
+                                            <input type="text" id="admin-bt-quick-to" class="form-control" list="route-cities-list" placeholder="To City (e.g. Kolkata)" style="max-width:190px; height:32px; font-size:12px;">
+                                            <button type="button" class="btn btn-sm btn-primary" onclick="quickCalculateAndOpenRouteModal()" style="height:32px; display:inline-flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:15px;">calculate</span>
+                                                <span>Calculate &amp; Add Route</span>
+                                            </button>
+                                        </div>
+                                        <span style="font-size:11px; color:#475569;">Pre-fills cities &amp; auto-calculates distance &amp; customer fares in the popup</span>
+                                    </div>
                                     <div class="admin-bookings-toolbar" style="padding:12px 18px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:space-between;">
                                         <div style="display:flex; gap:12px; align-items:center; flex:1; flex-wrap:wrap;">
                                             <div class="admin-search-box" style="flex:1; min-width:190px; max-width:260px;">
@@ -5341,6 +5424,10 @@
                                     <span class="material-symbols-outlined" style="font-size:16px;">policy</span>
                                     <span>Legal &amp; Policy Pages</span>
                                 </button>
+                                <button type="button" class="admin-sub-tab-btn admin-system-tab-btn" data-tab="emails" onclick="switchSystemSubTab('emails')">
+                                    <span class="material-symbols-outlined" style="font-size:16px;">mail</span>
+                                    <span>Emails &amp; Templates</span>
+                                </button>
                                 <button type="button" class="admin-sub-tab-btn admin-system-tab-btn" data-tab="auth" onclick="switchSystemSubTab('auth')">
                                     <span class="material-symbols-outlined" style="font-size:16px;">passkey</span>
                                     <span>Auth &amp; Clerk</span>
@@ -6045,6 +6132,149 @@
                                     </div>
                                 </form>
                             </div>
+                            </div>
+
+                            <div id="admin-system-panel-emails" class="admin-system-tab-panel" style="display:none;">
+                                @php
+                                    $emailCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                                    $smtpSummary = \App\Models\PlatformSetting::smtpEnvSummary();
+                                    $emailEvents = \App\Models\PlatformSetting::emailEventsMeta();
+                                    $masterEmailOn = ($emailCfg['email_notifications_enabled'] ?? '1') === '1';
+                                @endphp
+                                <!-- .env SMTP Configuration & Test Card -->
+                                <div class="card" id="admin-smtp-env-card" style="margin-bottom:20px;">
+                                    <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                        <div>
+                                            <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                                <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">dns</span>
+                                                <span>SMTP Configuration (Read from <code>.env</code>)</span>
+                                            </h3>
+                                            <p class="card-subtitle">All SMTP credentials (`MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`) are loaded strictly from your server `.env` file.</p>
+                                        </div>
+                                        <span class="admin-badge {{ $smtpSummary['smtp_configured'] ? 'badge-success' : 'badge-warning' }}">
+                                            Driver: {{ strtoupper($smtpSummary['mailer']) }}
+                                        </span>
+                                    </div>
+                                    <div style="padding:14px 20px;">
+                                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; font-size:12px; margin-bottom:14px;">
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_MAILER</div>
+                                                <strong>{{ $smtpSummary['mailer'] }}</strong>
+                                            </div>
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_HOST : MAIL_PORT</div>
+                                                <strong>{{ $smtpSummary['host'] }}:{{ $smtpSummary['port'] }} ({{ $smtpSummary['scheme'] }})</strong>
+                                            </div>
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_USERNAME / PASSWORD</div>
+                                                <strong>{{ $smtpSummary['username_set'] ? $smtpSummary['username_preview'] : 'Unset' }} · {{ $smtpSummary['password_set'] ? 'Password Set' : 'No Password' }}</strong>
+                                            </div>
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_FROM</div>
+                                                <strong>{{ $smtpSummary['from_name'] }} &lt;{{ $smtpSummary['from_address'] }}&gt;</strong>
+                                            </div>
+                                        </div>
+                                        @if($smtpSummary['mailer'] !== 'smtp')
+                                            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:8px 12px; font-size:11.5px; color:#92400e; margin-bottom:12px;">
+                                                Note: <code>.env</code> currently sets <code>MAIL_MAILER={{ $smtpSummary['mailer'] }}</code>. Set <code>MAIL_MAILER=smtp</code> along with your SMTP host, port, username, password, and from address in <code>.env</code> for live inbox delivery.
+                                            </div>
+                                        @endif
+                                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:space-between; border-top:1px solid #e2e8f0; padding-top:12px;">
+                                            <div style="font-size:11.5px; color:#15803d; font-weight:700;">
+                                                🛡️ Anti-Spam Gate Active: Emails only send to verified email addresses (<code>email_verified_at</code>).
+                                            </div>
+                                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                                <input type="email" id="admin-test-email-target" class="form-control" value="{{ Auth::user()->email }}" placeholder="Verified recipient email" style="min-width:220px; height:32px; font-size:12px;">
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="sendAdminTestEmail()">
+                                                    <span class="material-symbols-outlined" style="font-size:15px;">send</span>
+                                                    <span>Send Test Email</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Per-Event Email Toggles & Editable Templates -->
+                                <div class="card" id="admin-email-events-card">
+                                    <form id="admin-email-settings-form" onsubmit="saveAdminEmailSettings(event)">
+                                        <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                            <div>
+                                                <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                                    <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">mark_email_read</span>
+                                                    <span>Event Email Controls &amp; Custom Email Templates</span>
+                                                </h3>
+                                                <p class="card-subtitle">Choose which platform events trigger outbound emails using checkboxes and customize the Subject &amp; Body template for each event.</p>
+                                            </div>
+                                            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                                                <label style="display:flex; align-items:center; gap:7px; padding:7px 12px; border:1px solid #bfdbfe; background:#eff6ff; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700; color:#1e40af;">
+                                                    <input type="checkbox" id="setting-email-master-enabled" {{ $masterEmailOn ? 'checked' : '' }}>
+                                                    <span>Master Switch: Enable Outbound Emails</span>
+                                                </label>
+                                                <button type="button" class="btn btn-xs btn-outline" onclick="toggleAllEmailEventCheckboxes(true)">Check All</button>
+                                                <button type="button" class="btn btn-xs btn-outline" onclick="toggleAllEmailEventCheckboxes(false)">Uncheck All</button>
+                                                <button type="submit" id="save-email-settings-btn" class="btn btn-sm btn-primary">
+                                                    <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                                    <span>Save Email Settings</span>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div style="padding:16px 20px; display:flex; flex-direction:column; gap:12px;">
+                                            @foreach($emailEvents as $slug => $evMeta)
+                                                @php
+                                                    $isChecked = ($emailCfg['email_enabled_'.$slug] ?? $evMeta['default_enabled']) === '1';
+                                                    $subjectVal = $emailCfg['email_subject_'.$slug] ?? $evMeta['default_subject'];
+                                                    $bodyVal = $emailCfg['email_body_'.$slug] ?? $evMeta['default_body'];
+                                                @endphp
+                                                <div class="admin-email-event-row" data-slug="{{ $slug }}" style="border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; background:#f8fafc;">
+                                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                                                        <label style="display:flex; align-items:center; gap:9px; cursor:pointer; margin:0;">
+                                                            <input type="checkbox" class="admin-email-event-checkbox" id="setting-email-enabled-{{ $slug }}" data-slug="{{ $slug }}" {{ $isChecked ? 'checked' : '' }} style="width:16px; height:16px;">
+                                                            <div>
+                                                                <span style="font-weight:800; font-size:13px; color:#0f172a;">{{ $evMeta['label'] }}</span>
+                                                                <code style="font-size:10.5px; color:#64748b; margin-left:6px;">{{ $evMeta['event'] }}</code>
+                                                            </div>
+                                                        </label>
+                                                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                                            <span class="admin-badge badge-info" style="font-size:10px;">To: {{ $evMeta['recipient'] }}</span>
+                                                            <button type="button"
+                                                                class="btn btn-xs btn-outline"
+                                                                data-default-subject="{{ $evMeta['default_subject'] }}"
+                                                                data-default-body="{{ $evMeta['default_body'] }}"
+                                                                onclick="resetEmailEventTemplate('{{ $slug }}', this)">
+                                                                Reset Default
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div style="display:grid; grid-template-columns:1fr; gap:8px;">
+                                                        <div class="form-group" style="margin-bottom:0;">
+                                                            <label class="form-label" for="setting-email-subject-{{ $slug }}" style="font-size:11px;">Email Subject Template</label>
+                                                            <input type="text" id="setting-email-subject-{{ $slug }}" class="form-control" value="{{ $subjectVal }}" style="font-size:12px;">
+                                                        </div>
+                                                        <div class="form-group" style="margin-bottom:0;">
+                                                            <label class="form-label" for="setting-email-body-{{ $slug }}" style="font-size:11px;">Email Body Template</label>
+                                                            <textarea id="setting-email-body-{{ $slug }}" class="form-control" rows="2" style="font-size:12px;">{{ $bodyVal }}</textarea>
+                                                        </div>
+                                                        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                                                            <span style="font-size:10.5px; color:#64748b; font-weight:700;">Tokens:</span>
+                                                            @foreach($evMeta['placeholders'] as $ph)
+                                                                <button type="button" class="btn btn-xs btn-outline" style="font-size:10px; padding:1px 6px; font-family:monospace;" onclick="insertEmailPlaceholder('{{ $slug }}', '{{ $ph }}')">{{ $ph }}</button>
+                                                            @endforeach
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+
+                                        <div style="padding:12px 20px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; background:#ffffff;">
+                                            <button type="submit" class="btn btn-sm btn-primary">
+                                                <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                                <span>Save Email &amp; Template Settings</span>
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
                             </div>
                         </div>
 
@@ -7886,6 +8116,8 @@
                     <div class="form-group">
                         <label class="form-label" for="edit-status">Booking Status</label>
                         <select id="edit-status" class="form-control">
+                            <option value="Requested">Requested (New)</option>
+                            <option value="Bidding">Bidding (Auction Open)</option>
                             <option value="Confirmed">Confirmed</option>
                             <option value="Driver Assigned">Driver Assigned</option>
                             <option value="Started">Trip Started</option>
@@ -8984,6 +9216,11 @@
                     </div>
                 </div>
 
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="driver-edit-email">Account Email (Fetched from Profile)</label>
+                    <input type="email" id="driver-edit-email" class="form-control" value="{{ Auth::user()?->email ?? '' }}" placeholder="driver@example.com">
+                </div>
+
                 <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
                     <div class="form-group">
                         <label class="form-label" for="driver-edit-model">Primary Vehicle Model *</label>
@@ -9106,14 +9343,14 @@
 <!-- ======================================================== -->
 <!-- MODAL: ADMIN SETUP / EDIT OUTSTATION CAB ROUTE          -->
 <!-- ======================================================== -->
-<div class="modal-overlay" id="admin-cab-route-modal">
-    <div class="modal-dialog" style="max-width: 540px;">
+<div class="modal-overlay" id="admin-cab-route-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 590px;">
         <div class="modal-header">
             <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
                 <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">alt_route</span>
                 <span id="admin-cab-route-modal-title">Add Outstation Cab Route</span>
             </h3>
-            <button type="button" class="modal-close-btn" onclick="closeModal('admin-cab-route-modal')">×</button>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-cab-route-modal')" title="Close">×</button>
         </div>
         <div class="modal-body" style="padding:16px 20px;">
             <form id="admin-cab-route-form" onsubmit="saveCabRoute(event)">
@@ -9123,11 +9360,15 @@
                 <input type="hidden" id="admin-cab-route-to-lat" value="">
                 <input type="hidden" id="admin-cab-route-to-lng" value="">
                 <input type="hidden" id="admin-cab-route-calc-mode" value="manual">
+                <input type="hidden" id="admin-cab-route-save-next" value="0">
 
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                <div style="display:grid; grid-template-columns: 1fr auto 1fr; gap:8px; align-items:end; margin-bottom:12px;">
                     <div class="form-group">
                         <label class="form-label" for="admin-cab-route-from">From City (Origin) *</label>
                         <input type="text" id="admin-cab-route-from" class="form-control" placeholder="e.g. Pune, Kolkata" required list="route-cities-list" oninput="onCabRouteEndpointInput()">
+                    </div>
+                    <div class="form-group" style="padding-bottom:2px;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="swapAdminCabRouteCities()" title="Swap Origin & Destination" style="height:36px; padding:0 10px; font-weight:800;">⇄</button>
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="admin-cab-route-to">To City (Destination) *</label>
@@ -9135,19 +9376,33 @@
                     </div>
                 </div>
 
+                @php
+                    $routeCitySuggestions = collect($serviceLocations ?? [])->pluck('name')
+                        ->merge(collect($allCabRoutes ?? [])->pluck('from_city'))
+                        ->merge(collect($allCabRoutes ?? [])->pluck('to_city'))
+                        ->map(fn ($v) => trim((string) $v))
+                        ->filter()
+                        ->unique(fn ($v) => strtolower($v))
+                        ->sort()
+                        ->values();
+                @endphp
                 <datalist id="route-cities-list">
-                    @foreach($serviceLocations as $loc)
-                        <option value="{{ $loc->name }}">
+                    @foreach($routeCitySuggestions as $cityName)
+                        <option value="{{ $cityName }}">
                     @endforeach
                 </datalist>
 
-                <div style="background:#f8fafc; border:1px solid var(--outline); border-radius:8px; padding:10px 12px; margin-bottom:12px;">
+                <div id="admin-cab-route-calc-bar" style="background:#f8fafc; border:1px solid var(--outline); border-radius:8px; padding:10px 12px; margin-bottom:12px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                            <span style="font-size:11.5px; font-weight:700; color:#334155;">KM Calculation:</span>
+                            <span style="font-size:11.5px; font-weight:700; color:#334155;">Calculate Options:</span>
                             <button type="button" id="admin-cab-route-mode-api-btn" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;" onclick="calculateAdminCabRouteDistance()">
                                 <span class="material-symbols-outlined" style="font-size:14px;">route</span>
                                 <span>Calculate via API</span>
+                            </button>
+                            <button type="button" id="admin-cab-route-calc-fares-btn" class="btn btn-sm" style="padding:4px 10px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px; background:#0ea5e9; color:#fff; border:none;" onclick="calculateAdminCabRoutePopupAll()">
+                                <span class="material-symbols-outlined" style="font-size:14px;">calculate</span>
+                                <span>Calculate Fares</span>
                             </button>
                             <button type="button" id="admin-cab-route-mode-manual-btn" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;" onclick="setCabRouteCalcMode('manual')">
                                 <span class="material-symbols-outlined" style="font-size:14px;">edit_road</span>
@@ -9161,11 +9416,11 @@
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
                     <div class="form-group">
                         <label class="form-label" for="admin-cab-route-dist">Highway Distance (KM) *</label>
-                        <input type="number" id="admin-cab-route-dist" class="form-control" placeholder="e.g. 450" min="1" required oninput="onCabRouteManualMetricEdit()">
+                        <input type="number" id="admin-cab-route-dist" class="form-control" placeholder="e.g. 450" min="1" required oninput="onCabRouteManualMetricEdit('dist')">
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="admin-cab-route-time">Est. Travel Time *</label>
-                        <input type="text" id="admin-cab-route-time" class="form-control" placeholder="e.g. 9h 15m, 4h 30m" required oninput="onCabRouteManualMetricEdit()">
+                        <input type="text" id="admin-cab-route-time" class="form-control" placeholder="e.g. 9h 15m, 4h 30m" required oninput="onCabRouteManualMetricEdit('time')">
                     </div>
                 </div>
 
@@ -9212,9 +9467,19 @@
                     </div>
                 </div>
 
-                <div style="font-size:11.5px; font-weight:700; color:#475569; text-transform:uppercase; margin:10px 0 6px; display:flex; align-items:center; gap:6px;">
-                    <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">directions_car</span>
-                    <span>Custom Fare Schedule as per Car Type (Optional - blank uses KM rate)</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin:10px 0 6px;">
+                    <div style="font-size:11.5px; font-weight:700; color:#475569; text-transform:uppercase; display:flex; align-items:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">directions_car</span>
+                        <span>Custom Fare Schedule as per Car Type (Optional - blank uses KM rate)</span>
+                    </div>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                        <button type="button" class="btn btn-xs btn-outline" onclick="autoFillCabRouteCarFaresFromKm()" title="Calculate and fill suggested base car fares from Distance &amp; Car Type Rates" style="font-size:10.5px; padding:3px 8px;">
+                            Fill From KM Rates
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline" onclick="clearCabRouteCarFareOverrides()" title="Clear fixed overrides so formula calculates dynamically" style="font-size:10.5px; padding:3px 8px;">
+                            Use Formula
+                        </button>
+                    </div>
                 </div>
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:8px;">
                     <div class="form-group">
@@ -9270,9 +9535,14 @@
                             <span class="material-symbols-outlined" style="font-size:16px; color:#0284c7;">calculate</span>
                             <span>Calculated Customer Fare (What the Customer Sees)</span>
                         </div>
-                        <span id="admin-cab-route-preview-status" style="font-size:10.5px; font-weight:700; color:#0369a1; background:#e0f2fe; padding:2px 8px; border-radius:999px;">
-                            Live Booking Engine Preview
-                        </span>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <button type="button" class="btn btn-xs btn-outline" onclick="refreshAdminCabRouteFarePreview()" style="font-size:10.5px; padding:2px 8px;">
+                                Recalculate
+                            </button>
+                            <span id="admin-cab-route-preview-status" style="font-size:10.5px; font-weight:700; color:#0369a1; background:#e0f2fe; padding:2px 8px; border-radius:999px;">
+                                Live Booking Engine Preview
+                            </span>
+                        </div>
                     </div>
                     <div id="admin-cab-route-fare-preview-body" style="font-size:11.5px; color:#475569;">
                         Enter distance (KM) or calculate via API to preview exact customer fares.
@@ -9283,14 +9553,18 @@
                     💡 <strong>Automated Pricing Formula:</strong> The distance (KM) and toll dynamically calculate customer fares using your Car Type rates, Booking Type overrides, Route Additional Amount, Driver Allowance, Auto Price Fields, and Auto-Apply Coupons. Custom car fares override the distance formula.
                 </div>
 
-                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px; flex-wrap:wrap; gap:8px;">
                     <button type="button" class="btn btn-outline-danger btn-sm" id="admin-cab-route-delete-btn" onclick="deleteCabRouteFromModal()" style="display:none; color:#ef4444; border-color:#fca5a5;">
                         <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
                         <span>Delete Route</span>
                     </button>
-                    <div style="display:flex; gap:8px; margin-left:auto;">
+                    <div style="display:flex; gap:8px; margin-left:auto; flex-wrap:wrap;">
                         <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-cab-route-modal')">Cancel</button>
-                        <button type="submit" class="btn btn-primary btn-sm">
+                        <button type="button" class="btn btn-outline btn-sm" id="admin-cab-route-save-next-btn" onclick="submitCabRouteAndAddAnother()" style="display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">add_circle</span>
+                            <span>Save &amp; Add Another</span>
+                        </button>
+                        <button type="submit" class="btn btn-primary btn-sm" onclick="const s=document.getElementById('admin-cab-route-save-next'); if(s) s.value='0';">
                             <span class="material-symbols-outlined" style="font-size:15px;">save</span>
                             <span>Save Route</span>
                         </button>
@@ -9304,7 +9578,7 @@
 <!-- ======================================================== -->
 <!-- MODAL: ADMIN SETUP / EDIT CAR TYPE & FLEET CATEGORY     -->
 <!-- ======================================================== -->
-<div class="modal-overlay" id="admin-car-type-modal">
+<div class="modal-overlay" id="admin-car-type-modal" data-static-backdrop="1">
     <div class="modal-dialog" style="max-width: 580px;">
         <div class="modal-header">
             <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
@@ -9457,7 +9731,7 @@
 <!-- ======================================================== -->
 <!-- MODAL: ADMIN SETUP / EDIT LOCAL RENTAL PACKAGE           -->
 <!-- ======================================================== -->
-<div class="modal-overlay" id="admin-local-package-modal">
+<div class="modal-overlay" id="admin-local-package-modal" data-static-backdrop="1">
     <div class="modal-dialog" style="max-width: 540px;">
         <div class="modal-header">
             <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
@@ -9559,7 +9833,7 @@
 <!-- ======================================================== -->
 <!-- MODAL: ADMIN SETUP / EDIT AIRPORT TRANSIT HUB            -->
 <!-- ======================================================== -->
-<div class="modal-overlay" id="admin-airport-hub-modal">
+<div class="modal-overlay" id="admin-airport-hub-modal" data-static-backdrop="1">
     <div class="modal-dialog" style="max-width: 540px;">
         <div class="modal-header">
             <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
@@ -9657,7 +9931,7 @@
 <!-- ======================================================== -->
 <!-- MODAL: ADMIN ISSUE / EDIT DISCOUNT COUPON & PROMOTION   -->
 <!-- ======================================================== -->
-<div class="modal-overlay" id="admin-coupon-modal">
+<div class="modal-overlay" id="admin-coupon-modal" data-static-backdrop="1">
     <div class="modal-dialog" style="max-width: 700px;">
         <div class="modal-header">
             <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">

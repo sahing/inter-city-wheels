@@ -537,6 +537,9 @@ class AlternateAuthService
             if (! empty($userData['password'])) {
                 $user->password = Hash::make($userData['password']);
             }
+            if (! empty($userData['email_verified']) && $user->email_verified_at === null) {
+                $user->email_verified_at = now();
+            }
             $user->save();
         } else {
             // Auto-provision new user in local database with usable credentials
@@ -555,6 +558,9 @@ class AlternateAuthService
                 'auth_provider_id' => $providerId,
                 'firebase_id' => $firebaseId,
             ]);
+            if (! empty($userData['email_verified'])) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
 
             // If registering as driver, ensure driver record exists
             if ($role === 'driver') {

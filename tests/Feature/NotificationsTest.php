@@ -123,9 +123,32 @@ class NotificationsTest extends TestCase
             return $n->event === 'bidding.opened';
         });
 
+        Notification::assertSentOnDemandTimes(PlatformAlertNotification::class, 0);
+
+        // Verified secondary recipient account IS eligible for on-demand email delivery
+        User::factory()->create([
+            'role' => 'customer',
+            'email' => 'verified.guest@example.com',
+            'phone' => '9876540009',
+            'email_verified_at' => now(),
+        ]);
+
+        $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Digha',
+            'pickup_location' => 'Salt Lake Sector V',
+            'drop_location' => 'New Digha Sea Beach',
+            'customer_name' => 'Aarav Sen',
+            'customer_phone' => '9876543210',
+            'customer_email' => 'verified.guest@example.com',
+            'fleet_category' => 'suv',
+        ])->assertOk();
+
         Notification::assertSentOnDemand(PlatformAlertNotification::class, function ($notification, $channels, $notifiable) {
             return $notifiable instanceof AnonymousNotifiable
-                && ($notifiable->routes['mail'] ?? null) === 'custom.guest@example.com'
+                && ($notifiable->routes['mail'] ?? null) === 'verified.guest@example.com'
                 && in_array('mail', $channels, true);
         });
     }

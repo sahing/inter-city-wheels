@@ -19,6 +19,7 @@ use App\Services\RazorpayService;
 use App\Support\IndianPhone;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class DriverBiddingController extends Controller
@@ -806,9 +807,17 @@ class DriverBiddingController extends Controller
             ], 404);
         }
 
+        $currentUser = $request->user();
+
         $validated = $request->validate([
             'name' => 'required|string|max:100',
             'phone' => 'required|string|max:20',
+            'email' => [
+                'nullable',
+                'email',
+                'max:150',
+                Rule::unique('users', 'email')->ignore($currentUser?->id),
+            ],
             'vehicle_model' => 'required|string|max:100',
             'vehicle_plate' => 'required|string|max:20',
             'fleet_category' => 'required|string|in:sedan,prime,suv,luxury,sleeper_van',
@@ -837,21 +846,40 @@ class DriverBiddingController extends Controller
         $this->applyPayoutFields($driver, $request, $validated);
         $driver->save();
 
-        $currentUser = $request->user();
-
         if ($currentUser) {
             $currentUser->name = $driver->name;
             $currentUser->phone = $driver->phone;
+            $emailChanged = false;
+            if (array_key_exists('email', $validated) && trim((string) $validated['email']) !== '') {
+                $newEmail = strtolower(trim((string) $validated['email']));
+                if ($newEmail !== strtolower(trim((string) $currentUser->email))) {
+                    $currentUser->email = $newEmail;
+                    $currentUser->email_verified_at = null;
+                    $emailChanged = true;
+                }
+            }
             if (! empty($validated['avatar'])) {
                 $currentUser->avatar = $driver->avatar;
             }
             $currentUser->save();
+            if ($emailChanged) {
+                User::whereKey($currentUser->id)->update(['email_verified_at' => null]);
+            }
+            $currentUser = $currentUser->fresh();
+        }
+
+        $profilePayload = $driver->fresh()?->toArray() ?? [];
+        if ($currentUser) {
+            $profilePayload['email'] = $currentUser->email;
+            $profilePayload['email_verified'] = method_exists($currentUser, 'hasVerifiedEmail')
+                ? $currentUser->hasVerifiedEmail()
+                : ($currentUser->email_verified_at !== null);
         }
 
         return response()->json([
             'success' => true,
             'message' => 'Driver profile updated successfully.',
-            'profile' => $driver->fresh(),
+            'profile' => $profilePayload,
             'driver' => $driver->fresh(),
         ]);
     }

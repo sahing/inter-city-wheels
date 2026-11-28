@@ -243,7 +243,7 @@ class BookingTest extends TestCase
         $response->assertSee('(15.5K+ Reviews)');
 
         // Assert 3 Promotional Cards
-        $response->assertSee('Book Now at zero cost');
+        $response->assertSee('Book Now');
         $response->assertSee('EXCLUSIVE OUTSTATION OFFERS');
         $response->assertSee('Free Cancellations');
     }

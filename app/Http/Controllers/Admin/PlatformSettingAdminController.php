@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\PlatformSetting;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 
 class PlatformSettingAdminController extends Controller
@@ -13,6 +14,8 @@ class PlatformSettingAdminController extends Controller
         return response()->json([
             'success' => true,
             'settings' => PlatformSetting::allAdminSettings(),
+            'email_events' => PlatformSetting::emailEventsMeta(),
+            'smtp_env' => PlatformSetting::smtpEnvSummary(),
         ]);
     }
 
@@ -507,6 +510,108 @@ class PlatformSettingAdminController extends Controller
             'success' => true,
             'message' => 'Privacy Policy & Terms & Conditions content updated!',
             'settings' => PlatformSetting::allAdminSettings(),
+        ]);
+    }
+
+    /**
+     * Save master email switch, per-event checkboxes, and custom Subject/Body templates.
+     */
+    public function updateEmailSettings(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'email_notifications_enabled' => 'nullable|boolean',
+            'events' => 'required|array',
+            'events.*.enabled' => 'nullable|boolean',
+            'events.*.subject' => 'nullable|string|max:240',
+            'events.*.body' => 'nullable|string|max:6000',
+        ]);
+
+        if ($request->has('email_notifications_enabled')) {
+            PlatformSetting::set(
+                'email_notifications_enabled',
+                $request->boolean('email_notifications_enabled') ? '1' : '0'
+            );
+        }
+
+        $meta = PlatformSetting::emailEventsMeta();
+        foreach ($validated['events'] as $slug => $cfg) {
+            if (! isset($meta[$slug]) || ! is_array($cfg)) {
+                continue;
+            }
+
+            if (array_key_exists('enabled', $cfg)) {
+                $enabled = filter_var($cfg['enabled'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0';
+                PlatformSetting::set('email_enabled_'.$slug, $enabled);
+            }
+
+            if (array_key_exists('subject', $cfg)) {
+                $subject = trim((string) ($cfg['subject'] ?? ''));
+                PlatformSetting::set(
+                    'email_subject_'.$slug,
+                    $subject !== '' ? $subject : (string) $meta[$slug]['default_subject']
+                );
+            }
+
+            if (array_key_exists('body', $cfg)) {
+                $body = trim((string) ($cfg['body'] ?? ''));
+                PlatformSetting::set(
+                    'email_body_'.$slug,
+                    $body !== '' ? $body : (string) $meta[$slug]['default_body']
+                );
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Email event preferences & templates saved successfully!',
+            'settings' => PlatformSetting::allAdminSettings(),
+            'smtp_env' => PlatformSetting::smtpEnvSummary(),
+        ]);
+    }
+
+    /**
+     * Send a test notification email using .env SMTP config (strictly to verified addresses).
+     */
+    public function sendTestEmail(Request $request, NotificationService $notifications)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'email' => 'nullable|email|max:150',
+        ]);
+
+        $targetEmail = strtolower(trim((string) ($validated['email'] ?? auth()->user()->email ?? '')));
+        if ($targetEmail === '' || ! $notifications->isEmailAddressVerified($targetEmail)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Target email must belong to a verified user account to prevent unverified/spam sending.',
+            ], 422);
+        }
+
+        $sent = $notifications->sendTestEmail(auth()->user(), $targetEmail);
+
+        if (! $sent) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not send test email. Check your .env MAIL_* SMTP configuration.',
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Test email dispatched via .env mailer (".config('mail.default').") to verified address {$targetEmail}.",
         ]);
     }
 }

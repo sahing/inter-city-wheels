@@ -94,6 +94,9 @@ class UserAdminController extends Controller
             'avatar' => $avatar,
             'password' => Hash::make($validated['password'] ?? 'password123'),
         ]);
+        if ($request->boolean('email_verified')) {
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
 
         // Every driver account needs a verified Driver profile so bidding and
         // driver console actions work immediately.
@@ -243,7 +246,19 @@ class UserAdminController extends Controller
             }
         }
 
+        $emailChanged = isset($validated['email']) && strtolower(trim((string) $validated['email'])) !== strtolower(trim((string) $user->email));
+        if ($emailChanged) {
+            $validated['email'] = strtolower(trim((string) $validated['email']));
+        }
+
         $user->update($validated);
+        if ($request->has('email_verified')) {
+            $user->forceFill([
+                'email_verified_at' => $request->boolean('email_verified') ? ($user->email_verified_at ?? now()) : null,
+            ])->save();
+        } elseif ($emailChanged) {
+            $user->forceFill(['email_verified_at' => null])->save();
+        }
         $user->refresh();
 
         $driver = $user->role === 'driver'
@@ -299,6 +314,35 @@ class UserAdminController extends Controller
             'message' => "{$user->name} now has {$roleLabel} access.",
             'user' => $user,
             'driver' => $driver,
+        ]);
+    }
+
+    /**
+     * Verify a user's email address once (anti-spam one-time verification).
+     * Once verified, status stays verified for that email.
+     */
+    public function toggleEmailVerification(Request $request, $id)
+    {
+        $user = User::findOrFail($id);
+
+        if ($user->email_verified_at !== null) {
+            return response()->json([
+                'success' => true,
+                'already_verified' => true,
+                'message' => "{$user->email} is already verified (verified once permanently for this email).",
+                'user' => $user,
+            ]);
+        }
+
+        $user->forceFill([
+            'email_verified_at' => now(),
+        ])->save();
+
+        return response()->json([
+            'success' => true,
+            'already_verified' => false,
+            'message' => "{$user->email} marked as verified.",
+            'user' => $user->fresh(),
         ]);
     }
 

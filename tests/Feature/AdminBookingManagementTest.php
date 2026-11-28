@@ -516,4 +516,55 @@ class AdminBookingManagementTest extends TestCase
             ->assertJsonPath('bookings.0.driver.name', 'Vikram Joshi')
             ->assertJsonPath('bookings.0.driver.phone', '+91 97654 32100');
     }
+
+    public function test_admin_edit_booking_modal_includes_all_workflow_statuses_and_selects_current_status(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+
+        $booking = Booking::create([
+            'booking_reference' => 'ICW-472443',
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'route_summary' => 'Kolkata → Murshidabad',
+            'pickup_location' => 'Salt Lake Sector V',
+            'drop_location' => 'Berhampore Central',
+            'customer_name' => 'Sourav Ganguly',
+            'customer_phone' => '+91 98300 55443',
+            'base_fare' => 3100,
+            'total_amount' => 3100,
+            'status' => 'Requested',
+            'start_otp' => '4724',
+        ]);
+
+        $html = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="admin-edit-booking-modal"', $html);
+        $this->assertStringContainsString('id="edit-status"', $html);
+        $this->assertStringContainsString('<option value="Requested">', $html);
+        $this->assertStringContainsString('<option value="Bidding">', $html);
+        $this->assertStringContainsString('<option value="Confirmed">', $html);
+        $this->assertStringContainsString('<option value="Driver Assigned">', $html);
+        $this->assertStringContainsString('<option value="Started">', $html);
+        $this->assertStringContainsString('<option value="Completed">', $html);
+        $this->assertStringContainsString('<option value="Cancelled">', $html);
+
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('openEditBookingModal', $js);
+        $this->assertStringContainsString('editStatusEl.options', $js);
+
+        // Edit endpoint correctly handles Requested status
+        $showRes = $this->actingAs($admin)->getJson("/api/admin/bookings/{$booking->id}")
+            ->assertOk()
+            ->assertJsonPath('booking.status', 'Requested');
+
+        $updateRes = $this->actingAs($admin)->putJson("/api/admin/bookings/{$booking->id}", [
+            'status' => 'Requested',
+            'pickup_location' => 'Salt Lake Sector V Gate 2',
+        ])->assertOk()->assertJsonPath('booking.status', 'Requested');
+
+        $this->assertDatabaseHas('bookings', [
+            'id' => $booking->id,
+            'status' => 'Requested',
+            'pickup_location' => 'Salt Lake Sector V Gate 2',
+        ]);
+    }
 }

@@ -40,14 +40,23 @@ class CustomerProfileController extends Controller
         $user->name = trim($validated['name']);
         $user->phone = IndianPhone::format($validated['phone']);
 
+        $emailChanged = false;
         if (array_key_exists('email', $validated) && trim((string) $validated['email']) !== '') {
-            $user->email = strtolower(trim((string) $validated['email']));
+            $newEmail = strtolower(trim((string) $validated['email']));
+            if ($newEmail !== strtolower(trim((string) $user->email))) {
+                $user->email = $newEmail;
+                $user->email_verified_at = null;
+                $emailChanged = true;
+            }
         }
         if (! empty($validated['avatar'])) {
             $user->avatar = trim((string) $validated['avatar']);
         }
 
         $user->save();
+        if ($emailChanged) {
+            \App\Models\User::whereKey($user->id)->update(['email_verified_at' => null]);
+        }
 
         return response()->json([
             'success' => true,
@@ -172,6 +181,8 @@ class CustomerProfileController extends Controller
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'email_verified' => method_exists($user, 'hasVerifiedEmail') ? $user->hasVerifiedEmail() : ($user->email_verified_at !== null),
+            'email_verified_at' => $user->email_verified_at?->toIso8601String(),
             'phone' => $user->phone,
             'avatar' => $user->avatar,
             'role' => $user->role,

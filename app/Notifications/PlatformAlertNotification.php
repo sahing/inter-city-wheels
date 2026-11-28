@@ -2,6 +2,8 @@
 
 namespace App\Notifications;
 
+use App\Models\PlatformSetting;
+use App\Models\User;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -25,31 +27,72 @@ class PlatformAlertNotification extends Notification
     ) {}
 
     /**
-     * Deliver in-app database notification first so mail transport issues
-     * never prevent the in-app record from being persisted.
+     * Deliver in-app database notification always (except email-only verification link),
+     * and deliver email ONLY when:
+     *   1) $this->sendEmail is true AND Admin settings enable this event, AND
+     *   2) the recipient email address is verified (anti-spam gate).
      *
      * @return list<string>
      */
     public function via(object $notifiable): array
     {
+        $isVerificationMail = $this->event === 'auth.email_verification';
+        $eventEmailAllowed = $this->sendEmail && PlatformSetting::isEmailEventEnabled($this->event);
+
         if ($notifiable instanceof AnonymousNotifiable) {
-            return ['mail'];
+            if (! $eventEmailAllowed) {
+                return [];
+            }
+
+            $routeMail = strtolower(trim((string) ($notifiable->routes['mail'] ?? '')));
+            if ($routeMail === '' || ! filter_var($routeMail, FILTER_VALIDATE_EMAIL)) {
+                return [];
+            }
+
+            if ($isVerificationMail) {
+                return ['mail'];
+            }
+
+            $verifiedExists = User::whereRaw('LOWER(email) = ?', [$routeMail])
+                ->whereNotNull('email_verified_at')
+                ->exists();
+
+            return $verifiedExists ? ['mail'] : [];
         }
 
-        return $this->sendEmail ? ['database', 'mail'] : ['database'];
+        $channels = $isVerificationMail ? [] : ['database'];
+
+        if ($eventEmailAllowed && $this->notifiableHasVerifiedEmail($notifiable)) {
+            $channels[] = 'mail';
+        }
+
+        return $channels;
     }
 
     public function toMail(object $notifiable): MailMessage
     {
-        $mail = (new MailMessage)
-            ->subject($this->title.' — '.config('app.name', 'Intercity Wheels'))
-            ->greeting('Hello'.(! empty($notifiable->name) ? ' '.$notifiable->name : '').',')
-            ->line($this->message);
+        $recipientName = ! empty($notifiable->name) ? (string) $notifiable->name : 'Traveller';
 
-        foreach ($this->lines as $line) {
-            if (is_string($line) && trim($line) !== '') {
-                $mail->line($line);
-            }
+        $tokens = array_merge($this->stringifyMeta($this->meta), [
+            'recipient_name' => $recipientName,
+            'action_url' => (string) ($this->actionUrl ?? ''),
+            'route' => (string) ($this->meta['route_summary'] ?? $this->meta['route'] ?? ''),
+        ]);
+
+        $rendered = PlatformSetting::resolveEmailTemplate(
+            $this->event,
+            $tokens,
+            $this->title,
+            $this->message,
+            $this->lines
+        );
+
+        $mail = (new MailMessage)
+            ->subject($rendered['subject'])
+            ->greeting('Hello '.$recipientName.',');
+
+        foreach ($rendered['lines'] as $line) {
+            $mail->line($line);
         }
 
         if ($this->actionLabel && $this->actionUrl) {
@@ -57,6 +100,36 @@ class PlatformAlertNotification extends Notification
         }
 
         return $mail->line('Thank you for travelling with '.config('app.name', 'Intercity Wheels').'.');
+    }
+
+    private function notifiableHasVerifiedEmail(object $notifiable): bool
+    {
+        $email = trim((string) ($notifiable->email ?? ''));
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        if (method_exists($notifiable, 'hasVerifiedEmail')) {
+            return (bool) $notifiable->hasVerifiedEmail();
+        }
+
+        return ! empty($notifiable->email_verified_at);
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     * @return array<string, scalar>
+     */
+    private function stringifyMeta(array $meta): array
+    {
+        $out = [];
+        foreach ($meta as $k => $v) {
+            if (is_scalar($v)) {
+                $out[(string) $k] = $v;
+            }
+        }
+
+        return $out;
     }
 
     /**

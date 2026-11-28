@@ -6,11 +6,14 @@ use App\Models\Driver;
 use App\Models\User;
 use App\Services\AlternateAuthService;
 use App\Services\Fast2SmsService;
+use App\Services\NotificationService;
 use App\Services\OtpService;
 use App\Support\IndianPhone;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\URL;
 
 class AuthController extends Controller
 {
@@ -148,14 +151,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => "Welcome back, {$user->name}!",
             'redirect_url' => $redirectTo,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'phone' => $user->phone,
-                'avatar' => $user->avatar ?? '👤',
-            ],
+            'user' => $this->serializeAuthUser($user),
             'target_tab' => $targetTab,
         ]);
     }
@@ -241,14 +237,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => "Welcome to Intercity Wheels, {$user->name}! Registration completed.",
             'redirect_url' => route('home'),
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'phone' => $user->phone,
-                'avatar' => $user->avatar ?? '👤',
-            ],
+            'user' => $this->serializeAuthUser($user),
             'target_tab' => $targetTab,
         ]);
     }
@@ -406,14 +395,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => "Welcome, {$user->name}! Mobile authentication verified.",
             'redirect_url' => route('home'),
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'phone' => $user->phone,
-                'avatar' => $user->avatar ?? '👤',
-            ],
+            'user' => $this->serializeAuthUser($user),
             'target_tab' => $targetTab,
         ]);
     }
@@ -464,14 +446,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Logged in as '.ucfirst($user->role)." ({$user->name})",
             'redirect_url' => $redirectTo,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'phone' => $user->phone,
-                'avatar' => $user->avatar ?? '👤',
-            ],
+            'user' => $this->serializeAuthUser($user),
             'target_tab' => $targetTab,
         ]);
     }
@@ -538,15 +513,24 @@ class AuthController extends Controller
 
         return response()->json([
             'authenticated' => true,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'phone' => $user->phone,
-                'avatar' => $user->avatar ?? '👤',
-            ],
+            'user' => $this->serializeAuthUser($user),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeAuthUser(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'email_verified' => method_exists($user, 'hasVerifiedEmail') ? $user->hasVerifiedEmail() : ($user->email_verified_at !== null),
+            'role' => $user->role,
+            'phone' => $user->phone,
+            'avatar' => $user->avatar ?? '👤',
+        ];
     }
 
     /**
@@ -642,5 +626,72 @@ class AuthController extends Controller
         }
 
         return $this->firebaseLogin($request, $authService);
+    }
+
+    /**
+     * Dispatch a signed verification link to the authenticated user's email address.
+     */
+    public function sendEmailVerification(Request $request, NotificationService $notifications)
+    {
+        $user = $request->user();
+        if (! $user || empty($user->email) || ! filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please add a valid email address to your profile first.',
+            ], 422);
+        }
+
+        if ($user->hasVerifiedEmail()) {
+            return response()->json([
+                'success' => true,
+                'already_verified' => true,
+                'message' => 'Your email address is already verified.',
+            ]);
+        }
+
+        $verifyUrl = URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes(60),
+            [
+                'id' => $user->id,
+                'hash' => sha1($user->getEmailForVerification()),
+            ]
+        );
+
+        $notifications->sendEmailVerification($user, $verifyUrl);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Verification link dispatched to {$user->email}. Please check your inbox.",
+        ]);
+    }
+
+    /**
+     * Handle signed email verification callback and mark user email as verified.
+     */
+    public function verifyEmailLink(Request $request, int $id, string $hash)
+    {
+        $user = User::findOrFail($id);
+
+        if (! hash_equals((string) $hash, sha1($user->getEmailForVerification()))) {
+            abort(403, 'Invalid email verification link.');
+        }
+
+        if (! $user->hasVerifiedEmail()) {
+            $user->markEmailAsVerified();
+            event(new Verified($user));
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Email address verified successfully! You will now receive notification emails.',
+            ]);
+        }
+
+        return redirect('/?email_verified=1')->with(
+            'success',
+            "Email {$user->email} verified! Notification emails are now active for your account."
+        );
     }
 }

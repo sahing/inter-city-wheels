@@ -239,6 +239,358 @@ class PlatformSetting extends Model
     }
 
     /**
+     * Single source of truth for all email-capable events, default toggles,
+     * recipient labels, placeholders, and customizable templates.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function emailEventsMeta(): array
+    {
+        return [
+            'booking_created' => [
+                'event' => 'booking.created',
+                'label' => 'Booking Created / Confirmed',
+                'recipient' => 'Verified Customer & Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{pickup}', '{drop}', '{departure}', '{fare}', '{status}', '{otp}', '{payment_info}', '{action_url}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'booking_driver_assigned' => [
+                'event' => 'booking.driver_assigned',
+                'label' => 'Chauffeur Assigned / Allotted',
+                'recipient' => 'Verified Customer & Verified Driver',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{driver_name}', '{driver_phone}', '{vehicle_model}', '{vehicle_plate}', '{otp}', '{payout}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'booking_driver_unassigned' => [
+                'event' => 'booking.driver_unassigned',
+                'label' => 'Chauffeur Unassigned / Reassignment',
+                'recipient' => 'Verified Customer',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{route}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\nReference: {booking_reference} | Status: {status}",
+            ],
+            'booking_status_updated' => [
+                'event' => 'booking.status_updated',
+                'label' => 'Booking Status Updated',
+                'recipient' => 'Verified Customer',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{from_status}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'booking_cancelled' => [
+                'event' => 'booking.cancelled',
+                'label' => 'Booking Cancelled',
+                'recipient' => 'Verified Customer & Verified Driver',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'trip_started' => [
+                'event' => 'trip.started',
+                'label' => 'Trip Started (OTP Verified)',
+                'recipient' => 'Verified Customer & Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'trip_completed' => [
+                'event' => 'trip.completed',
+                'label' => 'Trip Completed & Receipt / Driver Credit',
+                'recipient' => 'Verified Customer, Verified Driver & Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{fare}', '{payout}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'booking_upi_utr_submitted' => [
+                'event' => 'booking.upi_utr_submitted',
+                'label' => 'UPI UTR Submitted (Verification Alert)',
+                'recipient' => 'Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{upi_utr}', '{fare}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'booking_payment_verified' => [
+                'event' => 'booking.payment_verified',
+                'label' => 'UPI Payment Confirmed',
+                'recipient' => 'Verified Customer & Verified Driver',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{upi_utr}', '{fare}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'booking_payment_driver_collect' => [
+                'event' => 'booking.payment_driver_collect',
+                'label' => 'Collect / Pay Driver Selected',
+                'recipient' => 'Verified Customer, Verified Driver & Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{fare}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'bidding_opened' => [
+                'event' => 'bidding.opened',
+                'label' => 'Ride Auction Opened (Broadcast)',
+                'recipient' => 'Verified Drivers',
+                'default_enabled' => '0',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{start_amount}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'bidding_bid_placed' => [
+                'event' => 'bidding.bid_placed',
+                'label' => 'New Driver Bid Placed',
+                'recipient' => 'Verified Admins',
+                'default_enabled' => '0',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{driver_name}', '{bid_amount}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'wallet_withdrawal' => [
+                'event' => 'wallet.withdrawal',
+                'label' => 'Driver Payout Request Submitted',
+                'recipient' => 'Verified Driver & Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{amount}', '{balance_after}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'wallet_payout_processed' => [
+                'event' => 'wallet.payout_processed',
+                'label' => 'Driver Payout Approved / Rejected',
+                'recipient' => 'Verified Driver',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{amount}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'wallet_due_submitted' => [
+                'event' => 'wallet.due_submitted',
+                'label' => 'Company Due Payment Submitted',
+                'recipient' => 'Verified Admins',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{amount}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'wallet_due_settled' => [
+                'event' => 'wallet.due_settled',
+                'label' => 'Company Due Verified / Rejected',
+                'recipient' => 'Verified Driver',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{amount}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'vehicle_submitted' => [
+                'event' => 'vehicle.submitted',
+                'label' => 'New Fleet Vehicle Submitted',
+                'recipient' => 'Verified Admins',
+                'default_enabled' => '0',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{vehicle_plate}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => '{message}',
+            ],
+            'vehicle_status' => [
+                'event' => 'vehicle.status',
+                'label' => 'Vehicle Approved / Rejected',
+                'recipient' => 'Verified Driver',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{vehicle_plate}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'auth_email_verification' => [
+                'event' => 'auth.email_verification',
+                'label' => 'Account Email Verification Link',
+                'recipient' => 'Account Holder (Self Verification)',
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{verify_url}'],
+                'default_subject' => 'Verify Your Email Address — {app_name}',
+                'default_body' => "Please verify your email address for {app_name} by clicking the verification link below.\n\nOnce verified, you will receive booking confirmations, chauffeur assignments, ride OTP alerts, and receipts.",
+            ],
+        ];
+    }
+
+    /**
+     * Map runtime event name (e.g. 'vehicle.approved', 'booking.created') to slug.
+     */
+    public static function emailEventSlug(string $event): string
+    {
+        if (in_array($event, ['vehicle.approved', 'vehicle.rejected'], true)) {
+            return 'vehicle_status';
+        }
+
+        if (in_array($event, ['trip.collect_required', 'trip.payment_verified'], true)) {
+            return 'booking_payment_verified';
+        }
+
+        return str_replace('.', '_', strtolower(trim($event)));
+    }
+
+    /**
+     * Default email event toggle & template values.
+     *
+     * @return array<string, string>
+     */
+    public static function emailDefaults(): array
+    {
+        $defaults = [
+            'email_notifications_enabled' => '1',
+        ];
+
+        foreach (static::emailEventsMeta() as $slug => $meta) {
+            $defaults['email_enabled_'.$slug] = (string) $meta['default_enabled'];
+            $defaults['email_subject_'.$slug] = (string) $meta['default_subject'];
+            $defaults['email_body_'.$slug] = (string) $meta['default_body'];
+        }
+
+        return $defaults;
+    }
+
+    /**
+     * Load all email toggle & template settings with defaults.
+     *
+     * @return array<string, string>
+     */
+    public static function emailSettings(): array
+    {
+        $defaults = static::emailDefaults();
+        $stored = static::whereIn('key', array_keys($defaults))->pluck('value', 'key')->all();
+
+        $resolved = [];
+        foreach ($defaults as $key => $default) {
+            $val = $stored[$key] ?? null;
+            $resolved[$key] = ($val !== null && $val !== '') ? (string) $val : $default;
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Whether outbound email is globally enabled AND enabled for a specific event.
+     */
+    public static function isEmailEventEnabled(string $event): bool
+    {
+        if ((static::get('email_notifications_enabled', '1') ?? '1') !== '1') {
+            return false;
+        }
+
+        $slug = static::emailEventSlug($event);
+        $meta = static::emailEventsMeta()[$slug] ?? null;
+        $default = $meta ? (string) $meta['default_enabled'] : '1';
+
+        return (static::get('email_enabled_'.$slug, $default) ?? $default) === '1';
+    }
+
+    /**
+     * Render admin-configured Subject & Body lines using event placeholders.
+     *
+     * @param  array<string, scalar>  $tokens
+     * @param  list<string>  $lines
+     * @return array{subject: string, lines: list<string>}
+     */
+    public static function resolveEmailTemplate(
+        string $event,
+        array $tokens,
+        string $fallbackTitle,
+        string $fallbackMessage,
+        array $lines = []
+    ): array {
+        $slug = static::emailEventSlug($event);
+        $meta = static::emailEventsMeta()[$slug] ?? null;
+        $appName = (string) config('app.name', 'Intercity Wheels');
+
+        $detailsText = implode("\n", array_values(array_filter(array_map(
+            fn ($l) => trim((string) $l),
+            $lines
+        ))));
+
+        $map = [
+            '{app_name}' => $appName,
+            '{title}' => $fallbackTitle,
+            '{message}' => $fallbackMessage,
+            '{details}' => $detailsText,
+        ];
+        foreach ($tokens as $k => $v) {
+            $map['{'.$k.'}'] = is_bool($v) ? ($v ? 'Yes' : 'No') : (string) $v;
+        }
+
+        $subjectTpl = (string) (static::get('email_subject_'.$slug, $meta['default_subject'] ?? '{title} — {app_name}')
+            ?: ($meta['default_subject'] ?? '{title} — {app_name}'));
+        $bodyTpl = (string) (static::get('email_body_'.$slug, $meta['default_body'] ?? "{message}\n\n{details}")
+            ?: ($meta['default_body'] ?? "{message}\n\n{details}"));
+
+        $subject = trim(strtr($subjectTpl, $map));
+        if ($subject === '') {
+            $subject = $fallbackTitle.' — '.$appName;
+        }
+
+        $renderedBody = strtr($bodyTpl, $map);
+        $paragraphs = preg_split("/\r\n|\n|\r/", $renderedBody) ?: [];
+        $outLines = [];
+        foreach ($paragraphs as $p) {
+            $clean = trim($p);
+            if ($clean !== '') {
+                $outLines[] = $clean;
+            }
+        }
+
+        if ($outLines === []) {
+            $outLines[] = $fallbackMessage;
+        }
+
+        return [
+            'subject' => $subject,
+            'lines' => $outLines,
+        ];
+    }
+
+    /**
+     * Read-only .env / config/mail SMTP diagnostics (never exposes password).
+     *
+     * @return array<string, mixed>
+     */
+    public static function smtpEnvSummary(): array
+    {
+        $mailer = (string) config('mail.default', 'log');
+        $host = (string) config('mail.mailers.smtp.host', '');
+        $port = (string) config('mail.mailers.smtp.port', '');
+        $scheme = (string) (config('mail.mailers.smtp.scheme') ?? '');
+        $username = (string) (config('mail.mailers.smtp.username') ?? '');
+        $password = (string) (config('mail.mailers.smtp.password') ?? '');
+        $fromAddress = (string) config('mail.from.address', '');
+        $fromName = (string) config('mail.from.name', '');
+
+        $isSmtpDriver = $mailer === 'smtp';
+        $hasHost = $host !== '' && $host !== '127.0.0.1';
+        $hasPassword = $password !== '' && strtolower($password) !== 'null';
+        $hasUsername = $username !== '' && strtolower($username) !== 'null';
+
+        return [
+            'mailer' => $mailer,
+            'host' => $host,
+            'port' => $port,
+            'scheme' => $scheme !== '' ? $scheme : 'auto / none',
+            'from_address' => $fromAddress,
+            'from_name' => $fromName,
+            'username_set' => $hasUsername,
+            'username_preview' => $hasUsername ? $username : '(not set in .env)',
+            'password_set' => $hasPassword,
+            'smtp_configured' => $isSmtpDriver && $hasHost,
+        ];
+    }
+
+    /**
      * Load all platform settings exposed to the admin & customer UI.
      *
      * @return array<string, string>
@@ -253,6 +605,6 @@ class PlatformSetting extends Model
             'default_car_type_roundtrip' => static::get('default_car_type_roundtrip', '') ?? '',
             'default_car_type_local' => static::get('default_car_type_local', '') ?? '',
             'default_car_type_airport' => static::get('default_car_type_airport', '') ?? '',
-        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings());
+        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings());
     }
 }

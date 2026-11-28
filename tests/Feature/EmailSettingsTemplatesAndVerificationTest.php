@@ -1,0 +1,372 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\CarType;
+use App\Models\Driver;
+use App\Models\PlatformSetting;
+use App\Models\RouteFare;
+use App\Models\User;
+use App\Notifications\PlatformAlertNotification;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
+use Tests\TestCase;
+
+class EmailSettingsTemplatesAndVerificationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        CarType::create([
+            'category_key' => 'sedan',
+            'name' => 'Sedan',
+            'models' => 'Dzire',
+            'rate_per_km' => 13,
+            'extra_km_rate' => 13,
+            'is_active' => true,
+            'order_index' => 1,
+        ]);
+
+        RouteFare::create([
+            'from_city' => 'Kolkata',
+            'to_city' => 'Murshidabad',
+            'from_lat' => 22.5726,
+            'from_lng' => 88.3639,
+            'to_lat' => 24.1759,
+            'to_lng' => 88.2802,
+            'distance_km' => 220,
+            'estimated_time' => '5h 30m',
+            'base_toll' => 240,
+            'sedan_fare' => 3100,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_unverified_user_receives_in_app_notification_only_while_verified_user_receives_email(): void
+    {
+        $unverifiedCustomer = User::factory()->unverified()->create([
+            'role' => 'customer',
+            'email' => 'unverified.rider@example.com',
+            'phone' => '9811100001',
+        ]);
+
+        $verifiedCustomer = User::factory()->create([
+            'role' => 'customer',
+            'email' => 'verified.rider@example.com',
+            'phone' => '9811100002',
+            'email_verified_at' => now(),
+        ]);
+
+        $notification = new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Booking Confirmed: ICW-VERIFY1',
+            message: 'Your ride is recorded.',
+            meta: ['booking_reference' => 'ICW-VERIFY1', 'route_summary' => 'Kolkata → Murshidabad'],
+            sendEmail: true,
+        );
+
+        $this->assertSame(['database'], $notification->via($unverifiedCustomer));
+        $this->assertSame(['database', 'mail'], $notification->via($verifiedCustomer));
+    }
+
+    public function test_admin_can_toggle_event_email_checkboxes_and_customize_email_templates(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'email_verified_at' => now()]);
+        $verifiedCustomer = User::factory()->create([
+            'role' => 'customer',
+            'email' => 'vip@example.com',
+            'phone' => '9876543211',
+            'email_verified_at' => now(),
+        ]);
+
+        // Uncheck booking_created and customize trip_started template
+        $res = $this->actingAs($admin)->postJson('/api/admin/settings/email', [
+            'email_notifications_enabled' => true,
+            'events' => [
+                'booking_created' => [
+                    'enabled' => false,
+                    'subject' => 'Booking {booking_reference} Received ({route})',
+                    'body' => "Hello {recipient_name},\nBooking {booking_reference} on {route} for {fare} with OTP {otp}.",
+                ],
+                'trip_started' => [
+                    'enabled' => true,
+                    'subject' => 'Custom Trip Live: {booking_reference} ({route})',
+                    'body' => "Hi {recipient_name},\nYour trip {booking_reference} started on {route}.",
+                ],
+            ],
+        ]);
+        $res->assertOk()->assertJsonPath('success', true);
+
+        $disabledNotif = new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Booking Confirmed: ICW-9001',
+            message: 'Recorded.',
+            meta: ['booking_reference' => 'ICW-9001', 'route_summary' => 'Kolkata → Murshidabad', 'fare' => '₹3,100', 'otp' => '1234'],
+            sendEmail: PlatformSetting::isEmailEventEnabled('booking.created'),
+        );
+        // Mail suppressed because booking_created checkbox is unchecked (in-app database alert still kept)
+        $this->assertFalse($disabledNotif->sendEmail);
+        $this->assertSame(['database'], $disabledNotif->via($verifiedCustomer));
+
+        $customNotif = new PlatformAlertNotification(
+            event: 'trip.started',
+            title: 'Trip Started: ICW-9002',
+            message: 'Started.',
+            meta: ['booking_reference' => 'ICW-9002', 'route_summary' => 'Kolkata → Murshidabad'],
+            sendEmail: PlatformSetting::isEmailEventEnabled('trip.started'),
+        );
+        $this->assertSame(['database', 'mail'], $customNotif->via($verifiedCustomer));
+
+        $mail = $customNotif->toMail($verifiedCustomer);
+        $this->assertSame('Custom Trip Live: ICW-9002 (Kolkata → Murshidabad)', $mail->subject);
+        $this->assertStringContainsString('Your trip ICW-9002 started on Kolkata → Murshidabad.', implode("\n", $mail->introLines));
+
+        // Master switch off disables all outbound event mail
+        $this->actingAs($admin)->postJson('/api/admin/settings/email', [
+            'email_notifications_enabled' => false,
+            'events' => [
+                'trip_started' => ['enabled' => true],
+            ],
+        ])->assertOk();
+
+        $this->assertSame(['database'], $customNotif->via($verifiedCustomer));
+    }
+
+    public function test_email_verification_flow_and_profile_email_change_resets_verification(): void
+    {
+        Notification::fake();
+
+        $customer = User::factory()->unverified()->create([
+            'role' => 'customer',
+            'email' => 'newuser@example.com',
+            'phone' => '9876543299',
+        ]);
+
+        // Unverified customer sends verification link
+        $this->actingAs($customer)->postJson('/api/email/verification/send')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        Notification::assertSentOnDemand(PlatformAlertNotification::class, function ($n, $channels, $notifiable) {
+            return ($notifiable->routes['mail'] ?? null) === 'newuser@example.com'
+                && $n->event === 'auth.email_verification'
+                && in_array('mail', $channels, true);
+        });
+
+        // Clicking signed verification link verifies email
+        $signedUrl = URL::temporarySignedRoute('verification.verify', now()->addMinutes(30), [
+            'id' => $customer->id,
+            'hash' => sha1($customer->email),
+        ]);
+
+        $this->get($signedUrl)->assertRedirect('/?email_verified=1');
+        $this->assertNotNull($customer->fresh()->email_verified_at);
+
+        // Changing email on profile resets verification to prevent sending to unverified email
+        $this->actingAs($customer)->postJson('/api/customer/profile', [
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'email' => 'changed.unverified@example.com',
+        ])->assertOk()->assertJsonPath('profile.email_verified', false);
+
+        $this->assertNull($customer->fresh()->email_verified_at);
+    }
+
+    public function test_admin_smtp_test_email_rejects_unverified_and_renders_email_settings_ui(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'email' => 'verified.admin@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        User::factory()->unverified()->create([
+            'role' => 'customer',
+            'email' => 'spam.unverified@example.com',
+        ]);
+
+        // Test email rejects unverified target (anti-spam)
+        $this->actingAs($admin)->postJson('/api/admin/settings/email/test', [
+            'email' => 'spam.unverified@example.com',
+        ])->assertStatus(422);
+
+        // Test email succeeds for verified email
+        Notification::fake();
+        $this->actingAs($admin)->postJson('/api/admin/settings/email/test', [
+            'email' => 'verified.admin@example.com',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        // Non-admin blocked
+        $cust = User::factory()->create(['role' => 'customer']);
+        $this->actingAs($cust)->postJson('/api/admin/settings/email', [
+            'email_notifications_enabled' => false,
+            'events' => [],
+        ])->assertStatus(403);
+
+        // Admin UI exposes SMTP env summary, checkboxes, and templates
+        $html = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="admin-system-panel-emails"', $html);
+        $this->assertStringContainsString('id="admin-smtp-env-card"', $html);
+        $this->assertStringContainsString('id="admin-email-settings-form"', $html);
+        $this->assertStringContainsString('id="setting-email-enabled-booking_created"', $html);
+        $this->assertStringContainsString('id="setting-email-subject-booking_created"', $html);
+        $this->assertStringContainsString('id="setting-email-body-booking_created"', $html);
+        $this->assertStringContainsString('MAIL_MAILER', $html);
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('saveAdminEmailSettings', $jsContent);
+        $this->assertStringContainsString('sendAdminTestEmail', $jsContent);
+        $this->assertStringContainsString('toggleAdminUserEmailVerification', $jsContent);
+    }
+
+    public function test_profile_email_is_fetched_and_verified_only_once(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'email' => 'admin.once@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        $customer = User::factory()->unverified()->create([
+            'role' => 'customer',
+            'name' => 'Riya Sen',
+            'email' => 'riya.profile@example.com',
+            'phone' => '9830011223',
+        ]);
+
+        // 1. Booking fetches customer_email from user profile when omitted or placeholder
+        $blankEmailBooking = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Murshidabad',
+            'pickup_location' => 'Salt Lake',
+            'drop_location' => 'Berhampore',
+            'customer_name' => 'Riya Sen',
+            'customer_phone' => '9830011223',
+            'fleet_category' => 'sedan',
+        ]);
+        $blankEmailBooking->assertOk()
+            ->assertJsonPath('booking.customer_email', 'riya.profile@example.com');
+
+        $placeholderBooking = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Murshidabad',
+            'pickup_location' => 'Howrah',
+            'drop_location' => 'Lalbagh',
+            'customer_name' => 'Riya Sen',
+            'customer_phone' => '9830011223',
+            'customer_email' => 'traveller@intercitywheels.com',
+            'fleet_category' => 'sedan',
+        ]);
+        $placeholderBooking->assertOk()
+            ->assertJsonPath('booking.customer_email', 'riya.profile@example.com');
+
+        // 2. One-time verification: unverified user can trigger send once, then stays verified permanently
+        $this->actingAs($customer)->postJson('/api/email/verification/send')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonMissingPath('already_verified');
+
+        $firstVerify = $this->actingAs($admin)->postJson('/api/admin/users/' . $customer->id . '/verify-email');
+        $firstVerify->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('already_verified', false);
+        $this->assertNotNull($firstVerify->json('user.email_verified_at'));
+
+        $customer->refresh();
+        $verifiedAt = $customer->email_verified_at;
+        $this->assertNotNull($verifiedAt);
+
+        // Re-toggling admin verify endpoint does NOT un-verify
+        $secondVerify = $this->actingAs($admin)->postJson('/api/admin/users/' . $customer->id . '/verify-email');
+        $secondVerify->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('already_verified', true);
+        $this->assertNotNull($secondVerify->json('user.email_verified_at'));
+
+        // Re-requesting verification send does NOT un-verify or re-send
+        $this->actingAs($customer->fresh())->postJson('/api/email/verification/send')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('already_verified', true);
+
+        // Saving customer profile with unchanged email keeps email_verified_at intact
+        $this->actingAs($customer->fresh())->postJson('/api/customer/profile', [
+            'name' => 'Riya Sen Updated',
+            'email' => 'riya.profile@example.com',
+            'phone' => '9830011223',
+        ])->assertOk()->assertJsonPath('profile.email_verified', true);
+
+        $this->assertNotNull($customer->fresh()->email_verified_at);
+
+        // 3. Driver profile saves email, preserves once-verified status if unchanged, resets only on email change
+        $driverUser = User::factory()->create([
+            'role' => 'driver',
+            'name' => 'Suman Das',
+            'email' => 'suman.driver@example.com',
+            'phone' => '9830099887',
+            'email_verified_at' => now(),
+        ]);
+        Driver::create([
+            'name' => 'Suman Das',
+            'phone' => '9830099887',
+            'vehicle_model' => 'Dzire',
+            'vehicle_plate' => 'WB 02 CD 4321',
+            'fleet_category' => 'sedan',
+            'rating' => 4.9,
+            'trips_count' => 10,
+            'wallet_balance' => 1000,
+            'is_verified' => true,
+            'is_online' => true,
+        ]);
+
+        $this->actingAs($driverUser)->postJson('/api/driver/profile', [
+            'name' => 'Suman Das',
+            'phone' => '9830099887',
+            'vehicle_plate' => 'WB 02 CD 4321',
+            'vehicle_model' => 'Dzire VXi',
+            'fleet_category' => 'sedan',
+            'email' => 'suman.driver@example.com',
+        ])->assertOk()
+            ->assertJsonPath('profile.email', 'suman.driver@example.com')
+            ->assertJsonPath('profile.email_verified', true);
+
+        $this->actingAs($driverUser->fresh())->postJson('/api/driver/profile', [
+            'name' => 'Suman Das',
+            'phone' => '9830099887',
+            'vehicle_plate' => 'WB 02 CD 4321',
+            'vehicle_model' => 'Dzire VXi',
+            'fleet_category' => 'sedan',
+            'email' => 'suman.new@example.com',
+        ])->assertOk()
+            ->assertJsonPath('profile.email', 'suman.new@example.com')
+            ->assertJsonPath('profile.email_verified', false);
+
+        $this->assertNull($driverUser->fresh()->email_verified_at);
+
+        // 4. Rendered UI & JS expose profile email sync and verify-once indicators
+        $custHtml = $this->actingAs($customer->fresh())->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="cab-rider-email-status"', $custHtml);
+        $this->assertStringContainsString('id="cust-email-verify-badge"', $custHtml);
+        $this->assertStringContainsString('id="cust-email-verified-note"', $custHtml);
+        $this->assertStringContainsString('"email_verified":true', $custHtml);
+
+        $driverHtml = $this->actingAs($driverUser->fresh())->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="driver-profile-email-display"', $driverHtml);
+        $this->assertStringContainsString('id="driver-email-verify-badge"', $driverHtml);
+        $this->assertStringContainsString('id="driver-edit-email"', $driverHtml);
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('syncCabRiderProfileEmail', $jsContent);
+    }
+}
