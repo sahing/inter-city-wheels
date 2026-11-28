@@ -190,6 +190,7 @@ class AuthController extends Controller
             'password' => 'required|string|min:6',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
+            'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
         $phone = IndianPhone::format($validated['phone']);
@@ -206,6 +207,7 @@ class AuthController extends Controller
         if ($role === 'driver') {
             $vehicleModel = trim((string) ($validated['vehicle_model'] ?? ''));
             $vehiclePlate = strtoupper(trim((string) ($validated['vehicle_plate'] ?? '')));
+            $drivingLicence = strtoupper(trim((string) ($validated['driving_licence_number'] ?? '')));
 
             Driver::firstOrCreate(
                 ['phone' => $phone],
@@ -215,6 +217,7 @@ class AuthController extends Controller
                     'vehicle_model' => $vehicleModel !== '' ? $vehicleModel : 'Maruti Suzuki Ertiga',
                     'vehicle_plate' => $vehiclePlate !== '' ? $vehiclePlate : 'WB 02 '.rand(10, 99).' '.rand(1000, 9999),
                     'fleet_category' => 'suv',
+                    'driving_licence_number' => $drivingLicence !== '' ? $drivingLicence : null,
                     'rating' => 4.90,
                     'trips_count' => 0,
                     'wallet_balance' => 0,
@@ -561,6 +564,7 @@ class AuthController extends Controller
             'role' => 'nullable|string|in:customer,driver,admin',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
+            'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
         if (empty($validated['email']) && empty($validated['firebase_id']) && empty($validated['uid']) && empty($validated['id_token'])) {
@@ -599,6 +603,7 @@ class AuthController extends Controller
             'role' => 'nullable|string|in:customer,driver,admin',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
+            'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
         $result = $authService->authenticateWithClerk($validated);

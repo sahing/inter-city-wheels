@@ -57,13 +57,14 @@ class DriverProfileAndLayoutTest extends TestCase
                 ],
             ]);
 
-        // 2. Update Profile API
+        // 2. Update Profile API (including Driving Licence Number)
         $updatePayload = [
             'name' => 'Kishore K. Driver',
             'phone' => '+91 98300 99999',
             'vehicle_model' => 'Toyota Innova Hycross',
             'vehicle_plate' => 'WB 06 XY 9988',
             'fleet_category' => 'prime',
+            'driving_licence_number' => 'wb-0120180012345',
             'avatar' => '👨🏻‍✈️',
         ];
 
@@ -72,12 +73,14 @@ class DriverProfileAndLayoutTest extends TestCase
             ->assertJson([
                 'success' => true,
                 'message' => 'Driver profile updated successfully.',
-            ]);
+            ])
+            ->assertJsonPath('profile.driving_licence_number', 'WB-0120180012345');
 
         $this->assertDatabaseHas('drivers', [
             'id' => $driver->id,
             'name' => 'Kishore K. Driver',
             'vehicle_plate' => 'WB 06 XY 9988',
+            'driving_licence_number' => 'WB-0120180012345',
             'avatar' => '👨🏻‍✈️',
         ]);
 
@@ -141,8 +144,10 @@ class DriverProfileAndLayoutTest extends TestCase
 
         // Assert Driver Profile Pane & Edit Profile Modal
         $response->assertSee('id="tab-driver-profile"', false);
+        $response->assertSee('id="driver-profile-licence-display"', false);
         $response->assertSee('id="driver-edit-profile-modal"', false);
         $response->assertSee('id="driver-edit-profile-form"', false);
+        $response->assertSee('id="driver-edit-licence"', false);
         $response->assertSee('id="driver-payout-settings-form"', false);
         $response->assertSee('Save Profile Changes', false);
 
@@ -200,5 +205,37 @@ class DriverProfileAndLayoutTest extends TestCase
             'bank_name' => 'State Bank of India',
             'bank_ifsc' => 'SBIN0001234',
         ]);
+    }
+
+    public function test_admin_can_view_and_update_driver_driving_licence(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+
+        $createRes = $this->actingAs($admin)->postJson('/api/admin/users', [
+            'name' => 'Arjun Sen',
+            'email' => 'arjun.dl@example.com',
+            'phone' => '+91 98301 77889',
+            'role' => 'driver',
+            'vehicle_model' => 'Honda City',
+            'vehicle_plate' => 'WB 04 DL 1122',
+            'fleet_category' => 'prime',
+            'driving_licence_number' => 'wb-0420200099887',
+        ])->assertStatus(201);
+
+        $userId = (int) $createRes->json('user.id');
+        $this->assertDatabaseHas('drivers', [
+            'phone' => '+91 98301 77889',
+            'driving_licence_number' => 'WB-0420200099887',
+        ]);
+
+        $this->actingAs($admin)->putJson("/api/admin/users/{$userId}", [
+            'driving_licence_number' => 'dl-0120220055443',
+        ])->assertOk()->assertJsonPath('driver.driving_licence_number', 'DL-0120220055443');
+
+        $adminHtml = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="add-driver-licence"', $adminHtml);
+        $this->assertStringContainsString('id="edit-driver-licence"', $adminHtml);
+        $this->assertStringContainsString('id="view-user-driver-licence"', $adminHtml);
+        $this->assertStringContainsString('DL-0120220055443', $adminHtml);
     }
 }

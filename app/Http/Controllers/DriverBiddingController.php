@@ -821,6 +821,7 @@ class DriverBiddingController extends Controller
             'vehicle_model' => 'required|string|max:100',
             'vehicle_plate' => 'required|string|max:20',
             'fleet_category' => 'required|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'driving_licence_number' => 'nullable|string|max:50',
             'avatar' => 'nullable|string|max:10',
             'city' => 'nullable|string|max:100',
             'preferred_payout_method' => 'nullable|string|in:upi,bank',
@@ -842,6 +843,10 @@ class DriverBiddingController extends Controller
         }
         if (array_key_exists('city', $validated)) {
             $driver->city = trim((string) ($validated['city'] ?? '')) ?: $driver->city;
+        }
+        if (array_key_exists('driving_licence_number', $validated)) {
+            $dl = strtoupper(trim((string) ($validated['driving_licence_number'] ?? '')));
+            $driver->driving_licence_number = $dl !== '' ? $dl : null;
         }
         $this->applyPayoutFields($driver, $request, $validated);
         $driver->save();

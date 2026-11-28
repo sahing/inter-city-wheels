@@ -2757,6 +2757,10 @@
                                 <span class="driver-details-value driver-plate-display" style="font-family:monospace; color:var(--gold-dark);">{{ $driverProfile->vehicle_plate ?? 'MH 12 QX 4920' }}</span>
                             </div>
                             <div class="driver-details-row">
+                                <span class="driver-details-label">Driving Licence No.</span>
+                                <span class="driver-details-value driver-licence-display" id="driver-profile-licence-display" style="font-family:monospace; color:#0f172a;">{{ $driverProfile?->driving_licence_number ?: 'Not added' }}</span>
+                            </div>
+                            <div class="driver-details-row">
                                 <span class="driver-details-label">Fleet Category</span>
                                 <span class="driver-details-value driver-category-display" style="text-transform:uppercase;">{{ $driverProfile->fleet_category ?? 'SUV' }}</span>
                             </div>
@@ -2919,6 +2923,7 @@
                                 <div class="auction-metric-cell">
                                     <div class="auction-metric-label">Commercial License</div>
                                     <div class="auction-metric-value success" style="font-size:14px;">✓ Verified Active</div>
+                                    <div class="driver-licence-compliance-display" style="font-size:11px; font-family:monospace; color:#475569; margin-top:2px;">{{ $driverProfile?->driving_licence_number ?: 'Not added' }}</div>
                                 </div>
                                 <div class="auction-metric-cell">
                                     <div class="auction-metric-label">Vehicle Permit</div>
@@ -3888,8 +3893,11 @@
                                                     @if($driver)
                                                     <div class="driver-allotted-card">
                                                         <span class="cell-primary-text">{{ $driver->vehicle_model }}</span>
-                                                        <div style="display:flex; gap:4px; align-items:center; margin-top:2px;">
+                                                        <div style="display:flex; gap:4px; align-items:center; margin-top:2px; flex-wrap:wrap;">
                                                             <span class="driver-plate-pill">{{ $driver->vehicle_plate }}</span>
+                                                            @if(!empty($driver->driving_licence_number))
+                                                                <span class="admin-badge badge-secondary" style="font-size:9.5px; font-family:monospace; padding:1px 5px;" title="Driving Licence Number">DL: {{ $driver->driving_licence_number }}</span>
+                                                            @endif
                                                             <span style="color:#f59e0b; font-weight:700; font-size:10px;">★{{ $driver->rating }}</span>
                                                             <span style="color:#15803d; font-weight:700; font-size:10px;">₹{{ number_format($driver->wallet_balance) }}</span>
                                                         </div>
@@ -5760,18 +5768,6 @@
                             <!-- Invoice Template & Branding Settings -->
                             @php
                                 $invCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
-                                $invStyle = $invCfg['invoice_template_style'] ?? 'classic_gst';
-                                $invAccent = $invCfg['invoice_accent_color'] ?? '#d49b4c';
-    @endphp
-                            <div class="card" id="admin-invoice-template-card">
-                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
-                                    <div>
-                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
-                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">receipt_long</span>
-                                            <span>Tax Invoice Template & Branding</span>
-                                        </h3>
-                                        <p class="card-subtitle">Choose from 4 pre-built invoice layouts and customize company details, GST rates, and footer notes</p>
-                                    </div>
                                     <button type="button" class="btn btn-sm btn-outline" onclick="previewInvoiceTemplate()">
                                         <span class="material-symbols-outlined" style="font-size:16px;">visibility</span>
                                         <span>Preview Sample Invoice</span>
@@ -8590,14 +8586,20 @@
                             <input type="text" id="add-driver-vehicle-plate" class="form-control" placeholder="e.g. MH 12 AB 1234">
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label class="form-label" for="add-driver-category">Fleet Category</label>
-                        <select id="add-driver-category" class="form-control">
-                            <option value="sedan">Sedan (Dzire / Etios)</option>
-                            <option value="suv" selected>SUV (Innova / Ertiga)</option>
-                            <option value="prime">Prime Sedan (City / Ciaz)</option>
-                            <option value="luxury">Luxury (BMW / Mercedes)</option>
-                        </select>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                        <div class="form-group">
+                            <label class="form-label" for="add-driver-category">Fleet Category</label>
+                            <select id="add-driver-category" class="form-control">
+                                <option value="sedan">Sedan (Dzire / Etios)</option>
+                                <option value="suv" selected>SUV (Innova / Ertiga)</option>
+                                <option value="prime">Prime Sedan (City / Ciaz)</option>
+                                <option value="luxury">Luxury (BMW / Mercedes)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="add-driver-licence">Driving Licence Number</label>
+                            <input type="text" id="add-driver-licence" class="form-control" placeholder="e.g. WB-0120180012345" style="text-transform:uppercase; font-family:monospace;">
+                        </div>
                     </div>
                 </div>
 
@@ -8653,6 +8655,11 @@
                         <label class="form-label" for="edit-user-phone">Mobile Phone *</label>
                         <input type="text" id="edit-user-phone" class="form-control" required>
                     </div>
+                </div>
+
+                <div class="form-group" id="edit-driver-licence-group" style="display:none; margin-bottom:12px;">
+                    <label class="form-label" for="edit-driver-licence">Driving Licence Number</label>
+                    <input type="text" id="edit-driver-licence" class="form-control" placeholder="e.g. WB-0120180012345" style="text-transform:uppercase; font-family:monospace;">
                 </div>
 
                 <div class="form-group" style="margin-bottom:14px;">
@@ -8713,6 +8720,7 @@
                 <div style="color:#0f172a; font-weight:700;" id="view-user-driver-vehicle">Toyota Innova Crysta</div>
                 <div style="color:#15803d; margin-top:2px;">
                     Plate: <strong id="view-user-driver-plate">MH 12 QX 4920</strong> &bull; 
+                    Licence: <strong id="view-user-driver-licence" style="font-family:monospace;">—</strong> &bull; 
                     Wallet: <strong id="view-user-driver-wallet">₹14,500</strong> &bull; 
                     Rating: <strong id="view-user-driver-rating">★4.90</strong>
                 </div>
@@ -9218,9 +9226,15 @@
                     </div>
                 </div>
 
-                <div class="form-group" style="margin-bottom:12px;">
-                    <label class="form-label" for="driver-edit-email">Account Email (Fetched from Profile)</label>
-                    <input type="email" id="driver-edit-email" class="form-control" value="{{ Auth::user()?->email ?? '' }}" placeholder="driver@example.com">
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-email">Account Email (Fetched from Profile)</label>
+                        <input type="email" id="driver-edit-email" class="form-control" value="{{ Auth::user()?->email ?? '' }}" placeholder="driver@example.com">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-licence">Driving Licence Number</label>
+                        <input type="text" id="driver-edit-licence" class="form-control" value="{{ $driverProfile->driving_licence_number ?? '' }}" placeholder="e.g. WB-0120180012345" style="text-transform:uppercase; font-family:monospace;">
+                    </div>
                 </div>
 
                 <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">

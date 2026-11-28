@@ -53,6 +53,7 @@ class UserAdminController extends Controller
                     'vehicle_model' => $driver->vehicle_model,
                     'vehicle_plate' => $driver->vehicle_plate,
                     'fleet_category' => $driver->fleet_category,
+                    'driving_licence_number' => $driver->driving_licence_number,
                     'rating' => $driver->rating,
                     'wallet_balance' => $driver->wallet_balance,
                     'is_online' => $driver->is_online,
@@ -82,6 +83,7 @@ class UserAdminController extends Controller
             'vehicle_model' => 'nullable|string',
             'vehicle_plate' => 'nullable|string',
             'fleet_category' => 'nullable|string',
+            'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
         $avatar = $this->defaultAvatarForRole($validated['role']);
@@ -221,6 +223,7 @@ class UserAdminController extends Controller
             'phone' => 'sometimes|required|string|max:20',
             'role' => 'sometimes|required|in:customer,driver,admin',
             'password' => 'nullable|string|min:6',
+            'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
         if (
@@ -251,6 +254,9 @@ class UserAdminController extends Controller
             $validated['email'] = strtolower(trim((string) $validated['email']));
         }
 
+        $dlNumberInput = $validated['driving_licence_number'] ?? null;
+        unset($validated['driving_licence_number']);
+
         $user->update($validated);
         if ($request->has('email_verified')) {
             $user->forceFill([
@@ -262,7 +268,7 @@ class UserAdminController extends Controller
         $user->refresh();
 
         $driver = $user->role === 'driver'
-            ? $this->ensureVerifiedDriverProfile($user)
+            ? $this->ensureVerifiedDriverProfile($user, $dlNumberInput !== null ? ['driving_licence_number' => $dlNumberInput] : [])
             : null;
 
         return response()->json([
@@ -405,6 +411,11 @@ class UserAdminController extends Controller
                 $existing->fleet_category = strtolower(trim((string) $input['fleet_category']));
                 $dirty = true;
             }
+            if (array_key_exists('driving_licence_number', $input)) {
+                $dl = strtoupper(trim((string) ($input['driving_licence_number'] ?? '')));
+                $existing->driving_licence_number = $dl !== '' ? $dl : null;
+                $dirty = true;
+            }
             if ($dirty) {
                 $existing->save();
             }
@@ -422,6 +433,8 @@ class UserAdminController extends Controller
         $requestedPlate = strtoupper(trim((string) ($input['vehicle_plate'] ?? '')));
         $plate = $requestedPlate !== '' ? $requestedPlate : $this->uniquePlaceholderPlate();
 
+        $requestedDl = strtoupper(trim((string) ($input['driving_licence_number'] ?? '')));
+
         return Driver::firstOrCreate(
             ['phone' => $phone],
             [
@@ -430,6 +443,7 @@ class UserAdminController extends Controller
                 'vehicle_model' => trim((string) ($input['vehicle_model'] ?? '')) ?: 'Maruti Suzuki Dzire',
                 'vehicle_plate' => $plate,
                 'fleet_category' => strtolower(trim((string) ($input['fleet_category'] ?? ''))) ?: 'sedan',
+                'driving_licence_number' => $requestedDl !== '' ? $requestedDl : null,
                 'rating' => 4.90,
                 'trips_count' => 0,
                 'wallet_balance' => 0,
