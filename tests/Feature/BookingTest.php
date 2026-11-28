@@ -478,4 +478,41 @@ class BookingTest extends TestCase
         $this->assertStringContainsString('function buildSameOriginAuthUrl', $js);
         $this->assertStringContainsString("dataset.autoSynced = '1'", $js);
     }
+
+    public function test_route_lock_request_id_and_location_change_flow_contracts(): void
+    {
+        // API echoes request_id, location_request_id, and resolved endpoint coordinates cleanly
+        $calc = $this->getJson('/api/routes/calculate?from=Kolkata&to=Digha&fleet=sedan&request_id=77&location_request_id=12');
+        $calc->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('request_id', '77')
+            ->assertJsonPath('location_request_id', '12')
+            ->assertJsonPath('route.from_city', 'Kolkata')
+            ->assertJsonPath('route.to_city', 'Digha');
+        $this->assertNotNull($calc->json('route.from_lat'));
+        $this->assertNotNull($calc->json('route.to_lat'));
+
+        $search = $this->getJson('/api/locations/search?q=Kolkata&request_id=55');
+        $search->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('request_id', '55');
+
+        $page = $this->get('/');
+        $page->assertStatus(200);
+        $page->assertSee('id="rental-route-lock-banner"', false);
+        $page->assertSee('id="btn-change-route-location"', false);
+        $page->assertSee('id="btn-step2-change-location"', false);
+        $page->assertSee('id="btn-step3-change-location"', false);
+        $page->assertSee('Change Pickup / Destination Location');
+
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('window.lockCabRoute', $js);
+        $this->assertStringContainsString('window.unlockCabRouteForEdit', $js);
+        $this->assertStringContainsString('function mintLocationRequestId', $js);
+        $this->assertStringContainsString('getEffectiveRouteSnapshot', $js);
+        $this->assertStringContainsString('window.hasPendingPaymentDraft', $js);
+        $this->assertStringContainsString("route = { dist: 0, time: '', toll: 0 }", $js);
+        $this->assertStringNotContainsString('route = { dist: 345', $js);
+        $this->assertStringNotContainsString('state.cab.distance || 132', $js);
+    }
 }

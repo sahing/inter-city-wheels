@@ -160,6 +160,22 @@
                         </div>
                     </div>
 
+                    <!-- Route Lock Banner (shown once location & fare are locked until user explicitly clicks Change Pickup / Destination Location) -->
+                    <div id="rental-route-lock-banner" style="display:none; margin-bottom:12px; padding:10px 14px; background:#f0f9ff; border:1px solid #7dd3fc; border-radius:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span class="material-symbols-outlined" style="font-size:18px; color:#0284c7;">lock</span>
+                            <span style="font-size:12.5px; font-weight:700; color:#0f172a;">
+                                Selected Route &amp; Fare Locked:
+                                <span id="rental-route-lock-summary" style="color:#0369a1;"></span>
+                            </span>
+                            <span id="rental-route-lock-reqid" style="font-size:10.5px; font-weight:700; background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:999px;"></span>
+                        </div>
+                        <button type="button" id="btn-change-route-location" class="btn btn-sm btn-outline-primary" onclick="unlockCabRouteForEdit('pickup')" style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">edit_location_alt</span>
+                            <span>Change Pickup / Destination Location</span>
+                        </button>
+                    </div>
+
                     <!-- Quick Initial Pickup Detection (Placed above inputs so city dropdowns never cover or collide with it) -->
                     <div class="rental-geo-bar" id="rental-geo-bar">
                         <span class="rental-geo-label">
@@ -618,9 +634,9 @@
                         <span style="color:#cbd5e1;">•</span>
                         <span id="recap-distance" style="font-weight:600; color:#475569;">132 km (~3.5 hrs)</span>
                     </div>
-                    <button type="button" class="btn btn-sm btn-secondary" onclick="goToCabStep(1)" style="display:flex; align-items:center; gap:6px;">
-                        <span class="material-symbols-outlined" style="font-size:15px;">edit</span>
-                        <span>Edit Search</span>
+                    <button type="button" id="btn-step2-change-location" class="btn btn-sm btn-secondary" onclick="unlockCabRouteForEdit('pickup')" style="display:flex; align-items:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">edit_location_alt</span>
+                        <span>Change Pickup / Destination Location</span>
                     </button>
                 </div>
 
@@ -906,15 +922,18 @@
 
                     <!-- RIGHT COLUMN: Sticky Booking Summary -->
                     <div class="card" style="padding:22px; background:#ffffff; border:1px solid #e2e8f0; border-radius:14px; position:sticky; top:80px; box-shadow:0 4px 18px rgba(0,0,0,0.06);">
-                        <div style="font-family:'Plus Jakarta Sans',sans-serif; font-size:16px; font-weight:800; color:#0f172a; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
+                        <div style="font-family:'Plus Jakarta Sans',sans-serif; font-size:16px; font-weight:800; color:#0f172a; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                             <span>Booking Summary</span>
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="goToCabStep(2)" style="font-size:11px; padding:3px 8px;">Change Cab</button>
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <button type="button" id="btn-step3-change-location" class="btn btn-sm btn-outline-primary" onclick="unlockCabRouteForEdit('pickup')" style="font-size:11px; padding:3px 8px;">Change Route</button>
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="goToCabStep(2)" style="font-size:11px; padding:3px 8px;">Change Cab</button>
+                            </div>
                         </div>
 
                         <!-- Selected Vehicle Snapshot -->
                         <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:14px; display:flex; align-items:center; gap:12px;">
                             <img id="summary-vehicle-img" src="https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=400&q=80" alt="Selected Cab" style="width:70px; height:45px; object-fit:cover; border-radius:6px;">
-                            <div>
+                            <div style="flex:1; min-width:0;">
                                 <div style="font-weight:800; font-size:14px; color:#0f172a;" id="recap-fleet-title">Executive SUV (Innova Crysta)</div>
                                 <div style="font-size:11.5px; color:#64748b;" id="recap-route-mini">{{ ($initialFromCity !== '' && $initialToCity !== '') ? ($initialFromCity . ' → ' . $initialToCity) : 'Select Pickup → Destination' }}</div>
                             </div>
@@ -924,11 +943,11 @@
                         <div style="display:flex; flex-direction:column; gap:8px; font-size:13px; color:#475569;">
                             <div style="display:flex; justify-content:space-between;">
                                 <span>Base Route Fare</span>
-                                <span id="fare-base" style="font-weight:700; color:#0f172a;" class="text-tabular">₹2,850</span>
+                                <span id="fare-base" style="font-weight:700; color:#0f172a;" class="text-tabular">₹0</span>
                             </div>
                             <div style="display:flex; justify-content:space-between;">
                                 <span>Fastag Tolls & Taxes</span>
-                                <span id="fare-tolls" style="font-weight:700; color:#0f172a;" class="text-tabular">₹120</span>
+                                <span id="fare-tolls" style="font-weight:700; color:#0f172a;" class="text-tabular">₹0</span>
                             </div>
                             <div id="fare-extra-km-row" style="display:none; justify-content:space-between; color:#b45309;">
                                 <span>Extra KM Overrun <small id="fare-extra-km-meta" style="font-weight:600;"></small></span>
@@ -967,7 +986,7 @@
                                     <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">Total Payable</div>
                                     <div style="font-size:10.5px; color:#16a34a;">GST, Tolls & Driver Included</div>
                                 </div>
-                                <span id="fare-grand-total" style="font-family:'Plus Jakarta Sans',sans-serif; font-size:24px; font-weight:800; color:#0f172a;" class="text-tabular">₹2,550</span>
+                                <span id="fare-grand-total" style="font-family:'Plus Jakarta Sans',sans-serif; font-size:24px; font-weight:800; color:#0f172a;" class="text-tabular">₹0</span>
                             </div>
                         </div>
 

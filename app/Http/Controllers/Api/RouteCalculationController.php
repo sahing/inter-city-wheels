@@ -30,6 +30,13 @@ class RouteCalculationController extends Controller
             $tripType = 'oneway';
         }
 
+        $requestId = $request->filled('request_id')
+            ? mb_substr(trim((string) $request->query('request_id')), 0, 64)
+            : null;
+        $locationRequestId = $request->filled('location_request_id')
+            ? mb_substr(trim((string) $request->query('location_request_id')), 0, 64)
+            : null;
+
         $selectedPriceFields = $request->query('selected_price_fields', []);
         if (is_string($selectedPriceFields)) {
             $selectedPriceFields = array_values(array_filter(array_map('trim', explode(',', $selectedPriceFields))));
@@ -69,6 +76,8 @@ class RouteCalculationController extends Controller
                 'success' => false,
                 'code' => 'distance_unresolvable',
                 'message' => $e->getMessage(),
+                'request_id' => $requestId,
+                'location_request_id' => $locationRequestId,
             ] + $e->toArray(), 422);
         }
 
@@ -125,13 +134,29 @@ class RouteCalculationController extends Controller
         }
 
         $routeModel = $trip['route'] ?? null;
+        $fromCoords = isset($trip['from_lat'], $trip['from_lng'])
+            ? ['lat' => (float) $trip['from_lat'], 'lng' => (float) $trip['from_lng']]
+            : ($request->filled('from_lat') && $request->filled('from_lng')
+                ? ['lat' => (float) $request->query('from_lat'), 'lng' => (float) $request->query('from_lng')]
+                : \App\Services\RegionalLocationService::resolveCoordinatesStrict((string) $trip['from_city']));
+        $toCoords = isset($trip['to_lat'], $trip['to_lng'])
+            ? ['lat' => (float) $trip['to_lat'], 'lng' => (float) $trip['to_lng']]
+            : ($request->filled('to_lat') && $request->filled('to_lng')
+                ? ['lat' => (float) $request->query('to_lat'), 'lng' => (float) $request->query('to_lng')]
+                : \App\Services\RegionalLocationService::resolveCoordinatesStrict((string) $trip['to_city']));
 
         $payload = [
             'success' => true,
+            'request_id' => $requestId,
+            'location_request_id' => $locationRequestId,
             'route' => [
                 'id' => $routeModel?->id,
                 'from_city' => $trip['from_city'],
                 'to_city' => $trip['to_city'],
+                'from_lat' => $fromCoords['lat'] ?? null,
+                'from_lng' => $fromCoords['lng'] ?? null,
+                'to_lat' => $toCoords['lat'] ?? null,
+                'to_lng' => $toCoords['lng'] ?? null,
                 'distance_km' => $trip['distance_km'],
                 'estimated_time' => $trip['estimated_time'],
                 'base_toll' => $trip['base_toll'],

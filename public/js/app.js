@@ -243,7 +243,11 @@ const state = {
     selectedPriceFields: [],
     appliedCoupon: null,
     disableAutoCoupon: false,
-    discountAmount: 0
+    discountAmount: 0,
+    locationRequestId: 0,
+    locationRequestToken: '',
+    routeLocked: false,
+    lockedRoute: null
   },
 
   // Schedules / Berth Selection State (From screen.png & code.html)
@@ -464,8 +468,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   initAuth();
   initNavigation();
-  initCabsModule();
-  if (typeof applySearchQueryFromUrl === 'function') applySearchQueryFromUrl();
+  const hasPendingDraft = typeof window.hasPendingPaymentDraft === 'function' && window.hasPendingPaymentDraft();
+  initCabsModule({ skipInitialCityReset: hasPendingDraft });
+  if (!hasPendingDraft && typeof applySearchQueryFromUrl === 'function') applySearchQueryFromUrl();
   if (typeof window.restorePendingPaymentDraft === 'function') window.restorePendingPaymentDraft();
   initSchedulesModule();
   initBiddingModule();
@@ -593,7 +598,7 @@ window.switchTab = switchTab;
 // ==========================================
 // 1. Cabs Module Logic & OpenStreetMap
 // ==========================================
-function initCabsModule() {
+function initCabsModule(options = {}) {
   const fromSelect = document.getElementById('cab-from-city');
   const toSelect = document.getElementById('cab-to-city');
   const swapBtn = document.getElementById('cab-swap-cities-btn');
@@ -610,6 +615,22 @@ function initCabsModule() {
   if (dropAddr) {
     dropAddr.addEventListener('input', () => { delete dropAddr.dataset.autoSynced; });
   }
+
+  // Changing passenger details (name, phone number, email, pickup/drop landmarks) must keep any active login draft current without touching locked route or fare
+  ['cab-rider-name', 'cab-rider-phone', 'cab-rider-email', 'cab-rider-passengers', 'cab-pickup-address', 'cab-drop-address', 'cab-special-instructions'].forEach(fieldId => {
+    const fieldEl = document.getElementById(fieldId);
+    if (!fieldEl || fieldEl.dataset.draftBound === '1') return;
+    fieldEl.dataset.draftBound = '1';
+    const syncDraftIfPending = () => {
+      try {
+        if (sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY) && typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+          window.saveCheckoutDraftBeforeAuthIfActive();
+        }
+      } catch (_) { }
+    };
+    fieldEl.addEventListener('input', syncDraftIfPending);
+    fieldEl.addEventListener('change', syncDraftIfPending);
+  });
 
   if (swapBtn) {
     swapBtn.addEventListener('click', () => {
@@ -703,8 +724,10 @@ function initCabsModule() {
     bookCabBtn.addEventListener('click', handleConfirmCabBooking);
   }
 
-  // Initial text sync
-  handleCityChange();
+  // Initial text sync (skipped when resuming a saved booking draft)
+  if (!options.skipInitialCityReset) {
+    handleCityChange();
+  }
 }
 
 // ==========================================
@@ -712,8 +735,313 @@ function initCabsModule() {
 // ==========================================
 let activeRentalFilter = 'all';
 let activeRentalSort = 'recommended';
+let cabLocationRequestSeq = 0;
+let cabDetectLocationSeq = 0;
+let lastRouteStatsSignature = '';
+const locationSearchSeqByInput = {};
+const CAB_ROUTE_INPUT_IDS = [
+  'rental-from-city',
+  'rental-to-city',
+  'rental-rt-from',
+  'rental-rt-to',
+  'rental-local-city',
+  'rental-airport-name',
+  'rental-airport-address'
+];
 
-window.switchRentalTab = function (type) {
+function mintLocationRequestId(reason = 'route') {
+  cabLocationRequestSeq += 1;
+  state.cab.locationRequestId = cabLocationRequestSeq;
+  state.cab.locationRequestToken = `LOC-${cabLocationRequestSeq}`;
+  state.cab.locationRequestReason = reason;
+  return cabLocationRequestSeq;
+}
+
+function isCabRouteLocked() {
+  return Boolean(state.cab.routeLocked && state.cab.lockedRoute);
+}
+
+function isCabRouteLockedForField(inputId) {
+  return isCabRouteLocked() && CAB_ROUTE_INPUT_IDS.includes(inputId);
+}
+
+function notifyCabRouteLocked() {
+  if (typeof showToast === 'function') {
+    showToast('Pickup & destination are locked for this fare. Click "Change Pickup / Destination Location" to edit the route.', 'info');
+  }
+}
+
+function readRawRouteSnapshot() {
+  const tripType = state.cab.tripType || 'oneway';
+  const snapValCoords = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return { value: '', lat: null, lng: null };
+    const lat = el.dataset && el.dataset.lat !== undefined && el.dataset.lat !== '' ? parseFloat(el.dataset.lat) : null;
+    const lng = el.dataset && el.dataset.lng !== undefined && el.dataset.lng !== '' ? parseFloat(el.dataset.lng) : null;
+    return {
+      value: (el.value || '').trim(),
+      lat: Number.isFinite(lat) ? lat : null,
+      lng: Number.isFinite(lng) ? lng : null
+    };
+  };
+
+  let from = '';
+  let to = '';
+  let fromLat = null;
+  let fromLng = null;
+  let toLat = null;
+  let toLng = null;
+  let localPackage = document.getElementById('rental-local-package')?.value || '8_80';
+  let airportDirection = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
+
+  if (tripType === 'local') {
+    const fMeta = snapValCoords('rental-local-city');
+    from = fMeta.value;
+    to = from;
+    fromLat = fMeta.lat;
+    fromLng = fMeta.lng;
+  } else if (tripType === 'roundtrip') {
+    const fMeta = snapValCoords('rental-rt-from');
+    const tMeta = snapValCoords('rental-rt-to');
+    from = fMeta.value;
+    to = tMeta.value;
+    fromLat = fMeta.lat;
+    fromLng = fMeta.lng;
+    toLat = tMeta.lat;
+    toLng = tMeta.lng;
+  } else if (tripType === 'airport') {
+    const aptEl = document.getElementById('rental-airport-name');
+    const apt = (aptEl?.value || '').trim();
+    const cityMeta = snapValCoords('rental-airport-address');
+    from = airportDirection === 'pickup' ? cityMeta.value : apt;
+    to = airportDirection === 'pickup' ? apt : cityMeta.value;
+    if (airportDirection === 'drop') {
+      fromLat = cityMeta.lat;
+      fromLng = cityMeta.lng;
+    } else {
+      toLat = cityMeta.lat;
+      toLng = cityMeta.lng;
+    }
+  } else {
+    const fMeta = snapValCoords('rental-from-city');
+    const tMeta = snapValCoords('rental-to-city');
+    from = fMeta.value;
+    to = tMeta.value;
+    fromLat = fMeta.lat;
+    fromLng = fMeta.lng;
+    toLat = tMeta.lat;
+    toLng = tMeta.lng;
+  }
+
+  return {
+    tripType,
+    fromText: from,
+    toText: to,
+    fromCity: state.cab.fromCity || '',
+    toCity: state.cab.toCity || '',
+    fromLat,
+    fromLng,
+    toLat,
+    toLng,
+    localPackage,
+    airportDirection,
+    airportName: (document.getElementById('rental-airport-name')?.value || '').trim(),
+    airportAddress: (document.getElementById('rental-airport-address')?.value || '').trim(),
+    distance: Number(state.cab.distance || 0),
+    travelTime: state.cab.travelTime || '',
+    tollEstimate: Number(state.cab.tollEstimate || 0)
+  };
+}
+
+function getEffectiveRouteSnapshot() {
+  if (isCabRouteLocked() && state.cab.lockedRoute) {
+    return state.cab.lockedRoute;
+  }
+  return readRawRouteSnapshot();
+}
+
+function routePointsSignature(snap) {
+  if (!snap) return '';
+  return [
+    String(snap.tripType || 'oneway').toLowerCase(),
+    String(snap.fromText || '').trim().toLowerCase(),
+    String(snap.toText || '').trim().toLowerCase(),
+    snap.fromLat != null && Number.isFinite(Number(snap.fromLat)) ? Number(snap.fromLat).toFixed(5) : '',
+    snap.fromLng != null && Number.isFinite(Number(snap.fromLng)) ? Number(snap.fromLng).toFixed(5) : '',
+    snap.toLat != null && Number.isFinite(Number(snap.toLat)) ? Number(snap.toLat).toFixed(5) : '',
+    snap.toLng != null && Number.isFinite(Number(snap.toLng)) ? Number(snap.toLng).toFixed(5) : '',
+    snap.tripType === 'local' ? String(snap.localPackage || '') : '',
+    snap.tripType === 'airport' ? String(snap.airportDirection || '') : ''
+  ].join('|');
+}
+
+function restoreLockedRouteInputsFromState() {
+  const locked = state.cab.lockedRoute;
+  if (!locked) return;
+  const setCoordInput = (id, value, lat, lng) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (value !== undefined && value !== null) el.value = value;
+    if (el.dataset) {
+      if (lat != null && Number.isFinite(Number(lat))) el.dataset.lat = String(lat);
+      else delete el.dataset.lat;
+      if (lng != null && Number.isFinite(Number(lng))) el.dataset.lng = String(lng);
+      else delete el.dataset.lng;
+    }
+  };
+  if (locked.tripType === 'roundtrip') {
+    setCoordInput('rental-rt-from', locked.fromText, locked.fromLat, locked.fromLng);
+    setCoordInput('rental-rt-to', locked.toText, locked.toLat, locked.toLng);
+  } else if (locked.tripType === 'local') {
+    setCoordInput('rental-local-city', locked.fromText, locked.fromLat, locked.fromLng);
+    const pkgEl = document.getElementById('rental-local-package');
+    if (pkgEl && locked.localPackage) pkgEl.value = locked.localPackage;
+  } else if (locked.tripType === 'airport') {
+    const aptEl = document.getElementById('rental-airport-name');
+    if (aptEl && locked.airportName !== undefined) aptEl.value = locked.airportName;
+    const addrLat = locked.airportDirection === 'drop' ? locked.fromLat : locked.toLat;
+    const addrLng = locked.airportDirection === 'drop' ? locked.fromLng : locked.toLng;
+    setCoordInput('rental-airport-address', locked.airportAddress, addrLat, addrLng);
+    if (locked.airportDirection) {
+      const radio = document.querySelector(`input[name="airport_direction"][value="${locked.airportDirection}"]`);
+      if (radio) radio.checked = true;
+    }
+  } else {
+    setCoordInput('rental-from-city', locked.fromText, locked.fromLat, locked.fromLng);
+    setCoordInput('rental-to-city', locked.toText, locked.toLat, locked.toLng);
+  }
+}
+
+function applyCabRouteLockUi() {
+  const locked = isCabRouteLocked();
+  CAB_ROUTE_INPUT_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.readOnly = locked;
+    if (el.dataset) {
+      if (locked) el.dataset.routeLocked = '1';
+      else delete el.dataset.routeLocked;
+    }
+    el.style.backgroundColor = locked ? '#f8fafc' : '';
+    el.style.cursor = locked ? 'not-allowed' : '';
+  });
+
+  ['rental-local-package', 'cab-from-city', 'cab-to-city'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = locked;
+  });
+
+  document.querySelectorAll('input[name="airport_direction"]').forEach(radio => {
+    radio.disabled = locked;
+  });
+
+  document.querySelectorAll('.rental-type-tab').forEach(tab => {
+    tab.disabled = locked;
+    tab.style.opacity = (locked && !tab.classList.contains('active')) ? '0.5' : '';
+    tab.style.cursor = locked ? 'not-allowed' : '';
+  });
+
+  const lockControlsSelectors = [
+    '#cab-swap-cities-btn',
+    '#btn-detect-pickup-gps',
+    '#btn-detect-pickup-network',
+    '#cab-step-1 .rental-locate-btn',
+    '#cab-step-1 .rental-dropdown-toggle-btn',
+    '#cab-step-1 .rental-add-stop-btn'
+  ];
+  document.querySelectorAll(lockControlsSelectors.join(',')).forEach(btn => {
+    btn.disabled = locked;
+    btn.style.opacity = locked ? '0.45' : '';
+    btn.style.pointerEvents = locked ? 'none' : '';
+  });
+
+  const banner = document.getElementById('rental-route-lock-banner');
+  if (banner) {
+    banner.style.display = locked ? 'flex' : 'none';
+  }
+  const summaryEl = document.getElementById('rental-route-lock-summary');
+  const reqIdEl = document.getElementById('rental-route-lock-reqid');
+  if (locked && state.cab.lockedRoute) {
+    const r = state.cab.lockedRoute;
+    const label = r.tripType === 'local'
+      ? `${r.fromText} (Local Package)`
+      : (r.fromText && r.toText ? `${r.fromText} → ${r.toText}` : '');
+    if (summaryEl) summaryEl.textContent = label;
+    if (reqIdEl) {
+      reqIdEl.textContent = state.cab.locationRequestToken ? `Ref ${state.cab.locationRequestToken}` : '';
+    }
+  }
+}
+
+window.lockCabRoute = function (options = {}) {
+  if (!state.cab.locationRequestId || options.mintNew) {
+    mintLocationRequestId(options.reason || 'lock');
+  }
+  const raw = readRawRouteSnapshot();
+  state.cab.lockedRoute = Object.assign({}, raw, {
+    locationRequestId: Number(state.cab.locationRequestId),
+    locationRequestToken: state.cab.locationRequestToken || `LOC-${state.cab.locationRequestId}`,
+    quoteSnapshot: state.cab.serverQuote || null,
+    lockedAt: Date.now()
+  });
+  state.cab.routeLocked = true;
+  if (typeof closeAllCityDropdowns === 'function') closeAllCityDropdowns();
+  applyCabRouteLockUi();
+};
+
+window.unlockCabRouteForEdit = function (focusTarget = 'pickup') {
+  const prevTripType = state.cab.tripType || 'oneway';
+  state.cab.routeLocked = false;
+  state.cab.lockedRoute = null;
+  mintLocationRequestId('unlock');
+  cabQuoteRequestId += 1;
+  cabDetectLocationSeq += 1;
+  state.cab.serverQuote = null;
+  state.cab.quoteError = null;
+  lastRouteStatsSignature = '';
+
+  const pInput = document.getElementById('cab-pickup-address');
+  const dInput = document.getElementById('cab-drop-address');
+  if (pInput && pInput.dataset?.autoSynced === '1') {
+    pInput.value = '';
+    delete pInput.dataset.autoSynced;
+  }
+  if (dInput && dInput.dataset?.autoSynced === '1') {
+    dInput.value = '';
+    delete dInput.dataset.autoSynced;
+  }
+
+  applyCabRouteLockUi();
+  if (typeof goToCabStep === 'function') goToCabStep(1);
+  if (typeof showToast === 'function') {
+    showToast('Pickup & destination unlocked. Update route and click EXPLORE CABS for a fresh fare.', 'info');
+  }
+
+  const s1 = document.getElementById('cab-step-1');
+  if (s1 && typeof s1.scrollIntoView === 'function') {
+    s1.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const focusMap = {
+    oneway: focusTarget === 'destination' ? 'rental-to-city' : 'rental-from-city',
+    roundtrip: focusTarget === 'destination' ? 'rental-rt-to' : 'rental-rt-from',
+    local: 'rental-local-city',
+    airport: focusTarget === 'destination' ? 'rental-airport-address' : 'rental-airport-name'
+  };
+  const focusId = focusMap[prevTripType] || 'rental-from-city';
+  setTimeout(() => {
+    const targetEl = document.getElementById(focusId);
+    if (targetEl && !targetEl.readOnly && typeof targetEl.focus === 'function') {
+      targetEl.focus();
+    }
+  }, 60);
+};
+
+window.switchRentalTab = function (type, options = {}) {
+  if (isCabRouteLocked() && !options.internal) {
+    notifyCabRouteLocked();
+    return;
+  }
   state.cab.tripType = type;
 
   // Toggle Tab button active state
@@ -740,10 +1068,16 @@ window.switchRentalTab = function (type) {
     window.updateCabFareConditionsNote(type);
   }
 
-  updateRentalRouteStats();
+  if (!options.skipRouteStats) {
+    updateRentalRouteStats();
+  }
 };
 
 window.syncRentalFromCity = function (val) {
+  if (isCabRouteLocked()) {
+    restoreLockedRouteInputsFromState();
+    return;
+  }
   if (!val || !String(val).trim()) {
     state.cab.fromCity = '';
     const legacySelect = document.getElementById('cab-from-city');
@@ -769,6 +1103,10 @@ window.syncRentalFromCity = function (val) {
 };
 
 window.syncRentalToCity = function (val) {
+  if (isCabRouteLocked()) {
+    restoreLockedRouteInputsFromState();
+    return;
+  }
   if (!val || !String(val).trim()) {
     state.cab.toCity = '';
     const legacySelect = document.getElementById('cab-to-city');
@@ -934,6 +1272,11 @@ function getActiveLocations() {
 }
 
 window.openCityPicker = function (inputId) {
+  if (isCabRouteLockedForField(inputId)) {
+    closeAllCityDropdowns();
+    notifyCabRouteLocked();
+    return;
+  }
   closeAllCityDropdowns();
   currentPickerInputId = inputId;
 
@@ -946,6 +1289,11 @@ window.openCityPicker = function (inputId) {
 };
 
 window.handleCityPickerInput = function (inputId, val) {
+  if (isCabRouteLockedForField(inputId)) {
+    restoreLockedRouteInputsFromState();
+    notifyCabRouteLocked();
+    return;
+  }
   currentPickerInputId = inputId;
 
   // Typing invalidates coordinates captured from an earlier suggestion, so a
@@ -1001,20 +1349,27 @@ function rememberClientLocations(locations) {
 }
 
 function fetchLocationsFromServer(inputId, val) {
+  if (isCabRouteLockedForField(inputId)) return;
   const clean = (val || '').split(',')[0].trim();
   const cacheKey = clean.toLowerCase();
 
+  const searchSeq = (locationSearchSeqByInput[inputId] || 0) + 1;
+  locationSearchSeqByInput[inputId] = searchSeq;
+
   if (cacheKey.length >= 2 && locationSearchCache.has(cacheKey)) {
     const cachedList = locationSearchCache.get(cacheKey);
-    if (currentPickerInputId === inputId) {
+    if (currentPickerInputId === inputId && !isCabRouteLockedForField(inputId)) {
       renderCityPickerDropdownItems(inputId, val, cachedList);
     }
     return;
   }
 
-  fetch(`/api/locations/search?q=${encodeURIComponent(clean)}`)
+  fetch(`/api/locations/search?q=${encodeURIComponent(clean)}&request_id=${encodeURIComponent(searchSeq)}`)
     .then(r => r.json())
     .then(data => {
+      if (isCabRouteLockedForField(inputId)) return;
+      if (searchSeq !== locationSearchSeqByInput[inputId]) return;
+      if (data && data.request_id != null && String(data.request_id) !== String(searchSeq)) return;
       if (data && data.success && Array.isArray(data.locations)) {
         const hasActionableResult = data.locations.some(loc => !loc.needs_geocode);
         if (cacheKey.length >= 2 && hasActionableResult) {
@@ -1165,6 +1520,11 @@ window.advanceBookingFieldFocus = function (currentInputId) {
 };
 
 window.selectCityFromPicker = function (inputId, cityName, stateName, lat, lng, options = {}) {
+  if (isCabRouteLockedForField(inputId)) {
+    closeAllCityDropdowns();
+    notifyCabRouteLocked();
+    return;
+  }
   const input = document.getElementById(inputId);
   if (!input) return;
 
@@ -1227,6 +1587,11 @@ window.toggleCityDropdown = function (inputId, e) {
   if (e) {
     e.preventDefault();
     e.stopPropagation();
+  }
+  if (isCabRouteLockedForField(inputId)) {
+    closeAllCityDropdowns();
+    notifyCabRouteLocked();
+    return;
   }
   const dropdown = document.getElementById(`dropdown-${inputId}`);
   if (!dropdown) return;
@@ -1299,19 +1664,20 @@ function getBrowserCoordinates() {
 
 function applyDetectedLocation(inputId, loc, source) {
   if (!loc || !loc.name) return;
+  if (isCabRouteLockedForField(inputId)) {
+    notifyCabRouteLocked();
+    return;
+  }
 
   const formatted = loc.state ? `${loc.name}, ${loc.state}` : loc.name;
   const sourceLabel = source === 'gps' ? 'GPS' : 'Network';
 
   if (inputId === 'cab-pickup-address') {
+    // Only fill the exact street/landmark address on Step 3; never mutate locked Step 1 route coordinates or fare.
     const addrInput = document.getElementById('cab-pickup-address');
     if (addrInput) {
       addrInput.value = loc.display_name || formatted;
-    }
-    const activeEl = document.getElementById(activePickupInputId());
-    if (activeEl && Number.isFinite(Number(loc.latitude)) && Number.isFinite(Number(loc.longitude))) {
-      activeEl.dataset.lat = String(loc.latitude);
-      activeEl.dataset.lng = String(loc.longitude);
+      if (addrInput.dataset) delete addrInput.dataset.autoSynced;
     }
     showToast(`Pickup address updated via ${sourceLabel}: ${loc.display_name || formatted}`, 'success');
     return;
@@ -1352,7 +1718,12 @@ function applyDetectedLocation(inputId, loc, source) {
 }
 
 window.detectActiveBookingLocation = function (mode = 'auto') {
-  return window.detectInitialLocation(activePickupInputId(), mode);
+  const inputId = activePickupInputId();
+  if (isCabRouteLockedForField(inputId)) {
+    notifyCabRouteLocked();
+    return Promise.resolve();
+  }
+  return window.detectInitialLocation(inputId, mode);
 };
 
 window.detectInitialLocation = async function (inputId, mode = 'auto', event) {
@@ -1361,17 +1732,31 @@ window.detectInitialLocation = async function (inputId, mode = 'auto', event) {
     event.stopPropagation();
   }
 
+  if (isCabRouteLockedForField(inputId)) {
+    closeAllCityDropdowns();
+    notifyCabRouteLocked();
+    return;
+  }
+
+  const detectReqId = ++cabDetectLocationSeq;
+  const locReqAtStart = Number(state.cab.locationRequestId || 0);
+
   closeAllCityDropdowns();
   setGeoButtonsDisabled(true);
   setGeoDetectionStatus(mode === 'network' ? 'Detecting via network...' : 'Detecting location...');
 
   try {
     let url = '/api/locations/detect';
+    const params = new URLSearchParams();
+    params.set('request_id', String(detectReqId));
+    if (locReqAtStart > 0) params.set('location_request_id', String(locReqAtStart));
 
     if (mode === 'gps' || mode === 'auto') {
       try {
         const coords = await getBrowserCoordinates();
-        url += `?mode=gps&lat=${encodeURIComponent(coords.lat)}&lng=${encodeURIComponent(coords.lng)}`;
+        params.set('mode', 'gps');
+        params.set('lat', String(coords.lat));
+        params.set('lng', String(coords.lng));
       } catch (gpsErr) {
         if (mode === 'gps') {
           setGeoDetectionStatus(gpsErr.message, true);
@@ -1379,14 +1764,21 @@ window.detectInitialLocation = async function (inputId, mode = 'auto', event) {
           return;
         }
         // Auto mode seamlessly falls back to approximate network detection.
-        url += '?mode=network';
+        params.set('mode', 'network');
       }
     } else {
-      url += '?mode=network';
+      params.set('mode', 'network');
     }
+
+    url += '?' + params.toString();
 
     const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
     const data = await res.json();
+
+    // Reject stale responses if user triggered a newer detection, edited route, or locked the route
+    if (detectReqId !== cabDetectLocationSeq || Number(state.cab.locationRequestId || 0) !== locReqAtStart || isCabRouteLockedForField(inputId)) {
+      return;
+    }
 
     if (!res.ok || !data.success || !data.location) {
       const msg = (data && data.message) || 'Could not detect initial pickup location.';
@@ -1671,12 +2063,32 @@ window.syncAllLocationDropdowns = async function (locationsList) {
 };
 
 window.swapRentalCities = function () {
+  if (isCabRouteLocked()) {
+    notifyCabRouteLocked();
+    return;
+  }
   const fromInput = document.getElementById('rental-from-city');
   const toInput = document.getElementById('rental-to-city');
   if (fromInput && toInput) {
     const tmp = fromInput.value;
+    const tmpLat = fromInput.dataset?.lat;
+    const tmpLng = fromInput.dataset?.lng;
     fromInput.value = toInput.value;
+    if (toInput.dataset?.lat && toInput.dataset?.lng) {
+      fromInput.dataset.lat = toInput.dataset.lat;
+      fromInput.dataset.lng = toInput.dataset.lng;
+    } else if (fromInput.dataset) {
+      delete fromInput.dataset.lat;
+      delete fromInput.dataset.lng;
+    }
     toInput.value = tmp;
+    if (tmpLat && tmpLng) {
+      toInput.dataset.lat = tmpLat;
+      toInput.dataset.lng = tmpLng;
+    } else if (toInput.dataset) {
+      delete toInput.dataset.lat;
+      delete toInput.dataset.lng;
+    }
     syncRentalFromCity(fromInput.value);
     syncRentalToCity(toInput.value);
   }
@@ -1707,7 +2119,14 @@ window.calculateTripDuration = function () {
   }
 };
 
-window.toggleAirportDirection = function (dir) {
+window.toggleAirportDirection = function (dir, options = {}) {
+  if (isCabRouteLocked() && !options.internal) {
+    const prevDir = state.cab.lockedRoute?.airportDirection || 'pickup';
+    const prevRadio = document.querySelector(`input[name="airport_direction"][value="${prevDir}"]`);
+    if (prevRadio) prevRadio.checked = true;
+    notifyCabRouteLocked();
+    return;
+  }
   const l1 = document.getElementById('rental-airport-label-1');
   const l2 = document.getElementById('rental-airport-label-2');
   if (dir === 'pickup') {
@@ -1721,8 +2140,14 @@ window.toggleAirportDirection = function (dir) {
 };
 
 function updateRentalRouteStats() {
-  let from = state.cab.fromCity || '';
-  let to = state.cab.toCity || '';
+  if (isCabRouteLocked()) {
+    updateRouteRecapTexts();
+    updateTotalCabFare();
+    return;
+  }
+
+  let from = '';
+  let to = '';
 
   if (state.cab.tripType === 'oneway') {
     const rawFrom = document.getElementById('rental-from-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
@@ -1732,13 +2157,15 @@ function updateRentalRouteStats() {
     state.cab.fromCity = from;
     state.cab.toCity = to;
   } else if (state.cab.tripType === 'roundtrip') {
-    from = document.getElementById('rental-rt-from')?.value?.split(',')[0].trim().toLowerCase() || '';
-    to = document.getElementById('rental-rt-to')?.value?.split(',')[0].trim().toLowerCase() || '';
+    from = document.getElementById('rental-rt-from')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+    to = document.getElementById('rental-rt-to')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
     state.cab.fromCity = from;
     state.cab.toCity = to;
   } else if (state.cab.tripType === 'local') {
-    from = document.getElementById('rental-local-city')?.value?.split(',')[0].trim().toLowerCase() || '';
-    to = from;
+    from = document.getElementById('rental-local-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
+    to = from ? `${from}_local` : '';
+    state.cab.fromCity = from;
+    state.cab.toCity = to;
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
     const aptRaw = document.getElementById('rental-airport-name')?.value || '';
@@ -1746,6 +2173,14 @@ function updateRentalRouteStats() {
     const addrCity = (document.getElementById('rental-airport-address')?.value || '').split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || aptCity;
     from = dir === 'pickup' ? aptCity : addrCity;
     to = dir === 'pickup' ? addrCity : aptCity;
+    state.cab.fromCity = from;
+    state.cab.toCity = to;
+  }
+
+  const currentSig = routePointsSignature(readRawRouteSnapshot());
+  if (currentSig !== lastRouteStatsSignature) {
+    lastRouteStatsSignature = currentSig;
+    mintLocationRequestId('route_stats');
   }
 
   if (!from || !to) {
@@ -1800,7 +2235,7 @@ function updateRentalRouteStats() {
       const timeStr = hours > 0 ? (mins > 0 ? `${hours}h ${mins}m` : `${hours}h`) : `${mins}m`;
       route = { dist: roadDist, time: timeStr, toll: Math.round(roadDist * 0.9) };
     } else {
-      route = { dist: 345, time: "7h 30m", toll: 320 };
+      route = { dist: 0, time: '', toll: 0 };
     }
   }
 
@@ -1832,52 +2267,49 @@ function readInputCoords(el) {
 }
 
 function cabQuoteParams() {
-  const tripType = state.cab.tripType || 'oneway';
+  const snap = getEffectiveRouteSnapshot();
+  const tripType = snap.tripType || state.cab.tripType || 'oneway';
   const params = new URLSearchParams();
 
   let from = '';
   let to = '';
 
   if (tripType === 'local') {
-    from = document.getElementById('rental-local-city')?.value.trim() || 'Kolkata';
+    from = snap.fromText || '';
     to = from;
-    params.set('local_package', document.getElementById('rental-local-package')?.value || '8_80');
-  } else if (tripType === 'roundtrip') {
-    from = document.getElementById('rental-rt-from')?.value.trim() || '';
-    to = document.getElementById('rental-rt-to')?.value.trim() || '';
+    params.set('local_package', snap.localPackage || '8_80');
+  } else if (tripType === 'roundtrip' || tripType === 'oneway') {
+    from = snap.fromText || '';
+    to = snap.toText || '';
   } else if (tripType === 'airport') {
-    const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
-    const apt = document.getElementById('rental-airport-name')?.value || 'Airport';
-    const city = document.getElementById('rental-airport-address')?.value || 'City Area';
+    const dir = snap.airportDirection || 'pickup';
+    const apt = snap.airportName || snap.fromText || 'Airport';
+    const city = snap.airportAddress || snap.toText || 'City Area';
     from = dir === 'pickup' ? city : apt;
     to = dir === 'pickup' ? apt : city;
     params.set('airport_type', dir);
-  } else {
-    from = document.getElementById('rental-from-city')?.value.trim() || '';
-    to = document.getElementById('rental-to-city')?.value.trim() || '';
   }
 
   if (!from || !to) return null;
 
+  if (!state.cab.locationRequestId) {
+    mintLocationRequestId('quote');
+  }
+
   params.set('from', from);
   params.set('to', to);
   params.set('trip_type', tripType);
+  params.set('location_request_id', String(state.cab.locationRequestId));
 
-  // When both ends came from a suggestion we know their exact coordinates, so
-  // the server can price the real route without geocoding the names again.
+  // When both ends came from a suggestion (or are frozen on routeLock) we know their exact coordinates
   if (tripType === 'oneway' || tripType === 'roundtrip') {
-    const fromEl = document.getElementById(tripType === 'roundtrip' ? 'rental-rt-from' : 'rental-from-city');
-    const toEl = document.getElementById(tripType === 'roundtrip' ? 'rental-rt-to' : 'rental-to-city');
-    const fromCoords = readInputCoords(fromEl);
-    const toCoords = readInputCoords(toEl);
-
-    if (fromCoords) {
-      params.set('from_lat', fromCoords.lat);
-      params.set('from_lng', fromCoords.lng);
+    if (snap.fromLat != null && snap.fromLng != null && Number.isFinite(Number(snap.fromLat)) && Number.isFinite(Number(snap.fromLng))) {
+      params.set('from_lat', String(snap.fromLat));
+      params.set('from_lng', String(snap.fromLng));
     }
-    if (toCoords) {
-      params.set('to_lat', toCoords.lat);
-      params.set('to_lng', toCoords.lng);
+    if (snap.toLat != null && snap.toLng != null && Number.isFinite(Number(snap.toLat)) && Number.isFinite(Number(snap.toLng))) {
+      params.set('to_lat', String(snap.toLat));
+      params.set('to_lng', String(snap.toLng));
     }
   }
 
@@ -1968,19 +2400,28 @@ async function refreshCabQuote() {
   const params = cabQuoteParams();
 
   if (!params) {
-    state.cab.serverQuote = null;
-    state.cab.quoteError = null;
+    if (!isCabRouteLocked()) {
+      state.cab.serverQuote = null;
+      state.cab.quoteError = null;
+    }
     return;
   }
 
   const requestId = ++cabQuoteRequestId;
+  const expectedLocReqId = Number(state.cab.locationRequestId || 0);
+  const snapAtStart = getEffectiveRouteSnapshot();
+  const expectedSig = routePointsSignature(snapAtStart);
+  params.set('request_id', String(requestId));
 
   try {
     const res = await fetch('/api/routes/calculate?' + params.toString());
     const data = await res.json();
 
-    // A later request supersedes this one (fast typing must not flicker).
+    // A later request or location change supersedes this one (stale responses must not mutate location or fare).
     if (requestId !== cabQuoteRequestId) return;
+    if (Number(state.cab.locationRequestId || 0) !== expectedLocReqId) return;
+    if (data && data.location_request_id != null && String(data.location_request_id) !== String(expectedLocReqId)) return;
+    if (expectedSig && routePointsSignature(getEffectiveRouteSnapshot()) !== expectedSig) return;
 
     if (data && data.success) {
       state.cab.serverQuote = data;
@@ -1990,7 +2431,26 @@ async function refreshCabQuote() {
         state.cab.distance = data.route.distance_km;
         state.cab.travelTime = data.route.estimated_time;
         state.cab.tollEstimate = data.route.base_toll;
+
+        // Ground resolved endpoint coordinates onto the locked snapshot & inputs so later refreshes hit identical coordinates
+        if (isCabRouteLocked() && state.cab.lockedRoute) {
+          if (state.cab.lockedRoute.fromLat == null && data.route.from_lat != null) {
+            state.cab.lockedRoute.fromLat = Number(data.route.from_lat);
+            state.cab.lockedRoute.fromLng = Number(data.route.from_lng);
+          }
+          if (state.cab.lockedRoute.toLat == null && data.route.to_lat != null) {
+            state.cab.lockedRoute.toLat = Number(data.route.to_lat);
+            state.cab.lockedRoute.toLng = Number(data.route.to_lng);
+          }
+          state.cab.lockedRoute.distance = Number(data.route.distance_km || state.cab.distance || 0);
+          state.cab.lockedRoute.travelTime = data.route.estimated_time || state.cab.travelTime || '';
+          state.cab.lockedRoute.tollEstimate = Number(data.route.base_toll || state.cab.tollEstimate || 0);
+          state.cab.lockedRoute.quoteSnapshot = data;
+          restoreLockedRouteInputsFromState();
+        }
         updateRouteRecapTexts();
+      } else if (isCabRouteLocked() && state.cab.lockedRoute) {
+        state.cab.lockedRoute.quoteSnapshot = data;
       }
       if (typeof window.renderCabPriceFields === 'function') {
         const pfList = (data.quote && Array.isArray(data.quote.available_price_fields))
@@ -2048,7 +2508,13 @@ async function refreshCabQuote() {
         window.renderCabCheckoutOffers(promoList, qCoupon || null);
       }
     } else {
-      state.cab.serverQuote = null;
+      const keepLockedQuote = isCabRouteLocked()
+        && state.cab.lockedRoute?.quoteSnapshot
+        && Number(state.cab.lockedRoute.locationRequestId) === expectedLocReqId
+        && !state.cab.appliedCoupon;
+      if (!keepLockedQuote) {
+        state.cab.serverQuote = null;
+      }
       state.cab.quoteError = (data && data.message) || 'We could not price this trip.';
       const msgEl = document.getElementById('coupon-msg');
       if (msgEl && state.cab.appliedCoupon) {
@@ -2057,8 +2523,13 @@ async function refreshCabQuote() {
       }
     }
   } catch (err) {
-    if (requestId === cabQuoteRequestId) {
-      state.cab.serverQuote = null;
+    if (requestId === cabQuoteRequestId && Number(state.cab.locationRequestId || 0) === expectedLocReqId) {
+      const keepLockedQuote = isCabRouteLocked()
+        && state.cab.lockedRoute?.quoteSnapshot
+        && Number(state.cab.lockedRoute.locationRequestId) === expectedLocReqId;
+      if (!keepLockedQuote) {
+        state.cab.serverQuote = null;
+      }
     }
   }
 
@@ -2163,8 +2634,10 @@ window.exploreCabs = function () {
       showToast('Pickup and Destination cannot be identical for One Way trips.', 'warning');
       return;
     }
-    syncRentalFromCity(fromVal);
-    syncRentalToCity(toVal);
+    if (!isCabRouteLocked()) {
+      syncRentalFromCity(fromVal);
+      syncRentalToCity(toVal);
+    }
   } else if (tripType === 'roundtrip') {
     const rtFrom = document.getElementById('rental-rt-from')?.value.trim();
     const rtTo = document.getElementById('rental-rt-to')?.value.trim();
@@ -2176,6 +2649,13 @@ window.exploreCabs = function () {
     const localCity = document.getElementById('rental-local-city')?.value.trim();
     if (!localCity) {
       showToast('Please select a City for Local Rental.', 'warning');
+      return;
+    }
+  } else if (tripType === 'airport') {
+    const aptName = document.getElementById('rental-airport-name')?.value.trim();
+    const aptAddr = document.getElementById('rental-airport-address')?.value.trim();
+    if (!aptName || !aptAddr) {
+      showToast('Please specify both Airport/Terminal and City Address.', 'warning');
       return;
     }
   }
@@ -2192,8 +2672,11 @@ window.exploreCabs = function () {
     p.classList.toggle('active', (p.dataset.category || '') === activeRentalFilter);
   });
 
-  // Update stats & render vehicles
-  updateRentalRouteStats();
+  // Compute route stats cleanly if unlocked, then lock location points & request ID while fares are shown
+  if (!isCabRouteLocked()) {
+    updateRentalRouteStats();
+    window.lockCabRoute({ mintNew: !state.cab.locationRequestId, reason: 'explore_cabs' });
+  }
   renderRentalVehicles(activeRentalFilter, activeRentalSort);
 
   // Advance to Step 2
@@ -2214,7 +2697,7 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
   activeRentalFilter = filterCat;
   activeRentalSort = sortBy;
 
-  let dist = state.cab.distance || 132;
+  let dist = Number(state.cab.distance || 0);
   if (state.cab.tripType === 'roundtrip') dist = dist * 2;
   if (state.cab.tripType === 'local') {
     const pkg = document.getElementById('rental-local-package')?.value || '8_80';
@@ -2224,16 +2707,17 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
   const itemMap = (state.cab.serverQuote && state.cab.serverQuote.itemized_breakdown) || {};
 
   let fleets = Object.entries(FLEET_TYPES).map(([key, f]) => {
-    // Prefer the server's itemised quote for this fleet; fall back to a local
-    // estimate only when the quote is unavailable (offline / mid-flight).
+    // Prefer the server's itemised quote for this fleet; only compute a client
+    // preview if a valid positive route distance already exists.
     const serverItem = itemMap[key] || null;
     const quotedTotal = serverItem && typeof serverItem.total === 'number' ? serverItem.total : serverFleetTotal(key);
 
-    let baseFare = Math.round((f.baseFareMin || 0) + (dist * f.ratePerKm));
-    let tollFare = state.cab.includeTolls ? (state.cab.tollEstimate || 120) : 0;
+    let baseFare = dist > 0 ? Math.round((f.baseFareMin || 0) + (dist * f.ratePerKm)) : 0;
+    let tollFare = state.cab.includeTolls ? Number(state.cab.tollEstimate || 0) : 0;
     if (state.cab.tripType === 'roundtrip') tollFare = Math.round(tollFare * 1.8);
     if (state.cab.tripType === 'local') tollFare = 0;
-    let totalFare = quotedTotal !== null ? quotedTotal : (baseFare + tollFare);
+    const hasCalculatedTotal = quotedTotal !== null || dist > 0;
+    let totalFare = quotedTotal !== null ? quotedTotal : (dist > 0 ? (baseFare + tollFare) : null);
     const bookedKmDisplay = serverItem && serverItem.booked_distance_km != null ? serverItem.booked_distance_km : dist;
     const extraKmDisplay = serverItem && serverItem.extra_km_rate != null ? serverItem.extra_km_rate : f.extraKm;
     const promoDiscount = serverItem && Number(serverItem.discount_fare || 0) > 0 ? Math.round(Number(serverItem.discount_fare)) : 0;
@@ -2249,6 +2733,7 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
       calculatedBase: baseFare,
       calculatedToll: tollFare,
       totalFare,
+      hasCalculatedTotal,
       promoDiscount,
       promoSubtotal,
       promoCouponCode,
@@ -2316,8 +2801,8 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
         <div class="rental-vehicle-footer">
           <div class="rental-fare-block">
             ${f.promoDiscount > 0 && f.promoSubtotal ? `<div style="font-size:11px; color:#94a3b8; text-decoration:line-through;">₹${f.promoSubtotal.toLocaleString('en-IN')}</div>` : ''}
-            <div class="rental-fare-total">₹${f.totalFare.toLocaleString('en-IN')}</div>
-            <div class="rental-fare-sub">up to ${f.bookedKmDisplay} km • ₹${f.extraKmDisplay}/km after</div>
+            <div class="rental-fare-total">${f.hasCalculatedTotal && f.totalFare !== null ? `₹${f.totalFare.toLocaleString('en-IN')}` : 'Calculating...'}</div>
+            <div class="rental-fare-sub">${f.bookedKmDisplay > 0 ? `up to ${f.bookedKmDisplay} km • ` : ''}₹${f.extraKmDisplay}/km after</div>
           </div>
           <button type="button" class="btn-book-vehicle" onclick="selectRentalVehicle('${f.key}')">Book now</button>
         </div>
@@ -2337,6 +2822,9 @@ window.sortRentalResults = function (by) {
 };
 
 window.selectRentalVehicle = function (fleetKey) {
+  if (!isCabRouteLocked()) {
+    window.lockCabRoute({ mintNew: !state.cab.locationRequestId, reason: 'select_vehicle' });
+  }
   state.cab.selectedFleet = fleetKey;
   const fData = FLEET_TYPES[fleetKey] || FLEET_TYPES.suv;
 
@@ -2347,31 +2835,32 @@ window.selectRentalVehicle = function (fleetKey) {
   const fleetTitle = document.getElementById('recap-fleet-title');
   if (fleetTitle) fleetTitle.textContent = `${fData.name} (${fData.models.split(',')[0]})`;
 
-  // Sync pickup / drop into Step 3 inputs based on trip type
+  // Sync pickup / drop into Step 3 inputs based on locked route (or active trip type)
+  const snap = getEffectiveRouteSnapshot();
   let fromVal = '';
   let toVal = '';
   if (state.cab.tripType === 'roundtrip') {
-    fromVal = document.getElementById('rental-rt-from')?.value?.trim() || '';
-    toVal = document.getElementById('rental-rt-to')?.value?.trim() || '';
+    fromVal = snap.fromText || document.getElementById('rental-rt-from')?.value?.trim() || '';
+    toVal = snap.toText || document.getElementById('rental-rt-to')?.value?.trim() || '';
   } else if (state.cab.tripType === 'local') {
-    fromVal = document.getElementById('rental-local-city')?.value?.trim() || '';
+    fromVal = snap.fromText || document.getElementById('rental-local-city')?.value?.trim() || '';
     toVal = fromVal ? `${fromVal} Local Sightseeing` : '';
   } else if (state.cab.tripType === 'airport') {
-    const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
-    const apt = document.getElementById('rental-airport-name')?.value?.trim() || '';
-    const city = document.getElementById('rental-airport-address')?.value?.trim() || '';
+    const dir = snap.airportDirection || document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
+    const apt = snap.airportName || document.getElementById('rental-airport-name')?.value?.trim() || '';
+    const city = snap.airportAddress || document.getElementById('rental-airport-address')?.value?.trim() || '';
     fromVal = dir === 'pickup' ? apt : city;
     toVal = dir === 'pickup' ? city : apt;
   } else {
-    fromVal = document.getElementById('rental-from-city')?.value?.trim() || '';
-    toVal = document.getElementById('rental-to-city')?.value?.trim() || '';
+    fromVal = snap.fromText || document.getElementById('rental-from-city')?.value?.trim() || '';
+    toVal = snap.toText || document.getElementById('rental-to-city')?.value?.trim() || '';
   }
 
   const pInput = document.getElementById('cab-pickup-address');
   const dInput = document.getElementById('cab-drop-address');
   if (pInput) {
     const detected = state.cab.detectedPickup;
-    if (detected && fromVal && detected.cityFormatted === fromVal && detected.displayName) {
+    if (detected && fromVal && detected.cityFormatted === fromVal && detected.displayName && (!pInput.value.trim() || pInput.dataset.autoSynced === '1')) {
       pInput.value = detected.displayName;
       pInput.dataset.autoSynced = '1';
     } else if ((!pInput.value.trim() || pInput.dataset.autoSynced === '1') && fromVal) {
@@ -2384,8 +2873,7 @@ window.selectRentalVehicle = function (fleetKey) {
     dInput.dataset.autoSynced = '1';
   }
 
-  // The selected fleet is part of the quote request, so refresh it before the
-  // summary is shown.
+  // Re-quote the selected cab under the same locked locationRequestId
   refreshCabQuote();
   goToCabStep(3);
 
@@ -2821,14 +3309,13 @@ async function handleConfirmCabBooking() {
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
   const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
 
-  const fromEl = state.cab.tripType === 'roundtrip'
-    ? document.getElementById('rental-rt-from')
-    : (state.cab.tripType === 'local' ? document.getElementById('rental-local-city') : document.getElementById('rental-from-city'));
-  const toEl = state.cab.tripType === 'roundtrip'
-    ? document.getElementById('rental-rt-to')
-    : document.getElementById('rental-to-city');
-  const fromCoords = readInputCoords(fromEl);
-  const toCoords = (state.cab.tripType === 'oneway' || state.cab.tripType === 'roundtrip') ? readInputCoords(toEl) : null;
+  const snap = getEffectiveRouteSnapshot();
+  const fromCoords = (snap.fromLat != null && snap.fromLng != null)
+    ? { lat: Number(snap.fromLat), lng: Number(snap.fromLng) }
+    : null;
+  const toCoords = (state.cab.tripType === 'oneway' || state.cab.tripType === 'roundtrip') && snap.toLat != null && snap.toLng != null
+    ? { lat: Number(snap.toLat), lng: Number(snap.toLng) }
+    : null;
 
   const selectedPayMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value || (window.PLATFORM_SETTINGS?.payment_default_option === 'part_pay' ? 'part_pay' : 'full_online');
   const cashAllowed = String(window.PLATFORM_SETTINGS?.payment_show_cash ?? '1') === '1';
@@ -2971,6 +3458,7 @@ async function handleConfirmCabBooking() {
 }
 
 function handleCityChange() {
+  if (isCabRouteLocked()) return;
   const fromSelect = document.getElementById('cab-from-city');
   const toSelect = document.getElementById('cab-to-city');
   if (!fromSelect || !toSelect) return;
@@ -3017,6 +3505,10 @@ function handleCityChange() {
 }
 
 function finalizeCabBookingUi(b, fromCityName, toCityName, customerName) {
+  state.cab.routeLocked = false;
+  state.cab.lockedRoute = null;
+  mintLocationRequestId('booking_completed');
+  if (typeof applyCabRouteLockUi === 'function') applyCabRouteLockUi();
   state.cab.partPayAgreed = false;
   state.cab.actualDistanceKm = null;
   state.cab.selectedPriceFields = [];
@@ -5122,6 +5614,9 @@ window.toggleUserMenu = function () {
 };
 
 window.openLoginModal = function (role = 'customer', mode = 'signin') {
+  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive();
+  }
   selectLoginRole(role);
   if (typeof switchAuthMode === 'function') {
     switchAuthMode(mode);
@@ -5517,6 +6012,9 @@ window.handleFormLogin = async function (event) {
     // Fallback: submit standard HTML form to ensure login completes regardless
     const form = document.getElementById('role-login-form');
     if (form) {
+      if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+        window.saveCheckoutDraftBeforeAuthIfActive();
+      }
       form.submit();
     } else {
       showToast('Network error during authentication. Please retry.', 'warning');
@@ -5587,22 +6085,73 @@ window.captureCurrentBookingDraft = function (targetStep = 0) {
     };
   };
 
+  const snapRoute = typeof getEffectiveRouteSnapshot === 'function' ? getEffectiveRouteSnapshot() : null;
+  const inputsSnapshot = {
+    'rental-from-city': snapshotInput('rental-from-city'),
+    'rental-to-city': snapshotInput('rental-to-city'),
+    'rental-rt-from': snapshotInput('rental-rt-from'),
+    'rental-rt-to': snapshotInput('rental-rt-to'),
+    'rental-rt-pickup-date': snapshotInput('rental-rt-pickup-date'),
+    'rental-rt-pickup-time': snapshotInput('rental-rt-pickup-time'),
+    'rental-rt-return-date': snapshotInput('rental-rt-return-date'),
+    'rental-rt-return-time': snapshotInput('rental-rt-return-time'),
+    'rental-local-city': snapshotInput('rental-local-city'),
+    'rental-local-package': snapshotInput('rental-local-package'),
+    'rental-local-date': snapshotInput('rental-local-date'),
+    'rental-local-time': snapshotInput('rental-local-time'),
+    'rental-airport-name': snapshotInput('rental-airport-name'),
+    'rental-airport-address': snapshotInput('rental-airport-address'),
+    'rental-airport-flight': snapshotInput('rental-airport-flight'),
+    'rental-airport-date': snapshotInput('rental-airport-date'),
+    'rental-airport-time': snapshotInput('rental-airport-time'),
+    'rental-pickup-date': snapshotInput('rental-pickup-date'),
+    'rental-pickup-time': snapshotInput('rental-pickup-time'),
+    'cab-pickup-date': snapshotInput('cab-pickup-date'),
+    'cab-pickup-time': snapshotInput('cab-pickup-time'),
+    'cab-return-date': snapshotInput('cab-return-date'),
+    'cab-actual-km-input': snapshotInput('cab-actual-km-input'),
+    'cab-coupon-input': snapshotInput('cab-coupon-input'),
+  };
+
+  if (snapRoute && isCabRouteLocked()) {
+    const applyLockedCoords = (id, val, lat, lng) => {
+      if (!inputsSnapshot[id]) inputsSnapshot[id] = { value: val || '', lat: '', lng: '' };
+      if (val !== undefined && val !== null) inputsSnapshot[id].value = val;
+      if (lat != null && Number.isFinite(Number(lat))) inputsSnapshot[id].lat = String(lat);
+      if (lng != null && Number.isFinite(Number(lng))) inputsSnapshot[id].lng = String(lng);
+    };
+    if (snapRoute.tripType === 'roundtrip') {
+      applyLockedCoords('rental-rt-from', snapRoute.fromText, snapRoute.fromLat, snapRoute.fromLng);
+      applyLockedCoords('rental-rt-to', snapRoute.toText, snapRoute.toLat, snapRoute.toLng);
+    } else if (snapRoute.tripType === 'local') {
+      applyLockedCoords('rental-local-city', snapRoute.fromText, snapRoute.fromLat, snapRoute.fromLng);
+    } else if (snapRoute.tripType === 'airport') {
+      applyLockedCoords('rental-airport-address', snapRoute.airportAddress, snapRoute.airportDirection === 'drop' ? snapRoute.fromLat : snapRoute.toLat, snapRoute.airportDirection === 'drop' ? snapRoute.fromLng : snapRoute.toLng);
+    } else {
+      applyLockedCoords('rental-from-city', snapRoute.fromText, snapRoute.fromLat, snapRoute.fromLng);
+      applyLockedCoords('rental-to-city', snapRoute.toText, snapRoute.toLat, snapRoute.toLng);
+    }
+  }
+
   const dynamicFields = {};
   document.querySelectorAll('.cab-dynamic-field').forEach(el => {
     if (el.dataset?.key) dynamicFields[el.dataset.key] = el.value ?? '';
   });
 
+  const pickupEl = document.getElementById('cab-pickup-address');
+  const dropEl = document.getElementById('cab-drop-address');
+
   return {
     targetStep: Number(targetStep) || 0,
     currentStep: Number(state.cab.currentStep || 1),
     payMode: selectedPayMode,
-    tripType: state.cab.tripType || 'oneway',
-    fromCity: state.cab.fromCity || '',
-    toCity: state.cab.toCity || '',
+    tripType: (snapRoute && snapRoute.tripType) || state.cab.tripType || 'oneway',
+    fromCity: (snapRoute && snapRoute.fromCity) || state.cab.fromCity || '',
+    toCity: (snapRoute && snapRoute.toCity) || state.cab.toCity || '',
     selectedFleet: state.cab.selectedFleet || 'sedan',
-    distance: Number(state.cab.distance || 0),
-    travelTime: state.cab.travelTime || '',
-    tollEstimate: Number(state.cab.tollEstimate || 0),
+    distance: Number((snapRoute && snapRoute.distance) || state.cab.distance || 0),
+    travelTime: (snapRoute && snapRoute.travelTime) || state.cab.travelTime || '',
+    tollEstimate: Number((snapRoute && snapRoute.tollEstimate) || state.cab.tollEstimate || 0),
     includeTolls: state.cab.includeTolls !== false,
     petFriendly: Boolean(state.cab.petFriendly),
     nightAllowance: Boolean(state.cab.nightAllowance),
@@ -5616,43 +6165,25 @@ window.captureCurrentBookingDraft = function (targetStep = 0) {
     partPayAgreed: Boolean(state.cab.partPayAgreed),
     serverQuote: state.cab.serverQuote || null,
     detectedPickup: state.cab.detectedPickup || null,
+    routeLocked: Boolean(state.cab.routeLocked),
+    locationRequestId: Number(state.cab.locationRequestId || 0),
+    locationRequestToken: state.cab.locationRequestToken || '',
+    lockedRoute: state.cab.lockedRoute ? Object.assign({}, state.cab.lockedRoute) : null,
 
     // Hero & route inputs (with GPS coordinates if chosen)
-    inputs: {
-      'rental-from-city': snapshotInput('rental-from-city'),
-      'rental-to-city': snapshotInput('rental-to-city'),
-      'rental-rt-from': snapshotInput('rental-rt-from'),
-      'rental-rt-to': snapshotInput('rental-rt-to'),
-      'rental-rt-pickup-date': snapshotInput('rental-rt-pickup-date'),
-      'rental-rt-pickup-time': snapshotInput('rental-rt-pickup-time'),
-      'rental-rt-return-date': snapshotInput('rental-rt-return-date'),
-      'rental-rt-return-time': snapshotInput('rental-rt-return-time'),
-      'rental-local-city': snapshotInput('rental-local-city'),
-      'rental-local-package': snapshotInput('rental-local-package'),
-      'rental-local-date': snapshotInput('rental-local-date'),
-      'rental-local-time': snapshotInput('rental-local-time'),
-      'rental-airport-name': snapshotInput('rental-airport-name'),
-      'rental-airport-address': snapshotInput('rental-airport-address'),
-      'rental-airport-flight': snapshotInput('rental-airport-flight'),
-      'rental-airport-date': snapshotInput('rental-airport-date'),
-      'rental-airport-time': snapshotInput('rental-airport-time'),
-      'rental-pickup-date': snapshotInput('rental-pickup-date'),
-      'rental-pickup-time': snapshotInput('rental-pickup-time'),
-      'cab-pickup-date': snapshotInput('cab-pickup-date'),
-      'cab-pickup-time': snapshotInput('cab-pickup-time'),
-      'cab-return-date': snapshotInput('cab-return-date'),
-      'cab-actual-km-input': snapshotInput('cab-actual-km-input'),
-      'cab-coupon-input': snapshotInput('cab-coupon-input'),
-    },
-    airportDirection: document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup',
+    inputs: inputsSnapshot,
+    airportDirection: (snapRoute && snapRoute.airportDirection) || document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup',
 
     // Step 3 passenger & address fields
     customerName: document.getElementById('cab-rider-name')?.value || '',
     customerPhone: document.getElementById('cab-rider-phone')?.value || '',
     customerEmail: document.getElementById('cab-rider-email')?.value || '',
     passengersCount: document.getElementById('cab-rider-passengers')?.value || '',
-    pickupLoc: document.getElementById('cab-pickup-address')?.value || '',
-    dropLoc: document.getElementById('cab-drop-address')?.value || '',
+    pickupLoc: pickupEl?.value || '',
+    dropLoc: dropEl?.value || '',
+    pickupAutoSynced: Boolean(pickupEl?.dataset?.autoSynced === '1'),
+    dropAutoSynced: Boolean(dropEl?.dataset?.autoSynced === '1'),
+    specialInstructions: document.getElementById('cab-special-instructions')?.value || '',
     saveToProfile: Boolean(document.getElementById('cab-save-to-profile')?.checked),
     saveToPassengers: Boolean(document.getElementById('cab-save-to-passengers')?.checked),
     termsAgree: Boolean(document.getElementById('rental-terms-agree')?.checked),
@@ -5663,18 +6194,40 @@ window.captureCurrentBookingDraft = function (targetStep = 0) {
 
 window.saveCheckoutDraftBeforeAuthIfActive = function () {
   try {
-    if (sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY)) return;
+    let existingTargetStep = 0;
+    const prevRaw = sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY);
+    if (prevRaw) {
+      try {
+        const prevDraft = JSON.parse(prevRaw);
+        existingTargetStep = Number(prevDraft?.targetStep || 0);
+      } catch (_) { }
+    }
     const stepNow = Number(state.cab.currentStep || 1);
     const hasRouteText = Boolean(
-      document.getElementById('rental-from-city')?.value?.trim()
+      isCabRouteLocked()
+      || document.getElementById('rental-from-city')?.value?.trim()
       || document.getElementById('rental-rt-from')?.value?.trim()
       || document.getElementById('rental-local-city')?.value?.trim()
       || document.getElementById('rental-airport-address')?.value?.trim()
     );
-    if (stepNow >= 2 || hasRouteText) {
-      sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(window.captureCurrentBookingDraft(0)));
+    if (stepNow >= 2 || hasRouteText || isCabRouteLocked()) {
+      sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(window.captureCurrentBookingDraft(existingTargetStep)));
     }
   } catch (_) { }
+};
+
+window.hasPendingPaymentDraft = function () {
+  try {
+    const raw = sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY);
+    if (!raw) return false;
+    const draft = JSON.parse(raw);
+    if (!draft || (draft.savedAt && (Date.now() - draft.savedAt) > 30 * 60 * 1000)) {
+      return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
 };
 
 window.promptLoginBeforePayment = function (targetStep = 2) {
@@ -5705,12 +6258,18 @@ window.restorePendingPaymentDraft = async function () {
   let draft = null;
   try {
     draft = JSON.parse(raw);
-    sessionStorage.removeItem(PENDING_PAYMENT_DRAFT_KEY);
   } catch (err) {
     try { sessionStorage.removeItem(PENDING_PAYMENT_DRAFT_KEY); } catch (e) { }
     return;
   }
-  if (!draft || (draft.savedAt && (Date.now() - draft.savedAt) > 30 * 60 * 1000)) return;
+  if (!draft || (draft.savedAt && (Date.now() - draft.savedAt) > 30 * 60 * 1000)) {
+    try { sessionStorage.removeItem(PENDING_PAYMENT_DRAFT_KEY); } catch (e) { }
+    return;
+  }
+
+  // Temporarily allow programmatic restoration before re-locking route state
+  state.cab.routeLocked = false;
+  state.cab.lockedRoute = null;
 
   // 1. Restore all Hero & Step 1 route/date/package inputs (+ coordinates)
   if (draft.inputs && typeof draft.inputs === 'object') {
@@ -5732,12 +6291,19 @@ window.restorePendingPaymentDraft = async function () {
     if (dirRadio) dirRadio.checked = true;
   }
 
-  // 2. Restore state.cab selections & add-on checkboxes
+  // 2. Restore state.cab selections, request ID, locked snapshot & add-on checkboxes
   state.cab.tripType = draft.tripType || 'oneway';
   state.cab.fromCity = draft.fromCity || '';
   state.cab.toCity = draft.toCity || '';
   if (draft.selectedFleet && FLEET_TYPES[draft.selectedFleet]) {
     state.cab.selectedFleet = draft.selectedFleet;
+  }
+  if (Number(draft.locationRequestId || 0) > 0) {
+    cabLocationRequestSeq = Math.max(cabLocationRequestSeq, Number(draft.locationRequestId));
+    state.cab.locationRequestId = cabLocationRequestSeq;
+    state.cab.locationRequestToken = draft.locationRequestToken || `LOC-${cabLocationRequestSeq}`;
+  } else {
+    mintLocationRequestId('restore');
   }
   state.cab.includeTolls = draft.includeTolls !== false;
   state.cab.petFriendly = Boolean(draft.petFriendly);
@@ -5805,12 +6371,26 @@ window.restorePendingPaymentDraft = async function () {
     const el = document.getElementById(id);
     if (el && val !== undefined && val !== null && val !== '') el.value = val;
   };
-  setVal('cab-rider-name', draft.customerName);
-  setVal('cab-rider-phone', draft.customerPhone);
-  setVal('cab-rider-email', draft.customerEmail);
-  setVal('cab-rider-passengers', draft.passengersCount);
-  setVal('cab-pickup-address', draft.pickupLoc);
-  setVal('cab-drop-address', draft.dropLoc);
+  const restoreRiderDetails = () => {
+    setVal('cab-rider-name', draft.customerName);
+    setVal('cab-rider-phone', draft.customerPhone);
+    setVal('cab-rider-email', draft.customerEmail);
+    setVal('cab-rider-passengers', draft.passengersCount);
+    setVal('cab-pickup-address', draft.pickupLoc);
+    setVal('cab-drop-address', draft.dropLoc);
+    setVal('cab-special-instructions', draft.specialInstructions);
+    const pEl = document.getElementById('cab-pickup-address');
+    const dEl = document.getElementById('cab-drop-address');
+    if (pEl && pEl.dataset) {
+      if (draft.pickupAutoSynced) pEl.dataset.autoSynced = '1';
+      else delete pEl.dataset.autoSynced;
+    }
+    if (dEl && dEl.dataset) {
+      if (draft.dropAutoSynced) dEl.dataset.autoSynced = '1';
+      else delete dEl.dataset.autoSynced;
+    }
+  };
+  restoreRiderDetails();
 
   if (draft.dynamicFields && typeof draft.dynamicFields === 'object') {
     document.querySelectorAll('.cab-dynamic-field').forEach(el => {
@@ -5834,12 +6414,32 @@ window.restorePendingPaymentDraft = async function () {
   const targetCabStep = Number(draft.targetStep || 0) > 0
     ? 3
     : Math.max(1, Number(draft.currentStep || 3));
+
+  // Lock the restored route whenever location & fare were already selected (Step 2/3 or explicit lock)
+  if (draft.routeLocked || targetCabStep >= 2) {
+    if (draft.lockedRoute && typeof draft.lockedRoute === 'object') {
+      state.cab.lockedRoute = Object.assign({}, draft.lockedRoute, {
+        locationRequestId: Number(state.cab.locationRequestId),
+        locationRequestToken: state.cab.locationRequestToken,
+        quoteSnapshot: draft.serverQuote || draft.lockedRoute.quoteSnapshot || null
+      });
+      state.cab.routeLocked = true;
+      restoreLockedRouteInputsFromState();
+      applyCabRouteLockUi();
+    } else {
+      window.lockCabRoute({ mintNew: false, reason: 'restore_draft' });
+    }
+  }
+
+  try { sessionStorage.removeItem(PENDING_PAYMENT_DRAFT_KEY); } catch (e) { }
+
   if (typeof switchTab === 'function') switchTab('cabs');
   if (typeof goToCabStep === 'function') goToCabStep(targetCabStep);
+  restoreRiderDetails();
   if (typeof updateRouteRecapTexts === 'function') updateRouteRecapTexts();
   if (typeof updateTotalCabFare === 'function') updateTotalCabFare();
 
-  // Re-fetch authoritative quote now that the user is signed in (preserves entered addresses & rider details)
+  // Re-fetch authoritative quote now that the user is signed in (preserves locked location points & rider details)
   if (typeof refreshCabQuote === 'function') {
     try {
       await refreshCabQuote();
@@ -6360,6 +6960,9 @@ window.loginWithFirebaseLive = async function (role = 'customer') {
     } catch (popupError) {
       // A blocked popup is recoverable: remember the role and redirect instead.
       if (popupError && popupError.code === 'auth/popup-blocked') {
+        if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+          window.saveCheckoutDraftBeforeAuthIfActive();
+        }
         sessionStorage.setItem(FIREBASE_PENDING_ROLE_KEY, role);
         showToast('Popup blocked — redirecting to Google...', 'info');
         await firebase.auth().signInWithRedirect(provider);
@@ -17018,9 +17621,9 @@ window.approveDriverVehicle = async function (id) {
                 const riderName = document.getElementById('cab-rider-name');
                 const riderPhone = document.getElementById('cab-rider-phone');
                 const riderEmail = document.getElementById('cab-rider-email');
-                if (riderName) riderName.value = data.profile.name || '';
-                if (riderPhone) riderPhone.value = data.profile.phone || '';
-                if (riderEmail && data.profile.email) riderEmail.value = data.profile.email;
+                if (riderName && !riderName.value.trim()) riderName.value = data.profile.name || '';
+                if (riderPhone && !riderPhone.value.trim()) riderPhone.value = data.profile.phone || '';
+                if (riderEmail && !riderEmail.value.trim() && data.profile.email) riderEmail.value = data.profile.email;
 
                 const badge = document.getElementById('cust-email-verify-badge');
                 const actions = document.getElementById('cust-email-verify-actions');
