@@ -4081,6 +4081,10 @@ function initBiddingModule() {
     window.setDriverTripView('cards');
   }
 
+  document.querySelectorAll('[data-bid-view]').forEach(function (el) {
+    el.classList.toggle('active', el.dataset.bidView === state.bidding.viewMode);
+  });
+
   initDriverAuctionSheetDialog();
   renderBiddingList();
 }
@@ -11244,6 +11248,388 @@ function renderCarTypeCropCanvas() {
   drawCarTypeToCanvas(canvas, carTypeCropState.img);
 }
 
+function canvasToBlobPromise(canvas, mime, quality) {
+  return new Promise(resolve => canvas.toBlob(blob => resolve(blob), mime, quality));
+}
+
+async function compressCanvasUnder30Kb() {
+  const sourceCanvas = document.getElementById('car-type-crop-canvas');
+  if (!sourceCanvas || !carTypeCropState.img) return null;
+
+  const scales = [1, 0.85, 0.72, 0.6];
+  const mimes = ['image/webp', 'image/jpeg'];
+  const qualities = [0.85, 0.72, 0.6, 0.48, 0.36, 0.25];
+
+  for (const sc of scales) {
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(120, Math.round(sourceCanvas.width * sc));
+    tmp.height = Math.max(80, Math.round(sourceCanvas.height * sc));
+    drawCarTypeToCanvas(tmp, carTypeCropState.img);
+
+    for (const mime of mimes) {
+      for (const q of qualities) {
+        const blob = await canvasToBlobPromise(tmp, mime, q);
+        if (blob && blob.type === mime && blob.size <= CAR_TYPE_MAX_IMAGE_BYTES) {
+          return {
+            blob,
+            ext: mime === 'image/webp' ? 'webp' : 'jpg',
+            width: tmp.width,
+            height: tmp.height,
+          };
+        }
+      }
+    }
+  }
+
+  // Fallback smallest JPEG
+  const fallbackBlob = await canvasToBlobPromise(sourceCanvas, 'image/jpeg', 0.2);
+  return fallbackBlob
+    ? { blob: fallbackBlob, ext: 'jpg', width: sourceCanvas.width, height: sourceCanvas.height }
+    : null;
+}
+
+async function estimateCarTypeCompressedBlob() {
+  const badge = document.getElementById('car-type-crop-size-badge');
+  if (badge) badge.textContent = 'Compressing…';
+  const res = await compressCanvasUnder30Kb();
+  if (!res || !res.blob) return;
+  carTypeCropState.lastBlob = res.blob;
+  carTypeCropState.lastExt = res.ext;
+  const kb = (res.blob.size / 1024).toFixed(1);
+  if (badge) {
+    badge.textContent = `${res.width}×${res.height} · ${kb} KB / 30 KB (${res.ext.toUpperCase()})`;
+    badge.className = `admin-badge ${res.blob.size <= CAR_TYPE_MAX_IMAGE_BYTES ? 'badge-success' : 'badge-warning'}`;
+  }
+}
+
+window.onCarTypeFileSelected = function (input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  bindCarTypeCanvasDrag();
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      carTypeCropState.img = img;
+      carTypeCropState.zoom = 1;
+      carTypeCropState.offsetX = 0;
+      carTypeCropState.offsetY = 0;
+      carTypeCropState.rotation = 0;
+      carTypeCropState.pendingUpload = true;
+      const zoomEl = document.getElementById('car-type-crop-zoom');
+      if (zoomEl) zoomEl.value = '1';
+      const box = document.getElementById('car-type-cropper-box');
+      if (box) box.style.display = 'block';
+      renderCarTypeCropCanvas();
+      estimateCarTypeCompressedBlob();
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+window.updateCarTypeCropZoom = function (val) {
+  carTypeCropState.zoom = parseFloat(val) || 1;
+  renderCarTypeCropCanvas();
+  estimateCarTypeCompressedBlob();
+};
+
+window.setCarTypeCropAspect = function (aspect) {
+  carTypeCropState.aspect = aspect || '16:10';
+  carTypeCropState.offsetX = 0;
+  carTypeCropState.offsetY = 0;
+  renderCarTypeCropCanvas();
+  estimateCarTypeCompressedBlob();
+};
+
+window.rotateCarTypeCrop = function () {
+  carTypeCropState.rotation = (carTypeCropState.rotation + 90) % 360;
+  carTypeCropState.offsetX = 0;
+  carTypeCropState.offsetY = 0;
+  renderCarTypeCropCanvas();
+  estimateCarTypeCompressedBlob();
+};
+
+window.resetCarTypeCropTransform = function () {
+  carTypeCropState.zoom = 1;
+  carTypeCropState.offsetX = 0;
+  carTypeCropState.offsetY = 0;
+  carTypeCropState.rotation = 0;
+  const zoomEl = document.getElementById('car-type-crop-zoom');
+  if (zoomEl) zoomEl.value = '1';
+  renderCarTypeCropCanvas();
+  estimateCarTypeCompressedBlob();
+};
+
+window.cancelCarTypeCropper = function () {
+  const box = document.getElementById('car-type-cropper-box');
+  if (box) box.style.display = 'none';
+  const fileIn = document.getElementById('admin-car-type-file-input');
+  if (fileIn) fileIn.value = '';
+  carTypeCropState.img = null;
+  carTypeCropState.lastBlob = null;
+  carTypeCropState.pendingUpload = false;
+};
+
+window.uploadCroppedCarTypeImage = async function () {
+  if (!carTypeCropState.img) return false;
+  const btn = document.getElementById('car-type-crop-upload-btn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const compressed = await compressCanvasUnder30Kb();
+    if (!compressed || !compressed.blob) {
+      showToast('Could not prepare cropped image.', 'danger');
+      return false;
+    }
+
+    const formData = new FormData();
+    formData.append('image', compressed.blob, `car-type-crop.${compressed.ext}`);
+
+    const res = await fetch('/api/admin/car-types/upload-image', {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: formData,
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.image_url) {
+      const urlInput = document.getElementById('admin-car-type-image');
+      if (urlInput) urlInput.value = data.image_url;
+      window.syncCarTypeImagePreview(`Uploaded · ${data.size_kb || (compressed.blob.size / 1024).toFixed(1)} KB (≤ 30 KB)`);
+      window.cancelCarTypeCropper();
+      showToast(data.message || 'Image cropped & uploaded under 30 KB!', 'success');
+      return true;
+    }
+    showToast(data.message || 'Image upload failed.', 'danger');
+    return false;
+  } catch (err) {
+    console.error('uploadCroppedCarTypeImage', err);
+    showToast('Network error while uploading image.', 'danger');
+    return false;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.openAddCarTypeModal = function () {
+  window.cancelCarTypeCropper();
+  document.getElementById('admin-car-type-modal-title').textContent = 'Add Car Type & Fleet Category';
+  document.getElementById('admin-car-type-id').value = '';
+  document.getElementById('admin-car-type-name').value = '';
+  document.getElementById('admin-car-type-key').value = '';
+  document.getElementById('admin-car-type-key').disabled = false;
+  document.getElementById('admin-car-type-badge').value = 'Popular';
+  document.getElementById('admin-car-type-models').value = '';
+  document.getElementById('admin-car-type-seats').value = '4 Seats';
+  document.getElementById('admin-car-type-luggage').value = '2 Bags';
+  document.getElementById('admin-car-type-rate-km').value = '12.5';
+  document.getElementById('admin-car-type-extra-km').value = '12.5';
+  document.getElementById('admin-car-type-min-fare').value = '800';
+  document.getElementById('admin-car-type-image').value = 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=640&q=80';
+  window.syncCarTypeImagePreview('Max 30 KB after crop');
+  document.getElementById('admin-car-type-order').value = '0';
+  document.getElementById('admin-car-type-active').checked = true;
+
+  const delBtn = document.getElementById('admin-car-type-delete-btn');
+  if (delBtn) delBtn.style.display = 'none';
+
+  const modal = document.getElementById('admin-car-type-modal');
+  if (modal) modal.classList.add('active');
+};
+
+window.openEditCarTypeModal = async function (id) {
+  window.cancelCarTypeCropper();
+  try {
+    const res = await fetch(`/api/admin/car-types/${id}`);
+    const data = await res.json();
+    if (!data.success || !data.car_type) return;
+
+    const ct = data.car_type;
+    document.getElementById('admin-car-type-modal-title').textContent = `Edit Car Type: ${ct.name}`;
+    document.getElementById('admin-car-type-id').value = ct.id;
+    document.getElementById('admin-car-type-name').value = ct.name;
+    document.getElementById('admin-car-type-key').value = ct.category_key;
+    document.getElementById('admin-car-type-badge').value = ct.badge || 'Popular';
+    document.getElementById('admin-car-type-models').value = ct.models;
+    document.getElementById('admin-car-type-seats').value = ct.seats;
+    document.getElementById('admin-car-type-luggage').value = ct.luggage;
+    document.getElementById('admin-car-type-rate-km').value = ct.rate_per_km;
+    document.getElementById('admin-car-type-extra-km').value = ct.extra_km_rate || ct.rate_per_km;
+    document.getElementById('admin-car-type-min-fare').value = ct.base_fare_min || 800;
+    document.getElementById('admin-car-type-image').value = ct.image_url || '';
+    window.syncCarTypeImagePreview('Max 30 KB after crop');
+    document.getElementById('admin-car-type-order').value = ct.order_index || 0;
+    document.getElementById('admin-car-type-active').checked = Boolean(ct.is_active);
+
+    const delBtn = document.getElementById('admin-car-type-delete-btn');
+    if (delBtn) delBtn.style.display = 'inline-flex';
+
+    const modal = document.getElementById('admin-car-type-modal');
+    if (modal) modal.classList.add('active');
+  } catch (err) {
+    console.error('Fetch car type error:', err);
+    showToast('Failed to load car type details.', 'warning');
+  }
+};
+
+window.saveCarType = async function (e) {
+  e.preventDefault();
+  if (carTypeCropState.pendingUpload && carTypeCropState.img) {
+    const uploadedOk = await window.uploadCroppedCarTypeImage();
+    if (!uploadedOk) return;
+  }
+  const id = document.getElementById('admin-car-type-id').value;
+  const isEdit = Boolean(id);
+
+  const payload = {
+    name: document.getElementById('admin-car-type-name').value.trim(),
+    category_key: document.getElementById('admin-car-type-key').value.trim().toLowerCase(),
+    badge: document.getElementById('admin-car-type-badge').value.trim() || 'Popular',
+    models: document.getElementById('admin-car-type-models').value.trim(),
+    seats: document.getElementById('admin-car-type-seats').value.trim(),
+    luggage: document.getElementById('admin-car-type-luggage').value.trim(),
+    rate_per_km: parseFloat(document.getElementById('admin-car-type-rate-km').value),
+    extra_km_rate: parseFloat(document.getElementById('admin-car-type-extra-km').value) || parseFloat(document.getElementById('admin-car-type-rate-km').value),
+    base_fare_min: parseFloat(document.getElementById('admin-car-type-min-fare').value) || 800,
+    image_url: document.getElementById('admin-car-type-image').value.trim(),
+    order_index: parseInt(document.getElementById('admin-car-type-order').value, 10) || 0,
+    is_active: document.getElementById('admin-car-type-active').checked,
+  };
+
+  const url = isEdit ? `/api/admin/car-types/${id}` : '/api/admin/car-types';
+  const method = isEdit ? 'PUT' : 'POST';
+
+  try {
+    const res = await fetch(url, {
+      method: method,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message, 'success');
+      closeModal('admin-car-type-modal');
+      const ct = data.car_type;
+      if (ct) {
+        const updateRow = (row, isBt = false) => {
+          if (!row) return;
+          row.dataset.status = ct.is_active ? 'active' : 'inactive';
+          row.dataset.search = `${ct.name} ${ct.category_key} ${ct.models}`.toLowerCase();
+          row.cells[0].innerHTML = `
+              <div style="display:flex; align-items:center; gap:10px;">
+                <img src="${ct.image_url}" alt="${ct.name}" style="width:${isBt ? '48px' : '52px'}; height:${isBt ? '32px' : '34px'}; object-fit:cover; border-radius:6px; border:1px solid #e2e8f0;">
+                <div>
+                  <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                    <span>${ct.name}</span>
+                    <span class="rental-category-badge" style="font-size:9.5px; padding:2px 6px;">${ct.badge}</span>
+                  </div>
+                  <span style="font-family:monospace; font-size:11px; color:var(--primary); font-weight:700;">key: ${ct.category_key}</span>
+                </div>
+              </div>
+            `;
+          row.cells[1].innerHTML = `<span style="font-size:12px; color:#334155; font-weight:600;">${ct.models}</span>`;
+          row.cells[2].innerHTML = `<div style="font-size:11.5px; color:#475569;"><span>💺 ${ct.seats}</span> &bull; <span>🧳 ${ct.luggage}</span></div>`;
+          row.cells[3].innerHTML = `<strong style="color:#0f172a; font-size:13px;">₹${Number(ct.rate_per_km).toFixed(2)}</strong><span style="font-size:10.5px; color:#64748b;">/km</span>`;
+          row.cells[4].innerHTML = `<span style="color:#334155; font-size:12px; font-weight:600;">₹${Number(ct.extra_km_rate || ct.rate_per_km).toFixed(2)}<span style="font-size:10.5px; color:#64748b;">/km</span></span>`;
+          row.cells[5].innerHTML = `<span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹${Number(ct.base_fare_min).toLocaleString('en-IN')}</span>`;
+          const badgeId = isBt ? `bt-car-type-status-badge-${ct.id}` : `car-type-status-badge-${ct.id}`;
+          row.cells[6].innerHTML = `<span class="admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleCarTypeStatus(${ct.id})" id="${badgeId}" title="Click to toggle status">${ct.is_active ? 'Active' : 'Inactive'}</span>`;
+        };
+
+        const createRow = (tableId, prefix, isBt = false) => {
+          const tbody = document.getElementById(tableId);
+          if (!tbody) return;
+          const tr = document.createElement('tr');
+          tr.id = `${prefix}-${ct.id}`;
+          tr.dataset.status = ct.is_active ? 'active' : 'inactive';
+          tr.dataset.search = `${ct.name} ${ct.category_key} ${ct.models}`.toLowerCase();
+          tr.innerHTML = `
+              <td>
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <img src="${ct.image_url}" alt="${ct.name}" style="width:${isBt ? '48px' : '52px'}; height:${isBt ? '32px' : '34px'}; object-fit:cover; border-radius:6px; border:1px solid #e2e8f0;">
+                  <div>
+                    <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                      <span>${ct.name}</span>
+                      <span class="rental-category-badge" style="font-size:9.5px; padding:2px 6px;">${ct.badge}</span>
+                    </div>
+                    <span style="font-family:monospace; font-size:11px; color:var(--primary); font-weight:700;">key: ${ct.category_key}</span>
+                  </div>
+                </div>
+              </td>
+              <td><span style="font-size:12px; color:#334155; font-weight:600;">${ct.models}</span></td>
+              <td><div style="font-size:11.5px; color:#475569;"><span>💺 ${ct.seats}</span> &bull; <span>🧳 ${ct.luggage}</span></div></td>
+              <td><strong style="color:#0f172a; font-size:13px;">₹${Number(ct.rate_per_km).toFixed(2)}</strong><span style="font-size:10.5px; color:#64748b;">/km</span></td>
+              <td><span style="color:#334155; font-size:12px; font-weight:600;">₹${Number(ct.extra_km_rate || ct.rate_per_km).toFixed(2)}<span style="font-size:10.5px; color:#64748b;">/km</span></span></td>
+              <td><span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹${Number(ct.base_fare_min).toLocaleString('en-IN')}</span></td>
+              <td>
+                <span class="admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleCarTypeStatus(${ct.id})" id="${isBt ? 'bt-' : ''}car-type-status-badge-${ct.id}" title="Click to toggle status">
+                  ${ct.is_active ? 'Active' : 'Inactive'}
+                </span>
+              </td>
+              <td style="text-align:right;">
+                <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                  <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditCarTypeModal(${ct.id})" title="Edit Car Type">
+                    <span class="material-symbols-outlined">edit</span>
+                  </button>
+                  <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteCarType(${ct.id})" title="Delete Car Type">
+                    <span class="material-symbols-outlined">delete</span>
+                  </button>
+                </div>
+              </td>
+            `;
+          tbody.prepend(tr);
+        };
+
+        if (isEdit) {
+          updateRow(document.getElementById(`admin-car-type-row-${ct.id}`), false);
+        } else {
+          createRow('admin-car-types-tbody', 'admin-car-type-row', false);
+        }
+
+        const count = document.querySelectorAll('#admin-car-types-tbody tr[id^="admin-car-type-row-"]').length;
+        const badge1 = document.getElementById('admin-badge-car-types-count');
+        if (badge1) badge1.textContent = `${count} Types`;
+        await window.syncAllCarTypes();
+      }
+    } else {
+      showToast(data.message || 'Validation failed. Please verify car type inputs.', 'warning');
+    }
+  } catch (err) {
+    console.error('Save car type error:', err);
+    showToast('Error saving car type.', 'danger');
+  }
+};
+
+window.toggleCarTypeStatus = async function (id) {
+  try {
+    const res = await fetch(`/api/admin/car-types/${id}/toggle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      }
+    });
+    const data = await res.json();
+    if (data.success && data.car_type) {
+      const ct = data.car_type;
+      const b1 = document.getElementById(`car-type-status-badge-${ct.id}`);
+      const b2 = document.getElementById(`bt-car-type-status-badge-${ct.id}`);
+      [b1, b2].forEach(b => {
+        if (b) {
+          b.className = `admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}`;
+          b.textContent = ct.is_active ? 'Active' : 'Inactive';
+        }
+      });
+      const r1 = document.getElementById(`admin-car-type-row-${ct.id}`);
       const r2 = document.getElementById(`admin-bt-car-type-row-${ct.id}`);
       [r1, r2].forEach(r => { if (r) r.dataset.status = ct.is_active ? 'active' : 'inactive'; });
       showToast(data.message, 'success');

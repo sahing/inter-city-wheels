@@ -9653,6 +9653,7 @@
                     step="1"
                     class="driver-sheet-num-input text-tabular"
                     oninput="syncDriverSheetBidFromInput(this.value)"
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();submitDriverSheetBid();}"
                     autofocus
                 >
             </div>
