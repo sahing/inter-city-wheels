@@ -201,7 +201,7 @@ class PlatformSetting extends Model
     }
 
     /**
-     * Default editable content for public Privacy Policy and Terms & Conditions pages.
+     * Default editable content for public Privacy Policy, Terms & Conditions, and About Us pages.
      *
      * @return array<string, string>
      */
@@ -214,6 +214,10 @@ class PlatformSetting extends Model
             'terms_conditions_title' => 'IntercityWheels Rider & Chauffeur Terms & Conditions',
             'terms_conditions_updated_at' => 'November 2026',
             'terms_conditions_body' => "By accessing or using IntercityWheels.com, customers and driver partners agree to be bound by these Terms of Service. All outstation trips include transparent per-km billing, toll charges, night allowance rules, and real-time OTP validation for verified chauffeur departure.\n\n1. Operational Scope & Service Fulfillment\nIntercityWheels provides verified chauffeur-driven outstation cabs and scheduled sleeper berths connecting major intercity routes and regional transit hubs. Users agree to share accurate pickup locations and verify the 4-digit ride OTP before boarding.\n\n2. Transparent Pricing & Toll Escrow\nAll displayed fares include base km distance, state highway tolls, and applicable GST. Driver bids are binding upon confirmation.",
+            'about_us_title' => 'About IntercityWheels',
+            'about_us_updated_at' => 'November 2026',
+            'about_us_body' => "IntercityWheels Mobility Services Pvt. Ltd. is India's next-generation intercity travel and mobility platform. We connect over 2000+ cities with transparent outstation car rentals, real-time driver bidding, and luxury sleeper berths.\n\n1. Our Mission\nTo make intercity travel dependable, transparent, and enjoyable. We eliminate hidden charges, uncertain driver arrivals, and unfair pricing by providing verified chauffeurs, instant fare calculation, and guaranteed OTP ride start.\n\n2. Safety & Driver Partnership\nOur driver partners are verified chauffeurs with commercial permits and background screening. We believe in fair earnings for drivers with instant digital payouts and low commissions.",
+            'about_us_url' => '/about-us',
             'legal_contact_helpline' => '700 3434 088',
             'legal_contact_email' => 'support@intercitywheels.com',
         ];
@@ -694,6 +698,7 @@ class PlatformSetting extends Model
         return array_merge([
             'privacy_policy_url' => static::get('privacy_policy_url', '/privacy-policy') ?? '/privacy-policy',
             'terms_conditions_url' => static::get('terms_conditions_url', '/terms-conditions') ?? '/terms-conditions',
+            'about_us_url' => static::get('about_us_url', '/about-us') ?? '/about-us',
             'enable_schedules_and_berths' => static::get('enable_schedules_and_berths', '0') ?? '0',
             'default_car_type_oneway' => static::get('default_car_type_oneway', '') ?? '',
             'default_car_type_roundtrip' => static::get('default_car_type_roundtrip', '') ?? '',

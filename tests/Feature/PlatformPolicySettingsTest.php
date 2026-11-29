@@ -125,10 +125,39 @@ class PlatformPolicySettingsTest extends TestCase
             ->assertSee('Updated Rider Terms')
             ->assertSee('All bookings are governed by updated terms.');
 
+        // About Us page works and reflects updated settings
+        $aboutPage = $this->get('/about-us');
+        $aboutPage->assertOk()
+            ->assertSee('About IntercityWheels')
+            ->assertSee('1800-999-0000')
+            ->assertSee('legal@intercitywheels.com');
+
         // Admin settings screen renders the editable form card
         $this->actingAs($this->admin)->get('/')
             ->assertOk()
             ->assertSee('admin-legal-pages-card', false)
-            ->assertSee('Updated Privacy Charter');
+            ->assertSee('Updated Privacy Charter')
+            ->assertSee('id="site-global-footer"', false)
+            ->assertSee('id="footer-link-about"', false)
+            ->assertSee('id="footer-link-privacy"', false)
+            ->assertSee('id="footer-link-terms"', false)
+            ->assertSee('id="footer-contact-email-link"', false);
+    }
+
+    public function test_homepage_footer_renders_email_privacy_terms_and_about_us_links(): void
+    {
+        $response = $this->get('/');
+        $response->assertStatus(200);
+
+        // Verify footer presence and links
+        $response->assertSee('id="site-global-footer"', false);
+        $response->assertSee('id="footer-link-about"', false);
+        $response->assertSee('id="footer-link-privacy"', false);
+        $response->assertSee('id="footer-link-terms"', false);
+        $response->assertSee('id="footer-link-email"', false);
+        $response->assertSee('id="footer-contact-email-link"', false);
+        $response->assertSee('About Us', false);
+        $response->assertSee('Privacy Policy', false);
+        $response->assertSee('Terms &amp; Conditions', false);
     }
 }

@@ -437,3 +437,16 @@ Route::get('/terms-conditions', function () {
         'contactEmail' => $legal['legal_contact_email'],
     ]);
 })->name('terms.conditions');
+
+Route::get('/about-us', function () {
+    $legal = \App\Models\PlatformSetting::legalSettings();
+
+    return view('legal', [
+        'pageTitle' => 'About Us',
+        'contentTitle' => $legal['about_us_title'] ?? 'About IntercityWheels',
+        'updatedAt' => $legal['about_us_updated_at'] ?? 'November 2026',
+        'body' => $legal['about_us_body'] ?? '',
+        'contactHelpline' => $legal['legal_contact_helpline'],
+        'contactEmail' => $legal['legal_contact_email'],
+    ]);
+})->name('about.us');

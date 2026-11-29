@@ -13500,6 +13500,9 @@ window.approveDriverVehicle = async function (id) {
           terms_conditions_title: document.getElementById('setting-terms-title')?.value.trim() || '',
           terms_conditions_updated_at: document.getElementById('setting-terms-updated')?.value.trim() || '',
           terms_conditions_body: document.getElementById('setting-terms-body')?.value.trim() || '',
+          about_us_title: document.getElementById('setting-about-title')?.value.trim() || '',
+          about_us_updated_at: document.getElementById('setting-about-updated')?.value.trim() || '',
+          about_us_body: document.getElementById('setting-about-body')?.value.trim() || '',
           legal_contact_helpline: document.getElementById('setting-legal-helpline')?.value.trim() || '',
           legal_contact_email: document.getElementById('setting-legal-email')?.value.trim() || '',
         };

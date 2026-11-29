@@ -497,6 +497,10 @@ class PlatformSettingAdminController extends Controller
             'terms_conditions_title' => 'required|string|max:160',
             'terms_conditions_updated_at' => 'required|string|max:60',
             'terms_conditions_body' => 'required|string|max:20000',
+            'about_us_title' => 'nullable|string|max:160',
+            'about_us_updated_at' => 'nullable|string|max:60',
+            'about_us_body' => 'nullable|string|max:20000',
+            'about_us_url' => 'nullable|string|max:255',
             'legal_contact_helpline' => 'nullable|string|max:60',
             'legal_contact_email' => 'nullable|email|max:120',
         ]);

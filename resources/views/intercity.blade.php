@@ -6254,18 +6254,22 @@
                                     <div>
                                         <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
                                             <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">edit_document</span>
-                                            <span>Editable Privacy Policy &amp; Terms Pages</span>
+                                            <span>Editable Privacy Policy, Terms &amp; About Us Pages</span>
                                         </h3>
-                                        <p class="card-subtitle">Customize the live content shown on <a href="{{ url('/privacy-policy') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/privacy-policy</a> and <a href="{{ url('/terms-conditions') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/terms-conditions</a></p>
+                                        <p class="card-subtitle">Customize the live content shown on <a href="{{ url('/privacy-policy') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/privacy-policy</a>, <a href="{{ url('/terms-conditions') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/terms-conditions</a>, and <a href="{{ url('/about-us') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/about-us</a></p>
                                     </div>
                                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
                                         <a href="{{ url('/privacy-policy') }}" target="_blank" class="btn btn-sm btn-outline">
                                             <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>
-                                            <span>View Privacy Policy</span>
+                                            <span>Privacy Policy</span>
                                         </a>
                                         <a href="{{ url('/terms-conditions') }}" target="_blank" class="btn btn-sm btn-outline">
                                             <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>
-                                            <span>View T&amp;Cs</span>
+                                            <span>T&amp;Cs</span>
+                                        </a>
+                                        <a href="{{ url('/about-us') }}" target="_blank" class="btn btn-sm btn-outline">
+                                            <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>
+                                            <span>About Us</span>
                                         </a>
                                     </div>
                                 </div>
@@ -6303,6 +6307,23 @@
                                             <div class="form-group" style="margin-bottom:0;">
                                                 <label class="form-label" for="setting-terms-body">Terms &amp; Conditions Content (separate sections with a blank line)</label>
                                                 <textarea id="setting-terms-body" class="form-control" rows="8" required>{{ $legalCfg['terms_conditions_body'] ?? '' }}</textarea>
+                                            </div>
+                                        </div>
+
+                                        <!-- About Us Editor -->
+                                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px;">
+                                            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:10px;">About Us (/about-us)</div>
+                                            <div class="form-group" style="margin-bottom:10px;">
+                                                <label class="form-label" for="setting-about-title">Page Heading</label>
+                                                <input type="text" id="setting-about-title" class="form-control" value="{{ $legalCfg['about_us_title'] ?? 'About IntercityWheels' }}" required>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:10px;">
+                                                <label class="form-label" for="setting-about-updated">Last Updated Label</label>
+                                                <input type="text" id="setting-about-updated" class="form-control" value="{{ $legalCfg['about_us_updated_at'] ?? 'November 2026' }}" required>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-about-body">About Us Content (separate sections with a blank line)</label>
+                                                <textarea id="setting-about-body" class="form-control" rows="8" required>{{ $legalCfg['about_us_body'] ?? '' }}</textarea>
                                             </div>
                                         </div>
                                     </div>
@@ -7449,6 +7470,119 @@
             </div>
         </section>
         @endif
+
+        @php
+            $legalFooter = \App\Models\PlatformSetting::legalSettings();
+            $footerEmail = $legalFooter['legal_contact_email'] ?? 'support@intercitywheels.com';
+            $footerHelpline = $legalFooter['legal_contact_helpline'] ?? '700 3434 088';
+            $privacyUrl = $platformSettings['privacy_policy_url'] ?? '/privacy-policy';
+            $termsUrl = $platformSettings['terms_conditions_url'] ?? '/terms-conditions';
+            $aboutUrl = $platformSettings['about_us_url'] ?? '/about-us';
+        @endphp
+
+        <!-- Comprehensive Site Footer -->
+        <footer class="site-main-footer" id="site-global-footer" style="background:#0b1120; color:#cbd5e1; border-top:1px solid #1e293b; padding:40px 20px calc(80px + env(safe-area-inset-bottom, 0px)); margin-top:40px; font-size:13px;">
+            <div style="max-width:1200px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:32px;">
+                <!-- Brand & About Column -->
+                <div>
+                    <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
+                        <span class="material-symbols-outlined" style="color:var(--primary); font-size:24px;">local_taxi</span>
+                        <span style="font-family:'Plus Jakarta Sans',sans-serif; font-size:18px; font-weight:800; color:#ffffff; letter-spacing:0.02em;">INTERCITY WHEELS</span>
+                    </div>
+                    <p style="color:#94a3b8; font-size:12.5px; line-height:1.6; margin:0 0 16px;">
+                        Connecting 2,000+ cities with reliable outstation chauffeur car rentals, guaranteed OTP ride departure, and transparent pricing across India.
+                    </p>
+                    <div style="font-size:12px; color:#cbd5e1; display:flex; flex-direction:column; gap:6px;">
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">mail</span>
+                            <a href="mailto:{{ $footerEmail }}" id="footer-contact-email-link" style="color:#f8fafc; text-decoration:none; font-weight:600;">{{ $footerEmail }}</a>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">call</span>
+                            <a href="tel:{{ preg_replace('/[^0-9+]/', '', $footerHelpline) }}" id="footer-contact-helpline-link" style="color:#f8fafc; text-decoration:none; font-weight:600;">{{ $footerHelpline }}</a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Travel Links -->
+                <div>
+                    <div style="font-weight:700; color:#ffffff; font-size:13px; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:14px; border-bottom:2px solid var(--primary); display:inline-block; padding-bottom:4px;">
+                        Travel Services
+                    </div>
+                    <ul style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
+                        <li><a href="javascript:void(0)" onclick="switchTab('cabs'); switchRentalTab('oneway');" style="color:#94a3b8; text-decoration:none;">One-Way Outstation Drop</a></li>
+                        <li><a href="javascript:void(0)" onclick="switchTab('cabs'); switchRentalTab('roundtrip');" style="color:#94a3b8; text-decoration:none;">Round-Trip Outstation</a></li>
+                        <li><a href="javascript:void(0)" onclick="switchTab('cabs'); switchRentalTab('local');" style="color:#94a3b8; text-decoration:none;">Local Hourly Rentals</a></li>
+                        <li><a href="javascript:void(0)" onclick="switchTab('cabs'); switchRentalTab('airport');" style="color:#94a3b8; text-decoration:none;">Airport Transfers</a></li>
+                        @if($isSchedulesEnabled)
+                        <li><a href="javascript:void(0)" onclick="switchTab('schedules');" style="color:#94a3b8; text-decoration:none;">Volvo AC Sleeper Berths</a></li>
+                        @endif
+                    </ul>
+                </div>
+
+                <!-- Driver & Platform Partners -->
+                <div>
+                    <div style="font-weight:700; color:#ffffff; font-size:13px; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:14px; border-bottom:2px solid var(--primary); display:inline-block; padding-bottom:4px;">
+                        Partners &amp; Portals
+                    </div>
+                    <ul style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
+                        <li><a href="{{ route('driver.portal') }}" id="footer-link-driver-portal" style="color:#94a3b8; text-decoration:none;">Driver Chauffeur Portal</a></li>
+                        <li><a href="javascript:void(0)" onclick="switchTab('bidding')" id="footer-link-auctions" style="color:#94a3b8; text-decoration:none;">Live Driver Bidding Auctions</a></li>
+                        <li><a href="{{ route('admin.portal') }}" id="footer-link-admin-portal" style="color:#94a3b8; text-decoration:none;">Operations &amp; Admin Sign In</a></li>
+                        <li><a href="javascript:void(0)" onclick="openLoginModal('customer','signin')" id="footer-link-customer-signin" style="color:#94a3b8; text-decoration:none;">Customer Sign In / Sign Up</a></li>
+                    </ul>
+                </div>
+
+                <!-- Legal, Policies & Trust -->
+                <div>
+                    <div style="font-weight:700; color:#ffffff; font-size:13px; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:14px; border-bottom:2px solid var(--primary); display:inline-block; padding-bottom:4px;">
+                        Company &amp; Legal
+                    </div>
+                    <ul style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
+                        <li>
+                            <a href="{{ url($aboutUrl) }}" id="footer-link-about" style="color:#f8fafc; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:15px; color:var(--primary);">info</span>
+                                <span>About Us</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ url($privacyUrl) }}" id="footer-link-privacy" style="color:#f8fafc; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:15px; color:var(--primary);">security</span>
+                                <span>Privacy Policy</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ url($termsUrl) }}" id="footer-link-terms" style="color:#f8fafc; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:15px; color:var(--primary);">gavel</span>
+                                <span>Terms &amp; Conditions</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="mailto:{{ $footerEmail }}" id="footer-link-email" style="color:#94a3b8; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:15px; color:#64748b;">support_agent</span>
+                                <span>Customer Support Email</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Bottom Copyright & Compliance Line -->
+            <div style="max-width:1200px; margin:32px auto 0; padding-top:20px; border-top:1px solid #1e293b; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:12px; color:#64748b;">
+                <div>
+                    &copy; {{ date('Y') }} IntercityWheels Mobility Services Pvt. Ltd. All rights reserved.
+                </div>
+                <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+                    <a href="{{ url($aboutUrl) }}" style="color:#94a3b8; text-decoration:none;">About Us</a>
+                    <span>&bull;</span>
+                    <a href="{{ url($privacyUrl) }}" style="color:#94a3b8; text-decoration:none;">Privacy Policy</a>
+                    <span>&bull;</span>
+                    <a href="{{ url($termsUrl) }}" style="color:#94a3b8; text-decoration:none;">Terms &amp; Conditions</a>
+                    <span>&bull;</span>
+                    <a href="mailto:{{ $footerEmail }}" style="color:#94a3b8; text-decoration:none;">{{ $footerEmail }}</a>
+                </div>
+            </div>
+        </footer>
 
         <!-- Clean Mobile Bottom Tab Navigation (Role Filtered) -->
         <nav class="fixed-bottom-bar" id="mobile-bottom-dock">
