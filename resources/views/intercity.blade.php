@@ -5852,4 +5852,4835 @@
                                             <span><strong>Part Pay</strong> (Advance %)</span>
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; cursor:pointer; font-size:13px;">
-... [truncated for diff preview]
+                                            <input type="checkbox" id="setting-pay-show-full" {{ ($adminPaySettings['payment_show_full_online'] ?? '1') === '1' ? 'checked' : '' }}>
+                                            <span><strong>Full Pay Online</strong> (Card / NetBanking)</span>
+                                        </label>
+                                        <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; cursor:pointer; font-size:13px;">
+                                            <input type="checkbox" id="setting-pay-show-upi" {{ ($adminPaySettings['payment_show_full_upi'] ?? '1') === '1' ? 'checked' : '' }}>
+                                            <span><strong>Full UPI</strong> (Instant UPI)</span>
+                                        </label>
+                                        <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; cursor:pointer; font-size:13px;">
+                                            <input type="checkbox" id="setting-pay-show-cash" {{ ($adminPaySettings['payment_show_cash'] ?? '1') === '1' ? 'checked' : '' }}>
+                                            <span><strong>Cash / Pay Later</strong> (To Chauffeur)</span>
+                                        </label>
+                                    </div>
+
+                                    <!-- Direct UPI ID, QR Code & Admin UTR Verification Configuration -->
+                                    @php
+                                        $adminUpiId = $adminPaySettings['upi_id'] ?? 'intercitywheels@upi';
+                                        $adminUpiPayee = $adminPaySettings['upi_payee_name'] ?? 'Intercity Wheels';
+                                        $adminUpiInstructions = $adminPaySettings['upi_instructions'] ?? 'Scan QR or pay to this UPI ID via GPay, PhonePe, Paytm, or BHIM, then enter your 12-digit UTR / Ref ID for Admin confirmation (or choose Driver Collection on completion).';
+                                        $adminUpiQrUrl = $adminPaySettings['upi_qr_url'] ?? '';
+                                    @endphp
+                                    <div style="border-top:1px dashed #cbd5e1; padding-top:16px; margin-bottom:16px;" id="admin-upi-settings-box">
+                                        <div style="margin-bottom:10px;">
+                                            <div style="font-size:13.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                                                <span class="material-symbols-outlined" style="color:#d49b4c; font-size:19px;">qr_code_2</span>
+                                                <span>Direct UPI ID &amp; QR Code Settings (Shown to Customer at Checkout)</span>
+                                            </div>
+                                            <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Set your UPI ID and optionally upload a custom QR image (if blank, a live scannable QR is auto-generated from your UPI ID and exact fare).</div>
+                                        </div>
+                                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-upi-id">Platform UPI ID (VPA)</label>
+                                                <input type="text" id="setting-upi-id" class="form-control" value="{{ $adminUpiId }}" placeholder="intercitywheels@upi" oninput="renderAdminUpiQrPreview()">
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-upi-payee-name">UPI Payee / Account Name</label>
+                                                <input type="text" id="setting-upi-payee-name" class="form-control" value="{{ $adminUpiPayee }}" placeholder="Intercity Wheels" oninput="renderAdminUpiQrPreview()">
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0; grid-column:1 / -1;">
+                                                <label class="form-label" for="setting-upi-instructions">UPI Checkout Instructions</label>
+                                                <input type="text" id="setting-upi-instructions" class="form-control" value="{{ $adminUpiInstructions }}" placeholder="Pay to this UPI ID and enter your 12-digit UTR...">
+                                            </div>
+                                            <div style="grid-column:1 / -1; display:flex; align-items:center; gap:14px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                                                <div id="admin-upi-qr-preview" style="width:110px; height:110px; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
+                                                    @if($adminUpiQrUrl !== '')
+                                                        <img src="{{ $adminUpiQrUrl }}" alt="Custom UPI QR" style="width:100%; height:100%; object-fit:contain;">
+                                                    @else
+                                                        <span style="font-size:11px; color:#64748b; text-align:center; padding:6px;">Auto QR</span>
+                                                    @endif
+                                                </div>
+                                                <div style="flex:1; min-width:220px; display:flex; flex-direction:column; gap:8px;">
+                                                    <div style="font-size:12px; font-weight:700; color:#0f172a;">
+                                                        UPI QR Code Image
+                                                        <span id="admin-upi-qr-mode-badge" class="admin-badge {{ $adminUpiQrUrl !== '' ? 'badge-gold' : 'badge-success' }}" style="font-size:10px; margin-left:6px;">
+                                                            {{ $adminUpiQrUrl !== '' ? 'CUSTOM QR IMAGE' : 'AUTO-GENERATED FROM UPI ID' }}
+                                                        </span>
+                                                    </div>
+                                                    <input type="text" id="setting-upi-qr-url" class="form-control" value="{{ $adminUpiQrUrl }}" placeholder="Optional custom QR image URL (leave blank for auto-generated QR)" oninput="renderAdminUpiQrPreview()" style="font-size:12px;">
+                                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                                        <label class="btn btn-xs btn-outline" style="cursor:pointer; margin:0;">
+                                                            <span class="material-symbols-outlined" style="font-size:14px;">upload</span>
+                                                            <span>Upload QR Image</span>
+                                                            <input type="file" id="setting-upi-qr-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="uploadAdminUpiQr(this)">
+                                                        </label>
+                                                        <button type="button" class="btn btn-xs btn-outline" onclick="clearAdminUpiQr()">
+                                                            <span class="material-symbols-outlined" style="font-size:14px;">auto_awesome</span>
+                                                            <span>Use Auto-Generated QR</span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Razorpay Payment Gateway Configuration -->
+                                    @php
+                                        $rzpGateway = $adminPaySettings['payment_gateway'] ?? 'manual';
+                                        $rzpMode = $adminPaySettings['razorpay_mode'] ?? 'test';
+                                        $rzpKeyId = $adminPaySettings['razorpay_key_id'] ?? '';
+                                        $rzpDisplayName = $adminPaySettings['razorpay_display_name'] ?? 'Intercity Wheels';
+                                        $rzpSecretSet = ($adminPaySettings['razorpay_secret_configured'] ?? '0') === '1';
+            @endphp
+                                    <div style="border-top:1px dashed #cbd5e1; padding-top:16px; margin-bottom:16px;" id="admin-razorpay-gateway-box">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                                            <div>
+                                                <div style="font-size:13.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                                                    <span class="material-symbols-outlined" style="color:#0284c7; font-size:19px;">account_balance</span>
+                                                    <span>Online Payment Gateway (Razorpay)</span>
+                                                    <span id="setting-razorpay-status-badge" class="badge {{ $rzpGateway === 'razorpay' ? 'badge-success' : 'badge-secondary' }}" style="font-size:10.5px; padding:2px 8px;">
+                                                        {{ $rzpGateway === 'razorpay' ? 'RAZORPAY ACTIVE' : 'MANUAL / ESCROW' }}
+                                                    </span>
+                                                </div>
+                                                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Enable Razorpay Checkout for online payments. When Razorpay is OFF, the Manual UPI method (UPI ID + Admin UTR Confirmation / Driver Collection) acts automatically.</div>
+                                            </div>
+
+                                            <label style="display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid #bae6fd; background:#f0f9ff; border-radius:8px; cursor:pointer; font-size:12.5px; font-weight:700; color:#0369a1;">
+                                                <input type="checkbox" id="setting-razorpay-enabled" {{ $rzpGateway === 'razorpay' ? 'checked' : '' }} onchange="toggleRazorpayAdminBadge()">
+                                                <span>Use Razorpay Gateway</span>
+                                            </label>
+                                        </div>
+
+                                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 14px; margin-bottom:12px; background:#0b0f19; border:1px solid #d49b4c; border-radius:8px; color:#f8fafc;">
+                                            <div style="display:flex; align-items:center; gap:8px; font-size:12.5px;">
+                                                <span class="material-symbols-outlined" style="color:#f5d061; font-size:18px;">vpn_key</span>
+                                                <span>Need your Razorpay Key ID &amp; Secret?</span>
+                                            </div>
+                                            <a href="http://mabia.in/m/razorpay" target="_blank" rel="noopener noreferrer" id="get-razorpay-credentials-link" class="btn btn-sm btn-gold" style="text-decoration:none; font-weight:800;">
+                                                <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>
+                                                <span>Get Razorpay Credentials — Click Here</span>
+                                            </a>
+                                        </div>
+
+                                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-razorpay-mode">Gateway Mode</label>
+                                                <select id="setting-razorpay-mode" class="form-control">
+                                                    <option value="test" {{ $rzpMode === 'test' ? 'selected' : '' }}>Test / Sandbox (rzp_test_...)</option>
+                                                    <option value="live" {{ $rzpMode === 'live' ? 'selected' : '' }}>Live Production (rzp_live_...)</option>
+                                                </select>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-razorpay-key-id">Razorpay Key ID</label>
+                                                <input type="text" id="setting-razorpay-key-id" class="form-control" value="{{ $rzpKeyId }}" placeholder="rzp_test_xxxxxxxxxxxx">
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-razorpay-key-secret">
+                                                    <span>Razorpay Key Secret</span>
+                                                    <span id="setting-razorpay-secret-hint" style="font-size:10.5px; font-weight:600; color:{{ $rzpSecretSet ? '#16a34a' : '#64748b' }};">
+                                                        {{ $rzpSecretSet ? '(Saved — leave blank to keep)' : '(Required for Razorpay)' }}
+                                                    </span>
+                                                </label>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-razorpay-display-name">Checkout Business Name</label>
+                                                <input type="text" id="setting-razorpay-display-name" class="form-control" value="{{ $rzpDisplayName }}" placeholder="Intercity Wheels">
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-razorpayx-account-number">RazorpayX Payout Account No. (Optional)</label>
+                                                <input type="text" id="setting-razorpayx-account-number" class="form-control" value="{{ $adminPaySettings['razorpayx_account_number'] ?? '' }}" placeholder="For Gateway API Driver Payouts">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div style="display:flex; justify-content:flex-end;">
+                                        <button type="submit" id="save-payment-options-btn" class="btn btn-sm btn-primary">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                            <span>Save Payment Options</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                            </div>
+
+                            <div id="admin-system-panel-invoice" class="admin-system-tab-panel" style="display:none;">
+                            <!-- Invoice Template & Branding Settings -->
+                            @php
+                                $invCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                                $invStyle = $invCfg['invoice_template_style'] ?? 'classic_gst';
+                                $invAccent = $invCfg['invoice_accent_color'] ?? '#d49b4c';
+                            @endphp
+                            <div class="card" id="admin-invoice-template-card">
+                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                    <div>
+                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">receipt_long</span>
+                                            <span>Tax Invoice Template &amp; Branding</span>
+                                        </h3>
+                                        <p class="card-subtitle">Choose from 4 pre-built invoice layouts and customize company details, GST rates, and footer notes</p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline" onclick="previewInvoiceTemplate()">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">visibility</span>
+                                        <span>Preview Sample Invoice</span>
+                                    </button>
+                                </div>
+
+                                <form id="admin-invoice-template-form" onsubmit="saveAdminInvoiceTemplate(event)" style="padding:16px 20px;">
+                                    <div style="font-size:12px; font-weight:700; color:#334155; margin-bottom:8px;">Select Pre-Built Invoice Style</div>
+                                    <div class="inv-style-picker-grid" id="inv-style-picker-grid">
+                                        <label class="inv-style-card {{ $invStyle === 'classic_gst' ? 'selected' : '' }}" data-style-option="classic_gst" onclick="selectInvoiceTemplateStyle('classic_gst')">
+                                            <input type="radio" name="invoice_template_style" value="classic_gst" {{ $invStyle === 'classic_gst' ? 'checked' : '' }}>
+                                            <div class="inv-mini-thumb thumb-classic">
+                                                <div class="inv-mini-bar"></div>
+                                                <div class="inv-mini-bar short"></div>
+                                                <div class="inv-mini-bar"></div>
+                                            </div>
+                                            <div>
+                                                <div class="inv-style-label">Classic GST</div>
+                                                <div class="inv-style-desc">Traditional corporate tax invoice with gold border & seal</div>
+                                            </div>
+                                        </label>
+
+                                        <label class="inv-style-card {{ $invStyle === 'executive_dark' ? 'selected' : '' }}" data-style-option="executive_dark" onclick="selectInvoiceTemplateStyle('executive_dark')">
+                                            <input type="radio" name="invoice_template_style" value="executive_dark" {{ $invStyle === 'executive_dark' ? 'checked' : '' }}>
+                                            <div class="inv-mini-thumb thumb-executive">
+                                                <div class="mini-top"></div>
+                                                <div style="padding:5px; display:flex; flex-direction:column; gap:4px;">
+                                                    <div class="inv-mini-bar"></div>
+                                                    <div class="inv-mini-bar short"></div>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="inv-style-label">Executive Navy</div>
+                                                <div class="inv-style-desc">Bold dark navy banner header with boxed party cards</div>
+                                            </div>
+                                        </label>
+
+                                        <label class="inv-style-card {{ $invStyle === 'modern_minimal' ? 'selected' : '' }}" data-style-option="modern_minimal" onclick="selectInvoiceTemplateStyle('modern_minimal')">
+                                            <input type="radio" name="invoice_template_style" value="modern_minimal" {{ $invStyle === 'modern_minimal' ? 'checked' : '' }}>
+                                            <div class="inv-mini-thumb thumb-minimal">
+                                                <div class="inv-mini-bar"></div>
+                                                <div class="inv-mini-bar short"></div>
+                                                <div class="inv-mini-bar"></div>
+                                            </div>
+                                            <div>
+                                                <div class="inv-style-label">Modern Minimal</div>
+                                                <div class="inv-style-desc">Clean borderless layout with left accent stripe & pill badge</div>
+                                            </div>
+                                        </label>
+
+                                        <label class="inv-style-card {{ $invStyle === 'compact_receipt' ? 'selected' : '' }}" data-style-option="compact_receipt" onclick="selectInvoiceTemplateStyle('compact_receipt')">
+                                            <input type="radio" name="invoice_template_style" value="compact_receipt" {{ $invStyle === 'compact_receipt' ? 'checked' : '' }}>
+                                            <div class="inv-mini-thumb thumb-compact">
+                                                <div class="inv-mini-bar" style="margin:0 auto;"></div>
+                                                <div class="inv-mini-bar short" style="margin:0 auto;"></div>
+                                                <div class="inv-mini-bar" style="margin:0 auto;"></div>
+                                            </div>
+                                            <div>
+                                                <div class="inv-style-label">Compact Receipt</div>
+                                                <div class="inv-style-desc">Narrow dashed thermal-style express trip receipt</div>
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:12px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-brand-name">Brand Heading</label>
+                                            <input type="text" id="setting-inv-brand-name" class="form-control" value="{{ $invCfg['invoice_brand_name'] ?? 'INTERCITY WHEELS' }}" required>
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-legal-name">Legal Company Name</label>
+                                            <input type="text" id="setting-inv-legal-name" class="form-control" value="{{ $invCfg['invoice_company_legal'] ?? 'IntercityWheels Mobility Services Pvt. Ltd.' }}" required>
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-title">Document Title</label>
+                                            <input type="text" id="setting-inv-title" class="form-control" value="{{ $invCfg['invoice_title'] ?? 'TAX INVOICE' }}" required>
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-prefix">Invoice Number Prefix</label>
+                                            <input type="text" id="setting-inv-prefix" class="form-control" value="{{ $invCfg['invoice_prefix'] ?? 'INV' }}" required>
+                                        </div>
+                                    </div>
+
+                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:12px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-gstin">GSTIN</label>
+                                            <input type="text" id="setting-inv-gstin" class="form-control" value="{{ $invCfg['invoice_gstin'] ?? '27AAACI9912K1Z8' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-sac">HSN / SAC Code</label>
+                                            <input type="text" id="setting-inv-sac" class="form-control" value="{{ $invCfg['invoice_sac_code'] ?? '996412 (Passenger Transport Service)' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-pos">Place of Supply</label>
+                                            <input type="text" id="setting-inv-pos" class="form-control" value="{{ $invCfg['invoice_place_of_supply'] ?? 'Maharashtra (27)' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-accent">Accent Color</label>
+                                            <div style="display:flex; gap:6px; align-items:center;">
+                                                <input type="color" id="setting-inv-accent" value="{{ $invAccent }}" style="width:44px; height:38px; padding:2px; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer;">
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('setting-inv-accent').value='#d49b4c'">Gold</button>
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('setting-inv-accent').value='#0284c7'">Blue</button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:12px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-phone">Support Helpline</label>
+                                            <input type="text" id="setting-inv-phone" class="form-control" value="{{ $invCfg['invoice_support_phone'] ?? '700 3434 088' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-email">Billing Email</label>
+                                            <input type="email" id="setting-inv-email" class="form-control" value="{{ $invCfg['invoice_support_email'] ?? 'billing@intercitywheels.com' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-cgst">CGST (%)</label>
+                                            <input type="number" id="setting-inv-cgst" class="form-control" min="0" max="25" step="0.5" value="{{ $invCfg['invoice_cgst_pct'] ?? '2.5' }}" required>
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-sgst">SGST (%)</label>
+                                            <input type="number" id="setting-inv-sgst" class="form-control" min="0" max="25" step="0.5" value="{{ $invCfg['invoice_sgst_pct'] ?? '2.5' }}" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group" style="margin-bottom:12px;">
+                                        <label class="form-label" for="setting-inv-address">Registered Office Address</label>
+                                        <input type="text" id="setting-inv-address" class="form-control" value="{{ $invCfg['invoice_company_address'] ?? '' }}" required>
+                                    </div>
+
+                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-signatory-name">Signatory Organization</label>
+                                            <input type="text" id="setting-inv-signatory-name" class="form-control" value="{{ $invCfg['invoice_signatory_name'] ?? 'IntercityWheels Mobility Services' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-inv-signatory-label">Signatory Title</label>
+                                            <input type="text" id="setting-inv-signatory-label" class="form-control" value="{{ $invCfg['invoice_signatory_label'] ?? 'Authorized Signatory' }}">
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group" style="margin-bottom:12px;">
+                                        <label class="form-label" for="setting-inv-terms">Invoice Terms & Notes (one per line)</label>
+                                        <textarea id="setting-inv-terms" class="form-control" rows="3">{{ $invCfg['invoice_terms'] ?? '' }}</textarea>
+                                    </div>
+
+                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                                        <div style="display:flex; gap:16px; flex-wrap:wrap;">
+                                            <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                                                <input type="checkbox" id="setting-inv-show-stamp" {{ ($invCfg['invoice_show_stamp'] ?? '1') === '1' ? 'checked' : '' }}>
+                                                <span>Show Payment Status Stamp</span>
+                                            </label>
+                                            <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                                                <input type="checkbox" id="setting-inv-show-otp" {{ ($invCfg['invoice_show_otp'] ?? '1') === '1' ? 'checked' : '' }}>
+                                                <span>Show Ride Start OTP on Invoice</span>
+                                            </label>
+                                        </div>
+                                        <button type="submit" id="save-invoice-template-btn" class="btn btn-sm btn-primary">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                            <span>Save Invoice Template</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                            </div>
+
+                            <div id="admin-system-panel-legal" class="admin-system-tab-panel" style="display:none;">
+                            <!-- Platform Legal & Policy URLs Settings -->
+                            <div class="card">
+                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                    <div>
+                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">policy</span>
+                                            <span>Legal Agreements & Policy URLs Configuration</span>
+                                        </h3>
+                                        <p class="card-subtitle">Set the destination URLs for the Login Pop-up notice: "By proceeding, you agree to Privacy Policy and T&Cs"</p>
+                                    </div>
+                                    <span class="admin-badge badge-gold">Auth Compliance</span>
+                                </div>
+
+                                <form id="admin-policy-urls-form" onsubmit="saveAdminPolicyUrls(event)" style="padding:16px 20px;">
+                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:14px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-privacy-url">
+                                                <span style="font-weight:700;">Privacy Policy URL</span>
+                                                <span style="font-size:11px; color:#64748b;">(Internal route or external link)</span>
+                                            </label>
+                                            <div class="input-with-icon">
+                                                <span class="material-symbols-outlined">verified_user</span>
+                                                <input type="text" id="setting-privacy-url" class="form-control" value="{{ $platformSettings['privacy_policy_url'] ?? '/privacy-policy' }}" required placeholder="/privacy-policy or https://..." oninput="updatePolicyPreview()">
+                                            </div>
+                                        </div>
+
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-terms-url">
+                                                <span style="font-weight:700;">Terms & Conditions (T&Cs) URL</span>
+                                                <span style="font-size:11px; color:#64748b;">(Internal route or external link)</span>
+                                            </label>
+                                            <div class="input-with-icon">
+                                                <span class="material-symbols-outlined">description</span>
+                                                <input type="text" id="setting-terms-url" class="form-control" value="{{ $platformSettings['terms_conditions_url'] ?? '/terms-conditions' }}" required placeholder="/terms-conditions or https://..." oninput="updatePolicyPreview()">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Live Preview & Save Row -->
+                                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                                        <div>
+                                            <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">Login Pop-up Notice Preview:</div>
+                                            <div style="font-size:12.5px; color:#334155; margin-top:2px;">
+                                                By proceeding, you agree to 
+                                                <a href="{{ $platformSettings['privacy_policy_url'] ?? '/privacy-policy' }}" id="preview-link-privacy" target="_blank" style="color:var(--primary); font-weight:600; text-decoration:underline;">Privacy Policy</a> 
+                                                and 
+                                                <a href="{{ $platformSettings['terms_conditions_url'] ?? '/terms-conditions' }}" id="preview-link-terms" target="_blank" style="color:var(--primary); font-weight:600; text-decoration:underline;">T&Cs</a>.
+                                            </div>
+                                        </div>
+                                        <button type="submit" class="btn btn-sm btn-primary">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                            <span>Save Policy URLs</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- Editable Privacy Policy & Terms & Conditions Page Content -->
+                            @php
+                                $legalCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+    @endphp
+                            <div class="card" style="margin-top:20px;" id="admin-legal-pages-card">
+                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                    <div>
+                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">edit_document</span>
+                                            <span>Editable Privacy Policy &amp; Terms Pages</span>
+                                        </h3>
+                                        <p class="card-subtitle">Customize the live content shown on <a href="{{ url('/privacy-policy') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/privacy-policy</a> and <a href="{{ url('/terms-conditions') }}" target="_blank" style="color:#0284c7; text-decoration:underline;">/terms-conditions</a></p>
+                                    </div>
+                                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                        <a href="{{ url('/privacy-policy') }}" target="_blank" class="btn btn-sm btn-outline">
+                                            <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>
+                                            <span>View Privacy Policy</span>
+                                        </a>
+                                        <a href="{{ url('/terms-conditions') }}" target="_blank" class="btn btn-sm btn-outline">
+                                            <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>
+                                            <span>View T&amp;Cs</span>
+                                        </a>
+                                    </div>
+                                </div>
+
+                                <form id="admin-legal-pages-form" onsubmit="saveAdminLegalPages(event)" style="padding:16px 20px;">
+                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:18px; margin-bottom:16px;">
+                                        <!-- Privacy Policy Editor -->
+                                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px;">
+                                            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:10px;">Privacy Policy (/privacy-policy)</div>
+                                            <div class="form-group" style="margin-bottom:10px;">
+                                                <label class="form-label" for="setting-privacy-title">Page Heading</label>
+                                                <input type="text" id="setting-privacy-title" class="form-control" value="{{ $legalCfg['privacy_policy_title'] ?? 'IntercityWheels Privacy Policy' }}" required>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:10px;">
+                                                <label class="form-label" for="setting-privacy-updated">Last Updated Label</label>
+                                                <input type="text" id="setting-privacy-updated" class="form-control" value="{{ $legalCfg['privacy_policy_updated_at'] ?? 'November 2026' }}" required>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-privacy-body">Privacy Policy Content (separate sections with a blank line)</label>
+                                                <textarea id="setting-privacy-body" class="form-control" rows="8" required>{{ $legalCfg['privacy_policy_body'] ?? '' }}</textarea>
+                                            </div>
+                                        </div>
+
+                                        <!-- Terms & Conditions Editor -->
+                                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px;">
+                                            <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:10px;">Terms &amp; Conditions (/terms-conditions)</div>
+                                            <div class="form-group" style="margin-bottom:10px;">
+                                                <label class="form-label" for="setting-terms-title">Page Heading</label>
+                                                <input type="text" id="setting-terms-title" class="form-control" value="{{ $legalCfg['terms_conditions_title'] ?? 'IntercityWheels Rider & Chauffeur Terms & Conditions' }}" required>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:10px;">
+                                                <label class="form-label" for="setting-terms-updated">Last Updated Label</label>
+                                                <input type="text" id="setting-terms-updated" class="form-control" value="{{ $legalCfg['terms_conditions_updated_at'] ?? 'November 2026' }}" required>
+                                            </div>
+                                            <div class="form-group" style="margin-bottom:0;">
+                                                <label class="form-label" for="setting-terms-body">Terms &amp; Conditions Content (separate sections with a blank line)</label>
+                                                <textarea id="setting-terms-body" class="form-control" rows="8" required>{{ $legalCfg['terms_conditions_body'] ?? '' }}</textarea>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-legal-helpline">Legal Footer Helpline</label>
+                                            <input type="text" id="setting-legal-helpline" class="form-control" value="{{ $legalCfg['legal_contact_helpline'] ?? '700 3434 088' }}">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-legal-email">Legal Contact Email</label>
+                                            <input type="email" id="setting-legal-email" class="form-control" value="{{ $legalCfg['legal_contact_email'] ?? 'support@intercitywheels.com' }}">
+                                        </div>
+                                    </div>
+
+                                    <div style="display:flex; justify-content:flex-end;">
+                                        <button type="submit" id="save-legal-pages-btn" class="btn btn-sm btn-primary">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                            <span>Save Legal Pages Content</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- Optional Clerk Authentication Configuration (Hidden on Login Screen by Default) -->
+                            </div>
+
+                            <div id="admin-system-panel-auth" class="admin-system-tab-panel" style="display:none;">
+                            @php
+                                $clerkCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                                $clerkEnabled = ($clerkCfg['clerk_login_enabled'] ?? '0') === '1';
+                                $clerkPubKey = $clerkCfg['clerk_publishable_key'] ?? '';
+                                $clerkSecretSet = ($clerkCfg['clerk_secret_configured'] ?? '0') === '1';
+    @endphp
+                            </div>
+
+                            <div id="admin-system-panel-auth" class="admin-system-tab-panel" style="display:none;">
+                            <div class="card" id="admin-clerk-auth-card">
+                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                    <div>
+                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                            <span class="material-symbols-outlined" style="color:#6c47ff; font-size:20px;">passkey</span>
+                                            <span>Clerk Authentication (Optional Login Provider)</span>
+                                            <span id="setting-clerk-status-badge" class="badge {{ $clerkEnabled ? 'badge-success' : 'badge-secondary' }}" style="font-size:10.5px; padding:2px 8px;">
+                                                {{ $clerkEnabled ? 'CLERK ENABLED' : 'HIDDEN FROM LOGIN' }}
+                                            </span>
+                                        </h3>
+                                        <p class="card-subtitle">Clerk Auth is hidden from the login screen by default. Enable and configure keys here to display it.</p>
+                                    </div>
+                                    <label style="display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid #ddd6fe; background:#f5f3ff; border-radius:8px; cursor:pointer; font-size:12.5px; font-weight:700; color:#5b21b6;">
+                                        <input type="checkbox" id="setting-clerk-enabled" {{ $clerkEnabled ? 'checked' : '' }} onchange="toggleClerkAdminBadge()">
+                                        <span>Show Clerk Option on Login Screen</span>
+                                    </label>
+                                </div>
+
+                                <form id="admin-clerk-auth-form" onsubmit="saveAdminClerkAuthSettings(event)" style="padding:16px 20px;">
+                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px; margin-bottom:14px;">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-clerk-publishable-key">Clerk Publishable Key</label>
+                                            <input type="text" id="setting-clerk-publishable-key" class="form-control" value="{{ $clerkPubKey }}" placeholder="pk_test_... or pk_live_...">
+                                        </div>
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label class="form-label" for="setting-clerk-secret-key">
+                                                <span>Clerk Secret Key</span>
+                                                <span id="setting-clerk-secret-hint" style="font-size:10.5px; font-weight:600; color:{{ $clerkSecretSet ? '#16a34a' : '#64748b' }};">
+                                                    {{ $clerkSecretSet ? '(Saved — leave blank to keep)' : '(Optional for server verify)' }}
+                                                </span>
+                                            </label>
+                                            <input type="password" id="setting-clerk-secret-key" class="form-control" value="" autocomplete="new-password" placeholder="{{ $clerkSecretSet ? '••••••••••••••••••••' : 'sk_test_...' }}">
+                                        </div>
+                                    </div>
+
+                                    <div style="display:flex; justify-content:flex-end;">
+                                        <button type="submit" id="save-clerk-auth-btn" class="btn btn-sm btn-primary">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                            <span>Save Clerk Auth Settings</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                            </div>
+
+                            <div id="admin-system-panel-emails" class="admin-system-tab-panel" style="display:none;">
+                                @php
+                                    $emailCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                                    $smtpSummary = \App\Models\PlatformSetting::smtpEnvSummary();
+                                    $emailEvents = \App\Models\PlatformSetting::emailEventsMeta();
+                                    $masterEmailOn = ($emailCfg['email_notifications_enabled'] ?? '1') === '1';
+                                @endphp
+                                <!-- .env SMTP Configuration & Test Card -->
+                                <div class="card" id="admin-smtp-env-card" style="margin-bottom:20px;">
+                                    <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                        <div>
+                                            <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                                <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">dns</span>
+                                                <span>SMTP Configuration (Read from <code>.env</code>)</span>
+                                            </h3>
+                                            <p class="card-subtitle">All SMTP credentials (`MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`) are loaded strictly from your server `.env` file.</p>
+                                        </div>
+                                        <span class="admin-badge {{ $smtpSummary['smtp_configured'] ? 'badge-success' : 'badge-warning' }}">
+                                            Driver: {{ strtoupper($smtpSummary['mailer']) }}
+                                        </span>
+                                    </div>
+                                    <div style="padding:14px 20px;">
+                                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; font-size:12px; margin-bottom:14px;">
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_MAILER</div>
+                                                <strong>{{ $smtpSummary['mailer'] }}</strong>
+                                            </div>
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_HOST : MAIL_PORT</div>
+                                                <strong>{{ $smtpSummary['host'] }}:{{ $smtpSummary['port'] }} ({{ $smtpSummary['scheme'] }})</strong>
+                                            </div>
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_USERNAME / PASSWORD</div>
+                                                <strong>{{ $smtpSummary['username_set'] ? $smtpSummary['username_preview'] : 'Unset' }} · {{ $smtpSummary['password_set'] ? 'Password Set' : 'No Password' }}</strong>
+                                            </div>
+                                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                                                <div style="color:#64748b; font-size:10.5px;">MAIL_FROM</div>
+                                                <strong>{{ $smtpSummary['from_name'] }} &lt;{{ $smtpSummary['from_address'] }}&gt;</strong>
+                                            </div>
+                                        </div>
+                                        @if($smtpSummary['mailer'] !== 'smtp')
+                                            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:8px 12px; font-size:11.5px; color:#92400e; margin-bottom:12px;">
+                                                Note: <code>.env</code> currently sets <code>MAIL_MAILER={{ $smtpSummary['mailer'] }}</code>. Set <code>MAIL_MAILER=smtp</code> along with your SMTP host, port, username, password, and from address in <code>.env</code> for live inbox delivery.
+                                            </div>
+                                        @endif
+                                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:space-between; border-top:1px solid #e2e8f0; padding-top:12px;">
+                                            <div style="font-size:11.5px; color:#15803d; font-weight:700;">
+                                                🛡️ Anti-Spam Gate Active: Emails only send to verified email addresses (<code>email_verified_at</code>).
+                                            </div>
+                                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                                <input type="email" id="admin-test-email-target" class="form-control" value="{{ Auth::user()->email }}" placeholder="Verified recipient email" style="min-width:220px; height:32px; font-size:12px;">
+                                                <button type="button" class="btn btn-sm btn-outline" onclick="sendAdminTestEmail()">
+                                                    <span class="material-symbols-outlined" style="font-size:15px;">send</span>
+                                                    <span>Send Test Email</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Outbound Email Audit Log Card -->
+                                <div class="card" id="admin-email-logs-card" style="margin-bottom:20px;">
+                                    <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                        <div>
+                                            <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                                <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">history</span>
+                                                <span>Outbound Email Log</span>
+                                            </h3>
+                                            <p class="card-subtitle">Tracks all email dispatches, SMTP failures, and messages skipped by the Anti-Spam verification gate or disabled event toggles.</p>
+                                        </div>
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                            <span class="admin-badge badge-info" id="email-log-stat-total">Total: {{ $adminEmailLogStats['total'] ?? 0 }}</span>
+                                            <span class="admin-badge badge-success" id="email-log-stat-sent">Sent: {{ $adminEmailLogStats['sent'] ?? 0 }}</span>
+                                            <span class="admin-badge badge-warning" id="email-log-stat-skipped">Skipped: {{ $adminEmailLogStats['skipped'] ?? 0 }}</span>
+                                            <span class="admin-badge badge-danger" id="email-log-stat-failed">Failed: {{ $adminEmailLogStats['failed'] ?? 0 }}</span>
+                                        </div>
+                                    </div>
+                                    <div style="padding:12px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc; display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+                                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                                            <select id="admin-email-log-status-filter" class="form-control" style="height:32px; font-size:12px; width:150px;" onchange="loadAdminEmailLogs(1)">
+                                                <option value="all">All Statuses</option>
+                                                <option value="sent">Sent Only</option>
+                                                <option value="skipped">Skipped Only</option>
+                                                <option value="failed">Failed Only</option>
+                                            </select>
+                                            <input type="text" id="admin-email-log-search" class="form-control" placeholder="Search email, subject, booking ref..." style="height:32px; font-size:12px; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault();loadAdminEmailLogs(1);}">
+                                            <button type="button" class="btn btn-xs btn-outline" onclick="loadAdminEmailLogs(1)">Filter</button>
+                                        </div>
+                                        <div style="display:flex; gap:8px; align-items:center;">
+                                            <button type="button" class="btn btn-xs btn-outline" onclick="loadAdminEmailLogs(1)">
+                                                <span class="material-symbols-outlined" style="font-size:14px;">refresh</span>
+                                                <span>Refresh</span>
+                                            </button>
+                                            <button type="button" class="btn btn-xs btn-outline" style="color:#b91c1c; border-color:#fecaca;" onclick="clearAdminEmailLogs()">
+                                                <span class="material-symbols-outlined" style="font-size:14px;">delete_sweep</span>
+                                                <span>Clear Logs</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
+                                        <table class="admin-table" id="admin-email-logs-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Timestamp</th>
+                                                    <th>Status</th>
+                                                    <th>Event</th>
+                                                    <th>Recipient</th>
+                                                    <th>Subject &amp; Delivery Note</th>
+                                                    <th style="text-align:right;">Details</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="admin-email-logs-tbody">
+                                                @forelse(($adminEmailLogs ?? collect()) as $elog)
+                                                    @php
+                                                        $stClass = match ($elog->status) {
+                                                            'sent' => 'badge-success',
+                                                            'failed' => 'badge-danger',
+                                                            default => 'badge-warning',
+                                                        };
+                                                        $stLabel = match ($elog->status) {
+                                                            'sent' => '✓ Sent',
+                                                            'failed' => '✕ Failed',
+                                                            default => '⏸ Skipped',
+                                                        };
+                                                        $elogPayload = [
+                                                            'id' => $elog->id,
+                                                            'event' => $elog->event,
+                                                            'event_label' => $elog->event_label ?: $elog->event,
+                                                            'status' => $elog->status,
+                                                            'recipient_name' => $elog->recipient_name,
+                                                            'recipient_email' => $elog->recipient_email,
+                                                            'subject' => $elog->subject,
+                                                            'body_text' => $elog->body_text,
+                                                            'mailer' => $elog->mailer,
+                                                            'from_address' => $elog->from_address,
+                                                            'booking_reference' => $elog->booking_reference,
+                                                            'error_message' => $elog->error_message,
+                                                            'sent_at_human' => ($elog->sent_at ?? $elog->created_at)?->format('d M Y, h:i:s A'),
+                                                        ];
+                                                    @endphp
+                                                    <tr>
+                                                        <td style="font-size:11.5px; color:#475569; white-space:nowrap;">{{ ($elog->sent_at ?? $elog->created_at)?->format('d M Y, h:i A') }}</td>
+                                                        <td><span class="admin-badge {{ $stClass }}" style="font-size:10.5px;">{{ $stLabel }}</span></td>
+                                                        <td style="font-size:11.5px;">
+                                                            <div style="font-weight:700; color:#0f172a;">{{ $elog->event_label ?: $elog->event }}</div>
+                                                            <code style="font-size:10px; color:#64748b;">{{ $elog->event }}</code>
+                                                            @if($elog->booking_reference)
+                                                                <span class="admin-badge badge-info" style="font-size:9.5px; margin-left:4px;">{{ $elog->booking_reference }}</span>
+                                                            @endif
+                                                        </td>
+                                                        <td style="font-size:11.5px;">
+                                                            @if($elog->recipient_name)
+                                                                <div style="font-weight:700; color:#0f172a;">{{ $elog->recipient_name }}</div>
+                                                            @endif
+                                                            <div style="color:#475569;">{{ $elog->recipient_email }}</div>
+                                                        </td>
+                                                        <td style="font-size:11.5px; max-width:300px;">
+                                                            <div style="font-weight:600; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ $elog->subject }}</div>
+                                                            @if($elog->error_message)
+                                                                <div style="font-size:10.5px; color:{{ $elog->status === 'failed' ? '#dc2626' : '#b45309' }}; margin-top:2px;">{{ \Illuminate\Support\Str::limit($elog->error_message, 90) }}</div>
+                                                            @else
+                                                                <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Mailer: {{ $elog->mailer ?: config('mail.default') }}</div>
+                                                            @endif
+                                                        </td>
+                                                        <td style="text-align:right;">
+                                                            <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(@json($elogPayload))'>View</button>
+                                                        </td>
+                                                    </tr>
+                                                @empty
+                                                    <tr>
+                                                        <td colspan="6" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No email activity logged yet. Dispatches, skipped verification gates, and test emails will appear here.</td>
+                                                    </tr>
+                                                @endforelse
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div id="admin-email-logs-pagination" style="padding:8px 20px; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:#64748b;">
+                                        <span>Showing latest entries</span>
+                                    </div>
+                                </div>
+
+                                <!-- Per-Event Email Toggles & Editable Templates -->
+                                <div class="card" id="admin-email-events-card">
+                                    <form id="admin-email-settings-form" onsubmit="saveAdminEmailSettings(event)">
+                                        <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                            <div>
+                                                <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                                    <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">mark_email_read</span>
+                                                    <span>Event Email Controls &amp; Custom Email Templates</span>
+                                                </h3>
+                                                <p class="card-subtitle">Choose which platform events trigger outbound emails using checkboxes and customize the Subject &amp; Body template for each event.</p>
+                                            </div>
+                                            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                                                <label style="display:flex; align-items:center; gap:7px; padding:7px 12px; border:1px solid #bfdbfe; background:#eff6ff; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700; color:#1e40af;">
+                                                    <input type="checkbox" id="setting-email-master-enabled" {{ $masterEmailOn ? 'checked' : '' }}>
+                                                    <span>Master Switch: Enable Outbound Emails</span>
+                                                </label>
+                                                <button type="button" class="btn btn-xs btn-outline" onclick="toggleAllEmailEventCheckboxes(true)">Check All</button>
+                                                <button type="button" class="btn btn-xs btn-outline" onclick="toggleAllEmailEventCheckboxes(false)">Uncheck All</button>
+                                                <button type="submit" id="save-email-settings-btn" class="btn btn-sm btn-primary">
+                                                    <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                                    <span>Save Email Settings</span>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div style="padding:16px 20px; display:flex; flex-direction:column; gap:12px;">
+                                            @foreach($emailEvents as $slug => $evMeta)
+                                                @php
+                                                    $isChecked = ($emailCfg['email_enabled_'.$slug] ?? $evMeta['default_enabled']) === '1';
+                                                    $subjectVal = $emailCfg['email_subject_'.$slug] ?? $evMeta['default_subject'];
+                                                    $bodyVal = $emailCfg['email_body_'.$slug] ?? $evMeta['default_body'];
+                                                @endphp
+                                                <div class="admin-email-event-row" data-slug="{{ $slug }}" style="border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; background:#f8fafc;">
+                                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                                                        <label style="display:flex; align-items:center; gap:9px; cursor:pointer; margin:0;">
+                                                            <input type="checkbox" class="admin-email-event-checkbox" id="setting-email-enabled-{{ $slug }}" data-slug="{{ $slug }}" {{ $isChecked ? 'checked' : '' }} style="width:16px; height:16px;">
+                                                            <div>
+                                                                <span style="font-weight:800; font-size:13px; color:#0f172a;">{{ $evMeta['label'] }}</span>
+                                                                <code style="font-size:10.5px; color:#64748b; margin-left:6px;">{{ $evMeta['event'] }}</code>
+                                                            </div>
+                                                        </label>
+                                                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                                            <span class="admin-badge badge-info" style="font-size:10px;">To: {{ $evMeta['recipient'] }}</span>
+                                                            <button type="button"
+                                                                class="btn btn-xs btn-outline"
+                                                                data-default-subject="{{ $evMeta['default_subject'] }}"
+                                                                data-default-body="{{ $evMeta['default_body'] }}"
+                                                                onclick="resetEmailEventTemplate('{{ $slug }}', this)">
+                                                                Reset Default
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div style="display:grid; grid-template-columns:1fr; gap:8px;">
+                                                        <div class="form-group" style="margin-bottom:0;">
+                                                            <label class="form-label" for="setting-email-subject-{{ $slug }}" style="font-size:11px;">Email Subject Template</label>
+                                                            <input type="text" id="setting-email-subject-{{ $slug }}" class="form-control" value="{{ $subjectVal }}" style="font-size:12px;">
+                                                        </div>
+                                                        <div class="form-group" style="margin-bottom:0;">
+                                                            <label class="form-label" for="setting-email-body-{{ $slug }}" style="font-size:11px;">Email Body Template</label>
+                                                            <textarea id="setting-email-body-{{ $slug }}" class="form-control" rows="2" style="font-size:12px;">{{ $bodyVal }}</textarea>
+                                                        </div>
+                                                        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                                                            <span style="font-size:10.5px; color:#64748b; font-weight:700;">Tokens:</span>
+                                                            @foreach($evMeta['placeholders'] as $ph)
+                                                                <button type="button" class="btn btn-xs btn-outline" style="font-size:10px; padding:1px 6px; font-family:monospace;" onclick="insertEmailPlaceholder('{{ $slug }}', '{{ $ph }}')">{{ $ph }}</button>
+                                                            @endforeach
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+
+                                        <div style="padding:12px 20px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; background:#ffffff;">
+                                            <button type="submit" class="btn btn-sm btn-primary">
+                                                <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                                <span>Save Email &amp; Template Settings</span>
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+
+                            </div>
+                        <!-- ======================================================== -->
+                        <!-- 5. SERVICE LOCATIONS SETUP (Admin)                       -->
+                        <!-- ======================================================== -->
+                        <div class="admin-section" id="admin-sec-locations">
+                            <div class="card" id="admin-discovered-cities-card" style="margin-bottom:20px; border-left:4px solid #f59e0b;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:#f59e0b; font-size:20px; vertical-align:middle;">travel_explore</span>
+                                            <span>Discovered & Beyond-Region Cities (OSM Cache)</span>
+                                        </h3>
+                                        <p class="card-subtitle">Cities looked up via OpenStreetMap are cached locally. Out-of-region booking destinations await admin review to join the active city list.</p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline" onclick="refreshDiscoveredLocations()">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
+                                        <span>Refresh Queue</span>
+                                    </button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="admin-table" id="admin-discovered-locations-table">
+                                        <thead>
+                                            <tr>
+                                                <th>City / Place</th>
+                                                <th>State</th>
+                                                <th>GPS Coordinates</th>
+                                                <th>Status</th>
+                                                <th>Booking / Hits</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-discovered-cities-tbody">
+                                            @forelse(($discoveredLocations ?? collect()) as $disc)
+                                            @php
+                                                $discStatus = $disc->approval_status ?? 'cached';
+                                                $discBadgeStyle = match ($discStatus) {
+                                                    'pending' => 'background:#fef3c7; color:#b45309;',
+                                                    'approved' => 'background:#dcfce7; color:#15803d;',
+                                                    'dismissed' => 'background:#f1f5f9; color:#64748b;',
+                                                    default => 'background:#e0f2fe; color:#0369a1;',
+                                                };
+                                                $discStatusLabel = match ($discStatus) {
+                                                    'pending' => 'Beyond Region · Pending Approval',
+                                                    'approved' => 'Approved · In City List',
+                                                    'dismissed' => 'Dismissed',
+                                                    default => ($disc->is_beyond_region ? 'Beyond Region · Cached' : 'OSM Cached'),
+                                                };
+                    @endphp
+                                            <tr id="admin-discovered-row-{{ $disc->id }}">
+                                                <td>
+                                                    <strong>{{ $disc->name }}</strong>
+                                                    @if($disc->display_name && $disc->display_name !== $disc->name)
+                                                        <div style="font-size:11px; color:#64748b; max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{{ $disc->display_name }}">{{ $disc->display_name }}</div>
+                                                    @endif
+                                                </td>
+                                                <td>{{ $disc->state ?: '—' }}</td>
+                                                <td style="font-family:monospace; font-size:11.5px; color:#475569;">
+                                                    {{ number_format((float) $disc->latitude, 4) }}, {{ number_format((float) $disc->longitude, 4) }}
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge" id="discovered-status-badge-{{ $disc->id }}" style="{{ $discBadgeStyle }}">{{ $discStatusLabel }}</span>
+                                                </td>
+                                                <td style="font-size:12px; color:#475569;">
+                                                    @if($disc->last_booking_reference)
+                                                        <span style="font-weight:600; color:#0f172a;">{{ $disc->last_booking_reference }}</span> ·
+                                                    @endif
+                                                    <span>{{ (int) $disc->hits }} {{ (int) $disc->hits === 1 ? 'hit' : 'hits' }}</span>
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end; gap:6px;">
+                                                        @if($discStatus !== 'approved')
+                                                        <button type="button" class="btn btn-sm btn-primary" onclick="approveDiscoveredLocation({{ $disc->id }}, this)" title="Approve & add to active Service Locations">
+                                                            <span class="material-symbols-outlined" style="font-size:15px;">add_location_alt</span>
+                                                            <span>Approve &amp; Add</span>
+                                                        </button>
+                                                        @endif
+                                                        <button type="button" class="btn btn-sm btn-outline" onclick="dismissDiscoveredLocation({{ $disc->id }}, this)" title="Remove from OSM cache">
+                                                            <span>{{ $discStatus === 'pending' ? 'Dismiss' : 'Remove' }}</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr id="admin-discovered-empty-row">
+                                                <td colspan="6" style="text-align:center; padding:18px; color:#94a3b8;">No OpenStreetMap or out-of-region cities cached yet.</td>
+                                            </tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">pin_drop</span>
+                                            <span>Service Locations & Network Hubs</span>
+                                        </h3>
+                                        <p class="card-subtitle">Setup operational cities, GPS latitude/longitude, and airport transit service coverage</p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="openAddLocationModal()">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">add</span>
+                                        <span>Add Location</span>
+                                    </button>
+                                </div>
+
+                                <div class="admin-bookings-toolbar" style="padding:10px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; gap:12px; align-items:center;">
+                                    <div class="admin-search-box" style="flex:1; max-width:320px;">
+                                        <span class="material-symbols-outlined">search</span>
+                                        <input type="text" id="admin-location-search-input" placeholder="Search city, state, airport code..." oninput="handleLocationSearch(this.value)">
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="admin-table-compact" id="admin-locations-table">
+                                        <thead>
+                                            <tr>
+                                                <th>City / Hub</th>
+                                                <th>State</th>
+                                                <th>GPS Coordinates</th>
+                                                <th>Airport Tag</th>
+                                                <th>Coverage Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-locations-tbody">
+                                            @forelse($serviceLocations as $loc)
+                                            <tr id="admin-loc-row-{{ $loc->id }}" data-search="{{ strtolower($loc->name . ' ' . $loc->state . ' ' . ($loc->airport_code ?: '')) }}">
+                                                <td>
+                                                    <strong>{{ $loc->name }}</strong>
+                                                </td>
+                                                <td>{{ $loc->state }}</td>
+                                                <td style="font-family:monospace; font-size:11.5px; color:#475569;">
+                                                    {{ $loc->latitude }}, {{ $loc->longitude }}
+                                                </td>
+                                                <td>
+                                                    @if($loc->airport_code)
+                                                        <span class="admin-badge badge-primary">{{ $loc->airport_code }}</span>
+                                                    @else
+                                                        <span style="color:#94a3b8; font-size:11px;">Standard</span>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    @if($loc->is_active)
+                                                        <span class="admin-badge badge-success" style="cursor:pointer;" onclick="toggleLocationStatus({{ $loc->id }})" title="Click to toggle">Active</span>
+                                                    @else
+                                                        <span class="admin-badge badge-danger" style="cursor:pointer;" onclick="toggleLocationStatus({{ $loc->id }})" title="Click to toggle">Inactive</span>
+                                                    @endif
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditLocationModal({{ $loc->id }})" title="Edit Location">
+                                                             <span class="material-symbols-outlined">edit</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteLocation({{ $loc->id }})" title="Delete Location">
+                                                            <span class="material-symbols-outlined">delete</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr><td colspan="6" style="text-align:center; padding:20px; color:#94a3b8;">No service locations configured yet.</td></tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="admin-pagination-bar" id="pag-bar-admin-locations"></div>
+                            </div>
+                        </div>
+
+                        <!-- ======================================================== -->
+                        <!-- 5B. OUTSTATION CAB ROUTES SETUP (Admin)                   -->
+                        <!-- ======================================================== -->
+                        <div class="admin-section" id="admin-sec-cab-routes">
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">alt_route</span>
+                                            <span>Outstation Cab Routes & Highway Matrix</span>
+                                        </h3>
+                                        <p class="card-subtitle">Manage inter-city highway distance (KM), travel duration estimates, base highway tolls, and active booking availability</p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="openAddCabRouteModal()">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">add</span>
+                                        <span>Add Cab Route</span>
+                                    </button>
+                                </div>
+
+                                <div class="admin-bookings-toolbar" style="padding:10px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                                    <div class="admin-search-box" style="flex:1; max-width:320px;">
+                                        <span class="material-symbols-outlined">search</span>
+                                        <input type="text" id="admin-cab-route-search-input" placeholder="Search from or to city..." oninput="handleCabRouteSearch(this.value)">
+                                    </div>
+                                    <div class="admin-toolbar-filters">
+                                        <div class="admin-filter-item">
+                                            <label>Status:</label>
+                                            <select id="admin-cab-route-filter-status" onchange="handleCabRouteFilter()">
+                                                <option value="all">All Routes</option>
+                                                <option value="active">Active Only</option>
+                                                <option value="inactive">Inactive</option>
+                                            </select>
+                                        </div>
+                                        <span class="admin-count-pill" id="admin-cab-routes-filter-count">{{ count($allCabRoutes) }} Routes</span>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="admin-table-compact" id="admin-cab-routes-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Route & Schedule</th>
+                                                <th>Highway Distance</th>
+                                                <th>Est. Travel Time</th>
+                                                <th>Base Highway Toll</th>
+                                                <th>Car Type Fare Schedule</th>
+                                                <th>Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-cab-routes-tbody">
+                                            @forelse($allCabRoutes as $cr)
+                                            <tr id="admin-cab-route-row-{{ $cr->id }}" data-status="{{ $cr->is_active ? 'active' : 'inactive' }}" data-search="{{ strtolower($cr->from_city . ' ' . $cr->to_city) }}">
+                                                <td>
+                                                    <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                                        <span>{{ $cr->from_city }}</span>
+                                                        <span style="color:var(--primary);">➔</span>
+                                                        <span>{{ $cr->to_city }}</span>
+                                                    </div>
+                                                    @if(!empty($cr->departure_schedule))
+                                                        <div style="font-size:11px; color:#0284c7; font-weight:600; margin-top:2px;">
+                                                            ⏱️ {{ $cr->departure_schedule }}
+                                                            <span class="admin-badge badge-info" style="font-size:9px; padding:1px 5px;">{{ $cr->schedule_frequency ?: 'Daily Express' }}</span>
+                                                        </div>
+                                                    @else
+                                                        <div style="font-size:11px; color:#64748b;">Daily Corridor &bull; On-Demand 24x7</div>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge badge-primary" style="font-family:monospace; font-size:12px;">
+                                                        🛣️ {{ $cr->distance_km }} KM
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <span style="font-size:12px; font-weight:600; color:#334155;">⏱️ {{ $cr->estimated_time }}</span>
+                                                </td>
+                                                <td>
+                                                    <strong style="color:#0f172a;">₹{{ number_format($cr->base_toll) }}</strong>
+                                                    @if($cr->roundtrip_discount_pct > 0)
+                                                        <div style="font-size:10.5px; color:#16a34a; font-weight:600;">{{ $cr->roundtrip_discount_pct }}% RT Disc.</div>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    <div class="admin-route-fare-schedule" data-route-id="{{ $cr->id }}" data-roundtrip="0" style="font-size:11px; line-height:1.5; color:#334155; display:flex; flex-wrap:wrap; gap:4px 10px;">
+                                                        @foreach($activeRouteCarTypes as $ct)
+                                                            @php $ctFare = round($cr->getFareForCarType($ct->category_key, (float) $ct->rate_per_km, (float) ($ct->base_fare_min ?? 0))); @endphp
+                                                            <span>{{ $ct->name }}: <strong>₹{{ number_format($ctFare) }}</strong></span>
+                                                        @endforeach
+                                                        @if((float) ($cr->additional_amount ?? 0) > 0)
+                                                            <div style="width:100%; font-size:10.5px; color:#0369a1; font-weight:700;">+ ₹{{ number_format($cr->additional_amount) }} ({{ $cr->additional_amount_label ?: 'Route additional' }})</div>
+                                                        @endif
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    @if($cr->is_active)
+                                                        <span class="admin-badge badge-success" style="cursor:pointer;" onclick="toggleCabRouteStatus({{ $cr->id }})" id="cab-route-status-badge-{{ $cr->id }}" title="Click to toggle status">Active</span>
+                                                    @else
+                                                        <span class="admin-badge badge-danger" style="cursor:pointer;" onclick="toggleCabRouteStatus({{ $cr->id }})" id="cab-route-status-badge-{{ $cr->id }}" title="Click to toggle status">Inactive</span>
+                                                    @endif
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditCabRouteModal({{ $cr->id }})" title="Edit Route">
+                                                            <span class="material-symbols-outlined">edit</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteCabRoute({{ $cr->id }})" title="Delete Route">
+                                                            <span class="material-symbols-outlined">delete</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr><td colspan="7" style="text-align:center; padding:20px; color:#94a3b8;">No outstation cab routes configured yet. Click "Add Cab Route" to set one up.</td></tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="admin-pagination-bar" id="pag-bar-admin-cab-routes"></div>
+                            </div>
+                        </div>
+
+                        <!-- ======================================================== -->
+                        <!-- 6. BERTH ROUTES SETUP (Admin)                            -->
+                        <!-- ======================================================== -->
+                        <div class="admin-section" id="admin-sec-berth-routes">
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">directions_bus</span>
+                                            <span>Berth Routes & Sleeper Schedules</span>
+                                        </h3>
+                                        <p class="card-subtitle">Setup routes for sleeper buses and berth-fitted passenger vehicles with timings and base fares</p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="openAddBerthRouteModal()">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">add</span>
+                                        <span>Add Berth Route</span>
+                                    </button>
+                                </div>
+
+                                <div id="berth-routes-feature-alert" style="background:#fffbeb; border:1px solid #fef3c7; border-left:4px solid #f59e0b; padding:12px 16px; border-radius:6px; margin:0 20px 14px; display:{{ ($isSchedulesEnabled ?? false) ? 'none' : 'flex' }}; align-items:center; justify-content:space-between; gap:12px;">
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <span class="material-symbols-outlined" style="color:#d97706; font-size:20px;">info</span>
+                                        <div>
+                                            <strong style="color:#92400e; font-size:12.5px;">Schedules & Berths Option is currently OFF</strong>
+                                            <p style="color:#b45309; font-size:11.5px; margin:1px 0 0;">Customer booking for this module is currently disabled. You can manage routes here and turn it ON from Admin Settings.</p>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline" style="font-size:11.5px; padding:3px 8px; white-space:nowrap;" onclick="switchAdminSection('system')">
+                                        <span>Admin Settings</span>
+                                    </button>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="admin-table-compact" id="admin-berth-routes-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Route</th>
+                                                <th>Coach Code</th>
+                                                <th>Operator & Vehicle Type</th>
+                                                <th>Departure & Arrival</th>
+                                                <th>Base Fare</th>
+                                                <th>Berths</th>
+                                                <th>Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-berth-routes-tbody">
+                                            @forelse($berthRoutes as $br)
+                                            <tr id="admin-broute-row-{{ $br->id }}">
+                                                <td>
+                                                    <strong>{{ $br->from_city }} → {{ $br->to_city }}</strong>
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge badge-gold" style="font-family:monospace;">{{ $br->coach_code }}</span>
+                                                </td>
+                                                <td>
+                                                    <div style="font-weight:600; color:#0f172a;">{{ $br->operator_name }}</div>
+                                                    <div style="font-size:11px; color:#64748b;">{{ $br->vehicle_type }}</div>
+                                                </td>
+                                                <td>
+                                                    <div style="font-size:12px; font-weight:600; color:#0f172a;">{{ $br->departure_time }}</div>
+                                                    <div style="font-size:11px; color:#64748b;">Arr: {{ $br->arrival_time }}</div>
+                                                </td>
+                                                <td style="font-weight:700; color:#16a34a;">₹{{ number_format($br->base_price) }}</td>
+                                                <td>{{ $br->total_berths }} Berths</td>
+                                                <td>
+                                                    @if($br->is_active)
+                                                        <span class="admin-badge badge-success" style="cursor:pointer;" onclick="toggleBerthRouteStatus({{ $br->id }})" title="Click to toggle">Active</span>
+                                                    @else
+                                                        <span class="admin-badge badge-danger" style="cursor:pointer;" onclick="toggleBerthRouteStatus({{ $br->id }})" title="Click to toggle">Inactive</span>
+                                                    @endif
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                                                        <button type="button" class="btn btn-xs btn-outline-gold" onclick="jumpToBerthLayout('{{ $br->coach_code }}')" title="Customise Berths">
+                                                            <span class="material-symbols-outlined" style="font-size:13px;">airline_seat_recline_extra</span>
+                                                            <span>Berths</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditBerthRouteModal({{ $br->id }})" title="Edit Route">
+                                                            <span class="material-symbols-outlined">edit</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteBerthRoute({{ $br->id }})" title="Delete Route">
+                                                            <span class="material-symbols-outlined">delete</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No berth routes configured yet.</td></tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="admin-pagination-bar" id="pag-bar-admin-berth-routes"></div>
+                            </div>
+                        </div>
+
+                        <!-- ======================================================== -->
+                        <!-- 7. VEHICLE BERTH & SEAT LAYOUT CUSTOMIZER (Admin)        -->
+                        <!-- ======================================================== -->
+                        <div class="admin-section" id="admin-sec-berth-layouts">
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">airline_seat_recline_extra</span>
+                                            <span>Vehicle Berth & Seat Customizer</span>
+                                        </h3>
+                                        <p class="card-subtitle">Each vehicle or coach can have completely distinct berth mappings, lower/upper decks, and pricing</p>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:8px;">
+                                        <button type="button" class="btn btn-sm btn-primary" onclick="openAddBerthModal()">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">add</span>
+                                            <span>Add Custom Berth</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Vehicle / Coach Code Selector Toolbar -->
+                                <div class="admin-bookings-toolbar" style="background:#f8fafc; border-bottom:1px solid #e2e8f0; padding:12px 16px;">
+                                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                                        <label style="font-size:12.5px; font-weight:700; color:#334155;">Select Vehicle / Coach Layout:</label>
+                                        <select id="admin-berth-coach-filter" class="form-control" style="width:260px; height:38px; font-size:12.5px;" onchange="filterBerthsByCoach(this.value)">
+                                            <option value="all">All Vehicles & Coaches</option>
+                                            @php
+                                                $coaches = $allSeatLayouts->pluck('coach_code')->unique();
+                    @endphp
+                                            @foreach($coaches as $cc)
+                                                <option value="{{ $cc }}">Coach / Vehicle #{{ $cc }}</option>
+                                            @endforeach
+                                        </select>
+                                        <span style="font-size:11.5px; color:#64748b;">Showing distinct berths & deck configurations</span>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="admin-table-compact" id="admin-berths-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Coach / Car</th>
+                                                <th>Berth No.</th>
+                                                <th>Deck Level</th>
+                                                <th>Berth Type</th>
+                                                <th>Price</th>
+                                                <th>Ladies Quota</th>
+                                                <th>Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-berths-tbody">
+                                            @forelse($allSeatLayouts as $sb)
+                                            <tr class="admin-berth-row" data-coach="{{ $sb->coach_code }}" id="admin-berth-row-{{ $sb->id }}">
+                                                <td>
+                                                    <span class="admin-badge badge-gold" style="font-family:monospace;">{{ $sb->coach_code }}</span>
+                                                    <span style="font-size:11px; color:#64748b; margin-left:4px;">{{ $sb->operator_name }}</span>
+                                                </td>
+                                                <td>
+                                                    <strong style="font-size:13px; color:#0f172a;">{{ $sb->berth_number }}</strong>
+                                                </td>
+                                                <td>
+                                                    @if($sb->deck === 'lower')
+                                                        <span class="admin-badge badge-primary">Lower Deck</span>
+                                                    @elseif($sb->deck === 'upper')
+                                                        <span class="admin-badge badge-info">Upper Deck</span>
+                                                    @else
+                                                        <span class="admin-badge badge-gold">Single Cabin</span>
+                                                    @endif
+                                                </td>
+                                                <td>{{ ucfirst($sb->berth_type) }}</td>
+                                                <td style="font-weight:700; color:#16a34a;">₹{{ number_format($sb->price) }}</td>
+                                                <td>
+                                                    @if($sb->is_ladies_quota)
+                                                        <span class="admin-badge" style="background:#fdf2f8; color:#db2777; border:1px solid #fbcfe8;">Ladies Quota</span>
+                                                    @else
+                                                        <span style="color:#94a3b8; font-size:11.5px;">General</span>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    @if($sb->is_booked)
+                                                        <span class="admin-badge badge-danger">Booked</span>
+                                                    @else
+                                                        <span class="admin-badge badge-success">Available</span>
+                                                    @endif
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditBerthModal({{ $sb->id }})" title="Edit Berth">
+                                                            <span class="material-symbols-outlined">edit</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteBerth({{ $sb->id }})" title="Delete Berth">
+                                                            <span class="material-symbols-outlined">delete</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No vehicle berths configured yet.</td></tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="admin-pagination-bar" id="pag-bar-admin-berths"></div>
+                            </div>
+                        </div>
+
+                        <!-- ======================================================== -->
+                        <!-- 7B. CAR TYPES & FLEET CATEGORIES SETUP (Admin Master)     -->
+                        <!-- ======================================================== -->
+                        <div class="admin-section" id="admin-sec-car-types">
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:22px; vertical-align:middle;">directions_car</span>
+                                            <span>Car Types & Fleet Categories Setup</span>
+                                        </h3>
+                                        <p class="card-subtitle">Add and configure vehicle classes, per-KM fares, extra KM rates, seating & luggage capacities, and bookability across all trip modules</p>
+                                    </div>
+                                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                        <span class="admin-badge badge-primary" style="font-size:11px; padding:4px 8px;">{{ count($allCarTypes ?? []) }} Total Fleet Types</span>
+                                        <span class="admin-badge badge-success" style="font-size:11px; padding:4px 8px;">{{ ($allCarTypes ?? collect())->where('is_active', true)->count() }} Active</span>
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="switchAdminSection('pricing'); switchPricingSubTab('car-rates');">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">tune</span>
+                                            <span>Bulk Edit Rates</span>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-primary" onclick="openAddCarTypeModal()">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">add</span>
+                                            <span>Add Car Type</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="admin-bookings-toolbar" style="padding:10px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                                    <div class="admin-search-box" style="flex:1; max-width:320px;">
+                                        <span class="material-symbols-outlined">search</span>
+                                        <input type="text" id="admin-car-type-search-input" placeholder="Search car type, category key, models..." oninput="handleCarTypeSearch(this.value)">
+                                    </div>
+                                    <div class="admin-toolbar-filters">
+                                        <div class="admin-filter-item">
+                                            <label>Status:</label>
+                                            <select id="admin-car-type-filter-status" onchange="handleCarTypeFilter()">
+                                                <option value="all">All Statuses</option>
+                                                <option value="active">Active Only</option>
+                                                <option value="inactive">Inactive</option>
+                                            </select>
+                                        </div>
+                                        <span class="admin-count-pill" id="admin-car-types-filter-count">{{ count($allCarTypes ?? []) }} Car Types</span>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="admin-table-compact" id="admin-car-types-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Vehicle Preview & Category</th>
+                                                <th>Example Car Models</th>
+                                                <th>Capacity (Seats & Luggage)</th>
+                                                <th>Rate / KM</th>
+                                                <th>Extra KM Rate</th>
+                                                <th>Minimum Base Fare</th>
+                                                <th>Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-car-types-tbody">
+                                            @forelse($allCarTypes ?? [] as $ct)
+                                            <tr id="admin-car-type-row-{{ $ct->id }}" data-status="{{ $ct->is_active ? 'active' : 'inactive' }}" data-search="{{ strtolower($ct->name . ' ' . $ct->category_key . ' ' . $ct->models) }}">
+                                                <td>
+                                                    <div style="display:flex; align-items:center; gap:10px;">
+                                                        <img src="{{ $ct->image_url }}" alt="{{ $ct->name }}" style="width:52px; height:34px; object-fit:cover; border-radius:6px; border:1px solid #e2e8f0;">
+                                                        <div>
+                                                            <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                                                <span>{{ $ct->name }}</span>
+                                                                <span class="rental-category-badge" style="font-size:9.5px; padding:2px 6px;">{{ $ct->badge }}</span>
+                                                            </div>
+                                                            <span style="font-family:monospace; font-size:11px; color:var(--primary); font-weight:700;">key: {{ $ct->category_key }}</span>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <span style="font-size:12px; color:#334155; font-weight:600;">{{ $ct->models }}</span>
+                                                </td>
+                                                <td>
+                                                    <div style="font-size:11.5px; color:#475569;">
+                                                        <span>💺 {{ $ct->seats }}</span> &bull; <span>🧳 {{ $ct->luggage }}</span>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <strong style="color:#0f172a; font-size:13px;">₹{{ number_format($ct->rate_per_km, 2) }}</strong><span style="font-size:10.5px; color:#64748b;">/km</span>
+                                                </td>
+                                                <td>
+                                                    <span style="color:#334155; font-size:12px; font-weight:600;">₹{{ number_format($ct->extra_km_rate, 2) }}<span style="font-size:10.5px; color:#64748b;">/km</span></span>
+                                                </td>
+                                                <td>
+                                                    <span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹{{ number_format($ct->base_fare_min) }}</span>
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge {{ $ct->is_active ? 'badge-success' : 'badge-danger' }}" style="cursor:pointer;" onclick="toggleCarTypeStatus({{ $ct->id }})" id="car-type-status-badge-{{ $ct->id }}" title="Click to toggle status">
+                                                        {{ $ct->is_active ? 'Active' : 'Inactive' }}
+                                                    </span>
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditCarTypeModal({{ $ct->id }})" title="Edit Car Type">
+                                                            <span class="material-symbols-outlined">edit</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteCarType({{ $ct->id }})" title="Delete Car Type">
+                                                            <span class="material-symbols-outlined">delete</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No car types configured yet. Click "Add Car Type" to set one up.</td></tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ======================================================== -->
+                        <!-- 8. DRIVER VEHICLES & FLEET APPROVALS (Admin)             -->
+                        <!-- ======================================================== -->
+                        <div class="admin-section" id="admin-sec-vehicles">
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">no_crash</span>
+                                            <span>Driver Vehicles & Fleet Approvals</span>
+                                        </h3>
+                                        <p class="card-subtitle">Review driver vehicle submissions, verify RC permits, approve/reject fleet cars, and edit details</p>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:8px;">
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="reloadAdminVehicles()">
+                                            <span class="material-symbols-outlined" style="font-size:14px;">refresh</span>
+                                            <span>Refresh</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="admin-bookings-toolbar">
+                                    <div class="admin-toolbar-filters">
+                                        <div class="admin-filter-item">
+                                            <label>Filter Status:</label>
+                                            <select id="admin-vehicle-filter-status" onchange="filterAdminVehicles(this.value)">
+                                                <option value="all">All Vehicles ({{ count($driverVehicles) }})</option>
+                                                <option value="Pending">Pending Approval ({{ $driverVehicles->where('status', 'Pending')->count() }})</option>
+                                                <option value="Approved">Approved & Active ({{ $driverVehicles->where('status', 'Approved')->count() }})</option>
+                                                <option value="Rejected">Rejected ({{ $driverVehicles->where('status', 'Rejected')->count() }})</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="admin-table-compact" id="admin-vehicles-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Driver Details</th>
+                                                <th>Vehicle Model & Year</th>
+                                                <th>Plate Number</th>
+                                                <th>Category</th>
+                                                <th>Capacity</th>
+                                                <th>Car Features</th>
+                                                <th>RC Number</th>
+                                                <th>Approval Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-vehicles-tbody">
+                                            @forelse($driverVehicles as $veh)
+                                            <tr class="admin-veh-row" data-status="{{ $veh->status }}" id="admin-veh-row-{{ $veh->id }}">
+                                                <td>
+                                                    <div style="font-weight:700; color:#0f172a;">{{ $veh->driver_name }}</div>
+                                                    <div style="font-size:11px; color:#64748b;">{{ $veh->driver_phone }}</div>
+                                                </td>
+                                                <td>
+                                                    <div style="font-weight:600; color:#0f172a;">{{ $veh->vehicle_model }}</div>
+                                                    <div style="font-size:11px; color:#64748b;">Year: {{ $veh->model_year }} &bull; Fuel: {{ $veh->fuel_type }}</div>
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge badge-gold" style="font-family:monospace; font-size:11.5px;">{{ $veh->vehicle_plate }}</span>
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge badge-primary">{{ strtoupper($veh->fleet_category) }}</span>
+                                                </td>
+                                                <td>
+                                                    <div>{{ $veh->seating_capacity }} Seats</div>
+                                                    @if($veh->berth_capacity > 0)
+                                                        <div style="font-size:10.5px; color:#16a34a; font-weight:700;">{{ $veh->berth_capacity }} Berths Fitted</div>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    @php $vehFeatures = $veh->featureLabels(); @endphp
+                                                    @if(count($vehFeatures) > 0)
+                                                        <div style="display:flex; flex-wrap:wrap; gap:3px; max-width:190px;">
+                                                            @foreach(array_slice($vehFeatures, 0, 3) as $feature)
+                                                                <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:2px 5px; white-space:nowrap;">{{ $feature }}</span>
+                                                            @endforeach
+                                                            @if(count($vehFeatures) > 3)
+                                                                <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:2px 5px;" title="{{ implode(', ', array_slice($vehFeatures, 3)) }}">+{{ count($vehFeatures) - 3 }}</span>
+                                                            @endif
+                                                        </div>
+                                                    @else
+                                                        <span style="font-size:10.5px; color:#94a3b8;">Not listed</span>
+                                                    @endif
+                                                </td>
+                                                <td style="font-family:monospace; font-size:11px;" id="admin-veh-rc-{{ $veh->id }}">{{ $veh->rc_number ?: 'Pending Upload' }}</td>
+                                                <td id="admin-veh-status-cell-{{ $veh->id }}">
+                                                    @if($veh->status === 'Approved')
+                                                        <span class="admin-badge badge-success">Approved</span>
+                                                    @elseif($veh->status === 'Pending')
+                                                        <span class="admin-badge badge-warning">Pending Approval</span>
+                                                    @else
+                                                        <span class="admin-badge badge-danger">Rejected</span>
+                                                    @endif
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;" id="admin-veh-actions-{{ $veh->id }}">
+                                                        @if($veh->status === 'Pending')
+                                                        <button type="button" class="btn btn-xs btn-primary btn-veh-approve-{{ $veh->id }}" onclick="approveDriverVehicle({{ $veh->id }})" title="Approve Vehicle">
+                                                            <span class="material-symbols-outlined" style="font-size:13px;">check</span>
+                                                            <span>Approve</span>
+                                                        </button>
+                                                        <button type="button" class="btn btn-xs btn-outline btn-veh-reject-{{ $veh->id }}" style="color:#ef4444; border-color:#fca5a5;" onclick="rejectDriverVehicle({{ $veh->id }})" title="Reject Vehicle">
+                                                            <span class="material-symbols-outlined" style="font-size:13px;">close</span>
+                                                            <span>Reject</span>
+                                                        </button>
+                                                        @endif
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal({{ $veh->id }})" title="Edit Vehicle">
+                                                            <span class="material-symbols-outlined">edit</span>
+                                                        </button>
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle({{ $veh->id }})" title="Delete Vehicle">
+                                                            <span class="material-symbols-outlined">delete</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No driver vehicles listed yet.</td></tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="admin-pagination-bar" id="pag-bar-admin-vehicles"></div>
+                            </div>
+                        </div>
+                    </div>
+                </main>
+            </div>
+        </section>
+        @endif
+
+        <!-- Clean Mobile Bottom Tab Navigation (Role Filtered) -->
+        <nav class="fixed-bottom-bar" id="mobile-bottom-dock">
+            @if(!$userRole || $userRole === 'customer')
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'cabs' ? 'active' : '' }}" data-target="cabs">
+                    <span class="material-symbols-outlined">directions_car</span>
+                    <span>Cabs</span>
+                </button>
+                @if($isSchedulesEnabled)
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'schedules' ? 'active' : '' }}" data-target="schedules" id="mobile-dock-btn-schedules">
+                    <span class="material-symbols-outlined">directions_bus</span>
+                    <span>Schedules</span>
+                </button>
+                @endif
+                @auth
+                    <button type="button" class="mobile-dock-btn {{ $defaultTab === 'my-bookings' ? 'active' : '' }}" data-target="my-bookings">
+                        <span class="material-symbols-outlined">confirmation_number</span>
+                        <span>My Trips</span>
+                    </button>
+                    <button type="button" class="mobile-dock-btn {{ $defaultTab === 'customer-profile' ? 'active' : '' }}" data-target="customer-profile">
+                        <span class="material-symbols-outlined">person</span>
+                        <span>Profile</span>
+                    </button>
+                @endauth
+            @elseif($userRole === 'driver')
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding">
+                    <span class="material-symbols-outlined">local_offer</span>
+                    <span>Auctions</span>
+                </button>
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-trips' ? 'active' : '' }}" data-target="driver-trips">
+                    <span class="material-symbols-outlined">local_taxi</span>
+                    <span>My Trips</span>
+                    @if(count($driverTrips ?? []) > 0)
+                        <span class="mobile-dock-badge">{{ count($driverTrips ?? []) }}</span>
+                    @endif
+                </button>
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-wallet' ? 'active' : '' }}" data-target="driver-wallet">
+                    <span class="material-symbols-outlined">account_balance_wallet</span>
+                    <span>Wallet</span>
+                </button>
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-profile' ? 'active' : '' }}" data-target="driver-profile">
+                    <span class="material-symbols-outlined">badge</span>
+                    <span>Profile</span>
+                </button>
+            @elseif($userRole === 'admin')
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'admin' ? 'active' : '' }}" data-target="admin">
+                    <span class="material-symbols-outlined">tune</span>
+                    <span>Admin</span>
+                </button>
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'cabs' ? 'active' : '' }}" data-target="cabs">
+                    <span class="material-symbols-outlined">directions_car</span>
+                    <span>Cabs</span>
+                </button>
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding">
+                    <span class="material-symbols-outlined">local_offer</span>
+                    <span>Driver</span>
+                </button>
+            @endif
+        </nav>
+</main>
+
+<!-- ======================================================== -->
+<!-- MODAL: MOBILE-FIRST STEP-BY-STEP PAYMENT FLOW            -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="checkout-payment-step-modal">
+    <div class="modal-dialog" style="max-width: 440px; width: calc(100% - 20px); border-radius: 16px; overflow: hidden; color-scheme: light; accent-color: #0f172a;">
+        <div class="modal-header" style="padding: 14px 18px; border-bottom: 1px solid #e2e8f0; background: #ffffff;">
+            <div>
+                <div id="step-pay-subtitle" style="font-size: 10.5px; font-weight: 800; color: #b45309; text-transform: uppercase; letter-spacing: 0.06em;">Step 1 of 3</div>
+                <h3 class="modal-title" id="step-pay-modal-title" tabindex="-1" style="font-size: 16px; font-weight: 800; color: #0f172a; margin-top: 2px;">Choose Payment Method</h3>
+            </div>
+            <button type="button" class="modal-close-btn" onclick="closeModal('checkout-payment-step-modal')">×</button>
+        </div>
+
+        <div class="modal-body" style="padding: 16px 18px; background: #ffffff;">
+            <!-- Minimal Progress Bar -->
+            <div style="height: 4px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 16px;">
+                <div id="step-pay-progress-bar" style="height: 100%; width: 33%; background: linear-gradient(90deg, #d49b4c, #0f172a); transition: width 0.25s ease;"></div>
+            </div>
+
+            <!-- SCREEN 2: CHOOSE PAYMENT METHOD (PAYMENT GATEWAY vs MANUAL UPI MODE) -->
+            <div id="step-pay-pane-method" style="display:none;">
+                <div style="text-align:center; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:14px;">
+                    <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Amount Payable Now</div>
+                    <div id="step-method-amount" style="font-size:24px; font-weight:800; color:#0f172a; margin-top:2px;">₹0</div>
+                    <div id="step-method-split-note" style="display:none; font-size:11.5px; color:#475569; margin-top:4px;"></div>
+                </div>
+
+                <fieldset style="border:0; padding:0; margin:0;">
+                    <legend style="font-size:11.5px; font-weight:800; color:#334155; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px; padding:0;">Select How You Want to Pay</legend>
+                    <div style="display:flex; flex-direction:column; gap:10px;">
+                        <label id="step-method-razorpay-card" style="display:{{ $isRazorpayActive ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-razorpay"{{ ! $isRazorpayActive ? ' hidden aria-hidden="true"' : '' }}>
+                            <input type="radio" id="step-channel-razorpay" name="step_payment_channel" value="razorpay" {{ $isRazorpayActive ? 'checked' : '' }} {{ ! $isRazorpayActive ? 'disabled' : '' }} style="width:18px; height:18px; flex-shrink:0;">
+                            <div style="flex:1;">
+                                <div style="font-size:13.5px; font-weight:800; color:#0f172a;">Payment Gateway (Razorpay)</div>
+                                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Instant UPI, Card, NetBanking &amp; Wallets — verified automatically</div>
+                            </div>
+                            <span class="material-symbols-outlined" style="color:#0284c7;">verified_user</span>
+                        </label>
+
+                        <label id="step-method-manual-upi-card" style="display:{{ $isManualUpiActive ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-manual-upi"{{ ! $isManualUpiActive ? ' hidden aria-hidden="true"' : '' }}>
+                            <input type="radio" id="step-channel-manual-upi" name="step_payment_channel" value="manual_upi" {{ (! $isRazorpayActive && $isManualUpiActive) ? 'checked' : '' }} {{ ! $isManualUpiActive ? 'disabled' : '' }} style="width:18px; height:18px; flex-shrink:0;">
+                            <div style="flex:1;">
+                                <div style="font-size:13.5px; font-weight:800; color:#0f172a;">Manual UPI Mode (QR &amp; UPI ID)</div>
+                                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Show QR / UPI ID / Open UPI App, then submit UTR for verification</div>
+                            </div>
+                            <span class="material-symbols-outlined" style="color:#d49b4c;">qr_code_2</span>
+                        </label>
+
+                        <label id="step-modal-driver-collect-opt" style="display:{{ $showCash ? 'flex' : 'none' }}; align-items:center; gap:12px; min-height:56px; padding:14px; border:1.5px solid #cbd5e1; border-radius:12px; cursor:pointer; background:#ffffff;" for="step-channel-driver-collect"{{ ! $showCash ? ' hidden aria-hidden="true"' : '' }}>
+                            <input type="radio" id="step-channel-driver-collect" name="step_payment_channel" value="driver_collect" {{ ! $showCash ? 'disabled' : '' }} style="width:18px; height:18px; flex-shrink:0;">
+                            <div style="flex:1;">
+                                <div style="font-size:13.5px; font-weight:800; color:#0f172a;">Pay Driver on Completion</div>
+                                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Driver collects full fare when drive completes</div>
+                            </div>
+                            <span class="material-symbols-outlined" style="color:#16a34a;">local_taxi</span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <!-- Partial Pay Agreement (shown inline when Partial Payment is selected) -->
+                <div id="step-method-partpay-box" style="display:none; margin-top:12px;">
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:12.5px;">
+                        <div style="display:flex; justify-content:space-between; color:#475569; margin-bottom:4px;">
+                            <span>Total Trip Fare</span>
+                            <strong id="step-agree-total" style="color:#0f172a;">₹0</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; color:#0284c7; margin-bottom:4px;">
+                            <span>Advance Now (<span id="step-agree-adv-pct">20</span>%)</span>
+                            <strong id="step-agree-adv">₹0</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; color:#b45309; border-top:1px dashed #cbd5e1; padding-top:6px; margin-top:4px;">
+                            <span>Balance on Completion</span>
+                            <strong id="step-agree-bal">₹0</strong>
+                        </div>
+                    </div>
+
+                    <label for="step-part-pay-agree-checkbox" style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; background:#fffbeb; border:1px solid #f59e0b; border-radius:10px; padding:10px 12px; font-size:12.5px; color:#0f172a; line-height:1.45; margin:0;">
+                        <input type="checkbox" id="step-part-pay-agree-checkbox" style="margin-top:2px; width:18px; height:18px; flex-shrink:0;">
+                        <span>
+                            <strong>I agree to pay the remaining balance (<span id="step-agree-bal-inline">₹0</span>) and additional charges if any</strong> (extra km, waiting, tolls, parking, or night stay) on trip completion.
+                        </span>
+                    </label>
+                </div>
+
+                <div style="display:flex; gap:10px; margin-top:18px;">
+                    <button type="button" id="step-method-back-btn" class="btn btn-secondary" style="flex:1; min-height:44px;" onclick="closeModal('checkout-payment-step-modal')">Back</button>
+                    <button type="button" id="step-method-next-btn" class="btn btn-primary" style="flex:2; min-height:44px;" onclick="proceedFromMethodStep()">
+                        <span>Continue</span>
+                        <span class="material-symbols-outlined" style="font-size:18px;">arrow_forward</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- SCREEN 3: MANUAL UPI — SCAN QR CODE, UPI ID & TOUCH TO OPEN UPI APP -->
+            <div id="step-pay-pane-qr" style="display:none;">
+                <div style="text-align:center; margin-bottom:12px;">
+                    <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Scan &amp; Pay Exact Amount</div>
+                    <div id="step-utr-amount-now" style="font-size:26px; font-weight:800; color:#0f172a; margin:2px 0;">₹0</div>
+                    <div style="font-size:12px; color:#475569;">Payee: <strong id="step-utr-payee">Intercity Wheels</strong></div>
+                </div>
+
+                <div id="step-upi-qr-container" style="display:flex; justify-content:center; align-items:center; padding:8px 0 12px;"></div>
+
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:#f8fafc; border:1px dashed #94a3b8; border-radius:10px; padding:10px 12px; margin-bottom:10px;">
+                    <div style="min-width:0;">
+                        <div style="font-size:10px; color:#64748b; font-weight:700; text-transform:uppercase;">UPI ID</div>
+                        <code id="step-utr-upi-id" style="font-size:13.5px; font-weight:800; color:#0f172a; word-break:break-all;">intercitywheels@upi</code>
+                    </div>
+                    <button type="button" class="btn btn-xs btn-outline" onclick="copyCheckoutUpiId()" style="flex-shrink:0; min-height:36px; padding:0 12px;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>
+                        <span>Copy</span>
+                    </button>
+                </div>
+
+                <a id="step-utr-upi-link" href="#" class="btn btn-outline btn-block" style="width:100%; min-height:44px; justify-content:center; text-decoration:none; font-weight:700; margin-bottom:10px;">
+                    <span class="material-symbols-outlined" style="font-size:18px; color:#0284c7;">open_in_new</span>
+                    <span>Touch &amp; Open UPI App</span>
+                </a>
+
+                <div id="step-utr-instructions" style="font-size:11.5px; color:#64748b; text-align:center; line-height:1.45;"></div>
+
+                <div style="display:flex; gap:10px; margin-top:16px;">
+                    <button type="button" class="btn btn-secondary" style="flex:1; min-height:44px;" onclick="openCheckoutPaymentStepModal(2)">Back</button>
+                    <button type="button" id="step-qr-paid-btn" class="btn btn-primary" style="flex:2; min-height:44px;" onclick="openCheckoutPaymentStepModal(4)">
+                        <span>I Have Paid — Enter UTR</span>
+                        <span class="material-symbols-outlined" style="font-size:18px;">arrow_forward</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- SCREEN 4: MANUAL UPI — ENTER UTR & SEND FOR VERIFICATION -->
+            <div id="step-pay-pane-utr" style="display:none;">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px;">
+                        <span style="color:#475569;">Amount Paid via UPI</span>
+                        <strong id="step-confirm-amount" style="font-size:16px; color:#0f172a;">₹0</strong>
+                    </div>
+                    <div style="font-size:11.5px; color:#64748b; margin-top:4px;">UPI ID: <code id="step-confirm-upi-id">intercitywheels@upi</code></div>
+                    <div id="step-utr-balance-note" style="display:none; font-size:11.5px; color:#15803d; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:6px 8px; margin-top:8px;"></div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:8px;">
+                    <label class="form-label" for="step-modal-upi-utr" style="font-weight:800; font-size:12.5px; color:#0f172a;">
+                        Enter UTR / UPI Transaction Reference *
+                    </label>
+                    <input type="text" id="step-modal-upi-utr" class="form-control" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="step-utr-help" placeholder="e.g. 432198765432" style="font-size:16px; height:48px; font-family:monospace; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; text-align:center;" oninput="this.removeAttribute('aria-invalid')">
+                    <div id="step-utr-help" style="font-size:11.5px; color:#64748b; margin-top:6px;">
+                        Find the 12-digit UTR / Ref ID in your GPay, PhonePe, Paytm, or BHIM receipt. It will be sent for verification.
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:10px; margin-top:18px;">
+                    <button type="button" id="step-utr-back-btn" class="btn btn-secondary" style="flex:1; min-height:44px;" onclick="openCheckoutPaymentStepModal(3)">Back</button>
+                    <button type="button" id="step-utr-process-btn" class="btn btn-primary" style="flex:2; min-height:44px;" onclick="confirmStepModalUpiAndProcess()">
+                        <span class="material-symbols-outlined" style="font-size:18px;">check_circle</span>
+                        <span>Send for Verification &amp; Book</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: PAYMENT GATEWAY                                   -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="payment-modal">
+    <div class="modal-dialog">
+        <div class="modal-header">
+            <h3 class="modal-title">Secure Payment</h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('payment-modal')">×</button>
+        </div>
+        <div class="modal-body">
+            <div style="text-align:center; padding:8px 0 16px;">
+                <div class="text-micro" style="color:var(--text-muted);" id="payment-modal-desc">Trip Checkout</div>
+                <div style="font-family:var(--font-display); font-size:30px; font-weight:800; color:var(--primary); margin-top:2px;" id="payment-modal-amount" class="text-tabular">₹1,700</div>
+                <span style="font-size:11px; color:#16a34a; font-weight:600;">🔒 256-Bit SSL Escrow Protected</span>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <button type="button" class="btn btn-outline btn-block" style="justify-content:flex-start; height:48px;" onclick="confirmMockPayment('Instant UPI (GPay/PhonePe)')">
+                    <span class="material-symbols-outlined" style="color:#0284c7;">qr_code_2</span>
+                    <span>UPI Instant (GPay, PhonePe, Paytm)</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-block" style="justify-content:flex-start; height:48px;" onclick="confirmMockPayment('Credit / Debit Card')">
+                    <span class="material-symbols-outlined" style="color:var(--secondary);">credit_card</span>
+                    <span>Cards (Visa, MasterCard, RuPay)</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-block" style="justify-content:flex-start; height:48px;" onclick="confirmMockPayment('NetBanking')">
+                    <span class="material-symbols-outlined" style="color:#6366f1;">account_balance</span>
+                    <span>NetBanking (HDFC, ICICI, SBI)</span>
+                </button>
+                <button type="button" id="payment-modal-cash-btn" class="btn btn-outline btn-block" style="justify-content:flex-start; height:48px; display:{{ $showCash ? 'flex' : 'none' }};" onclick="confirmMockPayment('Cash to Chauffeur')"{{ ! $showCash ? ' hidden disabled' : '' }}>
+                    <span class="material-symbols-outlined" style="color:#16a34a;">payments</span>
+                    <span>Pay Later (Cash or UPI at Pickup)</span>
+                </button>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('payment-modal')">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: DRIVER COUNTER OFFER                              -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="counter-modal">
+    <div class="modal-dialog">
+        <div class="modal-header">
+            <h3 class="modal-title">Counter Offer</h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('counter-modal')">×</button>
+        </div>
+        <div class="modal-body">
+            <p style="font-size:12.5px; color:#64748b; margin-bottom:12px;">
+                Propose your target fare to <strong id="counter-driver-name" style="color:#0f172a;">Driver</strong>. Current bid: <span id="counter-current-bid" style="font-weight:700; color:var(--secondary);" class="text-tabular">₹5,200</span>.
+            </p>
+            <div class="form-group">
+                <label class="form-label">Target Offer (₹)</label>
+                <div class="input-with-icon">
+                    <span class="material-symbols-outlined">currency_rupee</span>
+                    <input type="number" id="counter-target-input" class="form-control" value="4800">
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('counter-modal')">Cancel</button>
+            <button type="button" class="btn btn-accent btn-sm" onclick="submitCounterOffer()">Send Counter Bid</button>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: DIGITAL BOARDING PASS / TRIP TICKET               -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="ticket-modal">
+    <div class="modal-dialog" style="max-width: 540px;">
+        <div class="ticket-header">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <img src="{{ asset('assets/logo.jpg') }}" alt="Logo" style="height:34px; border-radius:6px;">
+                <div>
+                    <div style="font-family:var(--font-display); font-size:16px; font-weight:800; color:#f8fafc;">INTERCITY WHEELS</div>
+                    <div style="font-size:9.5px; color:#d4af37; letter-spacing:0.12em; text-transform:uppercase;">Confirmed Trip Ticket</div>
+                </div>
+            </div>
+            <button type="button" class="modal-close-btn" style="color:#cbd5e1;" onclick="closeModal('ticket-modal')">×</button>
+        </div>
+
+        <div class="ticket-body">
+            <div class="ticket-otp-banner">
+                <div>
+                    <div class="text-micro" style="color:#8c5d1e;">Ride Start OTP (Show to Chauffeur)</div>
+                    <div style="font-size:11.5px; color:#475569;">Share only upon vehicle arrival</div>
+                </div>
+                <div class="ticket-otp-code" id="ticket-display-otp">8492</div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; font-size:12.5px;">
+                <div>
+                    <span class="text-micro" style="color:#64748b;">Booking Ref</span>
+                    <div style="font-weight:700; font-size:14px; color:#0f172a;" id="ticket-display-id">ICW-90412</div>
+                </div>
+                <div>
+                    <span class="text-micro" style="color:#64748b;">Route</span>
+                    <div style="font-weight:700; font-size:14px; color:#0f172a;" id="ticket-display-route">Pune → Goa</div>
+                </div>
+                <div>
+                    <span class="text-micro" style="color:#64748b;">Operator / Chauffeur</span>
+                    <div style="font-weight:600; color:#0f172a;" id="ticket-display-operator">Intercity Express #8092</div>
+                </div>
+                <div>
+                    <span class="text-micro" style="color:#64748b;">Assigned Units</span>
+                    <div style="font-weight:700; color:var(--primary);" id="ticket-display-berths">L4, L5</div>
+                </div>
+            </div>
+
+            <div id="ticket-driver-contact-row" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <div style="font-size:10.5px; font-weight:700; color:#64748b; text-transform:uppercase;">Driver &amp; Vehicle Contact</div>
+                        <div id="ticket-display-driver-name" style="font-weight:700; color:#0f172a; margin-top:2px;">Allotment in progress</div>
+                        <div id="ticket-display-driver-vehicle" style="font-size:11.5px; color:#475569;">Verified chauffeur details appear once allotted</div>
+                        <div id="ticket-display-customer-contact" style="font-size:11px; color:#64748b; margin-top:3px;"></div>
+                    </div>
+                    <a id="ticket-call-driver-btn" href="#" class="btn btn-xs btn-primary" style="display:none; text-decoration:none;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">call</span>
+                        <span>Call Driver</span>
+                    </a>
+                </div>
+            </div>
+
+            <div id="ticket-support-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:8px 12px; margin-bottom:14px; font-size:11.5px;">
+                <span style="font-weight:700; color:#92400e;">Need help at any stage? 24/7 Support</span>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <a id="ticket-call-support-btn" href="tel:7003434088" class="btn btn-xs btn-outline" style="text-decoration:none;">
+                        <span class="material-symbols-outlined" style="font-size:13px;">support_agent</span>
+                        <span>Call Support</span>
+                    </a>
+                    <a id="ticket-email-support-btn" href="mailto:support@intercitywheels.com" class="btn btn-xs btn-outline" style="text-decoration:none;">
+                        <span class="material-symbols-outlined" style="font-size:13px;">mail</span>
+                        <span>Email</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="qr-container">
+                <div id="ticket-qr-box"></div>
+            </div>
+
+            <div style="margin-top:16px; display:flex; justify-content:space-between; align-items:center; border-top:1px dashed var(--outline); padding-top:12px;">
+                <div>
+                    <div style="font-size:11.5px; color:#64748b;">Fare Paid (Tolls Included)</div>
+                    <div style="font-size:11px; color:#16a34a; font-weight:600;">✓ Dispatched via SMS & WhatsApp</div>
+                </div>
+                <div style="font-family:var(--font-display); font-size:22px; font-weight:800; color:#0f172a;" id="ticket-display-amount" class="text-tabular">₹1,700</div>
+            </div>
+        </div>
+
+        <div class="modal-footer" style="justify-content:space-between;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">
+                <span class="material-symbols-outlined" style="font-size:15px;">print</span> Print
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="closeModal('ticket-modal')">
+                <span>Done</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+@if($userRole === 'admin')
+<!-- ======================================================== -->
+<!-- MODAL: ADD DYNAMIC CUSTOM FORM FIELD (AdminLTE 3)       -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="add-dynamic-field-modal">
+    <div class="modal-dialog" style="max-width: 560px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">add_circle</span>
+                <span id="add-dynamic-field-modal-title">Add Dynamic Field / Price Rule</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeAddDynamicFieldModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <form id="add-dynamic-field-form" onsubmit="submitAddDynamicField(event)">
+                <input type="hidden" id="edit-dynamic-field-id" value="">
+
+                <div class="form-group">
+                    <label class="form-label" for="new-field-mode">Field Purpose</label>
+                    <select id="new-field-mode" class="form-control" onchange="toggleDynamicFieldPriceMode()">
+                        <option value="input">Standard Form Input (Customer Details)</option>
+                        <option value="price">Additional Price Field (Surcharge / Add-on Charge)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="new-field-label">Field Display Label *</label>
+                    <div class="input-with-icon">
+                        <span class="material-symbols-outlined">edit_note</span>
+                        <input type="text" id="new-field-label" class="form-control" placeholder="e.g. Border State Permit, Hill Climb Fee, Return Flight PNR" required>
+                    </div>
+                </div>
+
+                <div id="dynamic-field-input-options">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label" for="new-field-type">Input Type</label>
+                            <select id="new-field-type" class="form-control">
+                                <option value="text">Text Input</option>
+                                <option value="number">Numeric (Count / Age)</option>
+                                <option value="select">Dropdown Select</option>
+                                <option value="checkbox">Toggle / Checkbox</option>
+                                <option value="price">Price Charge</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label" for="new-field-applies">Applies To Scope</label>
+                            <select id="new-field-applies" class="form-control">
+                                <option value="all">All Bookings</option>
+                                <option value="cab">Outstation Cabs Only</option>
+                                <option value="bus">Volvo Sleeper Buses Only</option>
+                                <option value="airport">Airport Transfers Only</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="new-field-condition">Conditional Trigger Rule</label>
+                        <select id="new-field-condition" class="form-control">
+                            <option value="All Bookings">Always Visible</option>
+                            <option value="Airport Trips Only">Only when Airport Trip selected</option>
+                            <option value="Pet-friendly Selected">Only when Pet-friendly addon checked</option>
+                            <option value="Corporate Invoice">Only for Corporate GST</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:14px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12.5px; font-weight:600;">
+                            <input type="checkbox" id="new-field-required" style="width:16px; height:16px; accent-color:var(--primary);">
+                            <span>Mark this field as mandatory for checkout</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div id="dynamic-field-pricing-box" style="display:none; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:12px; margin-bottom:14px;">
+                    <div style="font-size:11px; font-weight:800; color:#92400e; text-transform:uppercase; margin-bottom:8px;">Additional Price Configuration &amp; Scope</div>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <label class="form-label" for="new-field-price-amount">Charge Amount *</label>
+                            <input type="number" id="new-field-price-amount" class="form-control" min="0" step="0.5" placeholder="e.g. 250">
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label class="form-label" for="new-field-price-mode">Calculation Mode</label>
+                            <select id="new-field-price-mode" class="form-control">
+                                <option value="flat">Flat Amount (₹)</option>
+                                <option value="per_km">Per KM (₹/km)</option>
+                                <option value="percentage">Percentage (% of Fare)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <label class="form-label" for="new-field-charge-behavior">Charge Behavior</label>
+                            <select id="new-field-charge-behavior" class="form-control">
+                                <option value="auto">Auto-Added Surcharge</option>
+                                <option value="optional">Optional Customer Add-on</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <label class="form-label" for="new-field-booking-type-scope">Booking Type Scope</label>
+                            <select id="new-field-booking-type-scope" class="form-control">
+                                <option value="all">All Booking Types</option>
+                                <option value="oneway">One-Way Only</option>
+                                <option value="roundtrip">Round-Trip Only</option>
+                                <option value="local">Local Hourly Only</option>
+                                <option value="airport">All Airport Transfers</option>
+                                <option value="airport_pickup">Airport Pickup Only</option>
+                                <option value="airport_drop">Airport Drop Only</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <label class="form-label" for="new-field-route-type-scope">Route Type Scope</label>
+                            <select id="new-field-route-type-scope" class="form-control" onchange="onDynamicFieldRouteTypeScopeChange()">
+                                <option value="all">All Routes</option>
+                                <option value="route_table">All Fixed Corridor Routes</option>
+                                <option value="specific_route">One Specific Route</option>
+                                <option value="local_package">Local Hourly Packages</option>
+                                <option value="airport_hub">Airport Hub Transfers</option>
+                                <option value="custom_distance">Dynamic Custom Distance Routes</option>
+                            </select>
+                        </div>
+                        <div class="form-group" id="new-field-specific-route-group" style="margin:0; display:none;">
+                            <label class="form-label" for="new-field-route-fare-id">Select Specific Route</label>
+                            <select id="new-field-route-fare-id" class="form-control">
+                                <option value="">-- Choose Route --</option>
+                                @foreach($allCabRoutes ?? [] as $cr)
+                                    <option value="{{ $cr->id }}">{{ $cr->from_city }} → {{ $cr->to_city }} ({{ $cr->distance_km }} km)</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeAddDynamicFieldModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:16px;">check</span>
+                        <span id="add-dynamic-field-submit-label">Save Dynamic Field</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: OPEN DRIVER BIDDING (reverse auction)             -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-bidding-open-modal">
+    <div class="modal-dialog" style="max-width: 560px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">gavel</span>
+                <span>Send Booking to Driver Bidding</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-bidding-open-modal')">×</button>
+        </div>
+        <div class="modal-body">
+            <div id="bidding-open-form">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                        <span id="bidding-info-ref" style="font-family:monospace; font-weight:700; color:var(--primary); font-size:13px;">—</span>
+                        <span id="bidding-info-fare" style="font-weight:800; color:#0f172a;">₹0</span>
+                    </div>
+                    <div id="bidding-info-route" style="font-weight:600; color:#334155;">—</div>
+                    <div id="bidding-info-customer" style="color:#64748b; margin-top:2px;">—</div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="bidding-fee-pct">Minimum admin margin (%)</label>
+                        <input type="number" id="bidding-fee-pct" class="form-control" value="{{ $ps['bidding_min_service_charge_pct'] ?? 15 }}" min="0" max="90" step="0.5" oninput="recalculateBiddingCeiling()">
+                        <small style="color:#64748b; font-size:11px;">Your guaranteed cut of the customer fare.</small>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="bidding-start-amount">Start price (max driver price)</label>
+                        <input type="number" id="bidding-start-amount" class="form-control" min="1" step="1">
+                        <small style="color:#64748b; font-size:11px;" id="bidding-ceiling-hint">Max allowed: ₹0</small>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="bidding-closes-at">Bidding deadline (optional)</label>
+                    <input type="datetime-local" id="bidding-closes-at" class="form-control">
+                    <small style="color:#64748b; font-size:11px;">Leave blank to keep the auction open until a driver is allotted.</small>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="bidding-notes">Internal note (optional)</label>
+                    <input type="text" id="bidding-notes" class="form-control" placeholder="e.g. Airport pickup, toll included">
+                </div>
+
+                <div id="bidding-open-error" style="display:none; font-size:12px; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; border-radius:6px; padding:8px 10px; margin-bottom:10px;"></div>
+
+                <button type="button" class="btn btn-primary btn-block" id="bidding-open-submit" onclick="submitOpenBidding()">
+                    <span class="material-symbols-outlined" style="font-size:18px;">campaign</span>
+                    Open bidding &amp; generate WhatsApp link
+                </button>
+            </div>
+
+            <div id="bidding-share-panel" style="display:none;">
+                <div style="font-size:12.5px; background:#f0fdf4; color:#166534; border:1px solid #bbf7d0; border-radius:6px; padding:8px 10px; margin-bottom:12px;">
+                    Bidding is live. Send this link to your verified drivers.
+                </div>
+                <label class="form-label" for="bidding-share-url">Driver bidding link</label>
+                <div style="display:flex; gap:8px; margin-bottom:12px;">
+                    <input type="text" id="bidding-share-url" class="form-control" readonly style="font-family:monospace; font-size:12px;">
+                    <button type="button" class="btn btn-outline" onclick="copyBiddingShare()" style="white-space:nowrap;">Copy Link</button>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                    <button type="button" class="btn btn-outline" onclick="copyBiddingInvitationText()" style="display:inline-flex; align-items:center; justify-content:center; gap:6px; border-color:#bbf7d0; color:#15803d; background:#f0fdf4;">
+                        <span class="material-symbols-outlined" style="font-size:18px;">content_copy</span>
+                        <span>Copy WhatsApp Text</span>
+                    </button>
+                    <a id="bidding-whatsapp-link" class="btn btn-primary" target="_blank" rel="noopener" style="text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#16a34a; border-color:#15803d;">
+                        <span class="material-symbols-outlined" style="font-size:18px;">chat</span>
+                        <span>Share on WhatsApp</span>
+                    </a>
+                </div>
+                <label class="form-label" style="margin-top:14px;">WhatsApp message preview</label>
+                <pre id="bidding-share-text" style="white-space:pre-wrap; background:#0f172a; color:#e2e8f0; border-radius:8px; padding:12px; font-size:11.5px; line-height:1.6;"></pre>
+                <button type="button" class="btn btn-outline btn-block" style="margin-top:10px;" onclick="closeModal('admin-bidding-open-modal'); switchAdminSection('bidding'); renderAdminBiddings();">
+                    View the auction board
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: BIDDING DETAIL / AWARD WINNER                     -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-bidding-detail-modal">
+    <div class="modal-dialog" style="max-width: 720px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">format_list_numbered</span>
+                <span>Bids &amp; Winner Approval</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-bidding-detail-modal')">×</button>
+        </div>
+        <div class="modal-body">
+            <div id="bidding-detail-summary" style="margin-bottom:12px;"></div>
+
+            <table class="admin-data-table admin-table-compact">
+                <thead>
+                    <tr>
+                        <th>Driver</th>
+                        <th>Vehicle</th>
+                        <th>Bid</th>
+                        <th>Placed</th>
+                        <th>IP</th>
+                        <th style="text-align:right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="bidding-detail-bids">
+                    <tr><td colspan="6" style="text-align:center; padding:24px; color:#94a3b8;">No bids yet.</td></tr>
+                </tbody>
+            </table>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+                <button type="button" class="btn btn-primary" id="bidding-detail-award" onclick="awardWinningBid()">
+                    <span class="material-symbols-outlined" style="font-size:18px;">verified</span>
+                    Approve lowest bid &amp; assign
+                </button>
+                <button type="button" class="btn btn-outline" id="bidding-detail-close" onclick="closeBiddingSession()">
+                    Close bidding
+                </button>
+                <button type="button" class="btn btn-outline" style="color:#b91c1c; border-color:#fecaca;" onclick="cancelBiddingSession()">
+                    Cancel auction
+                </button>
+                <button type="button" class="btn btn-outline" onclick="copyBiddingDetailLink()">
+                    Copy driver link
+                </button>
+            </div>
+            <div id="bidding-detail-reassign-wrap" style="display:none; margin-top:12px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+                <div style="font-size:11.5px; font-weight:700; color:#334155; margin-bottom:6px;">Change Allotted Driver</div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <select id="bidding-detail-reassign-driver" class="form-control" style="flex:1; min-width:200px; height:34px; font-size:12.5px;">
+                        @foreach($allDrivers as $d)
+                            <option value="{{ $d->id }}">{{ $d->name }} — {{ $d->vehicle_model }} ({{ $d->vehicle_plate }})</option>
+                        @endforeach
+                    </select>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="reassignAllottedDriverFromBidding()">
+                        Update Allotted Driver
+                    </button>
+                </div>
+            </div>
+            <div id="bidding-detail-error" style="display:none; margin-top:10px; font-size:12px; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; border-radius:6px; padding:8px 10px;"></div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ALLOT CHAUFFEUR / DRIVER (AdminLTE 3)             -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-allot-driver-modal">
+    <div class="modal-dialog" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">local_taxi</span>
+                <span>Allot Outstation Chauffeur</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-allot-driver-modal')">×</button>
+        </div>
+        <div class="modal-body">
+            <div id="allot-modal-booking-info" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                    <span id="allot-info-ref" style="font-family:monospace; font-weight:700; color:var(--primary); font-size:13px;">ICW-00000</span>
+                    <span id="allot-info-fare" style="font-weight:800; color:#0f172a;">₹0</span>
+                </div>
+                <div id="allot-info-customer" style="font-weight:600; color:#334155;">Customer Name</div>
+                <div id="allot-info-route" style="color:#64748b; font-size:11px;">Pune → Goa</div>
+            </div>
+
+            <form id="admin-allot-form" onsubmit="submitAllotDriver(event)">
+                <input type="hidden" id="allot-booking-id" value="">
+                
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="allot-driver-select">Select Verified Chauffeur & Vehicle</label>
+                    <select class="form-control" id="allot-driver-select" required onchange="onAllotDriverSelectChange(this)">
+                        <option value="">-- Choose Chauffeur --</option>
+                        @foreach($allDrivers as $d)
+                        <option value="{{ $d->id }}" data-phone="{{ $d->phone }}" data-vehicle="{{ $d->vehicle_model }}" data-plate="{{ $d->vehicle_plate }}" data-rating="{{ $d->rating }}" data-category="{{ $d->fleet_category }}">
+                            {{ $d->name }} — {{ $d->vehicle_model }} ({{ $d->vehicle_plate }}) • {{ strtoupper($d->fleet_category) }} • ★{{ $d->rating }}
+                        </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div id="allot-driver-preview" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+                    <div style="font-weight:700; color:#166534; display:flex; justify-content:space-between;">
+                        <span id="allot-preview-name">Driver Name</span>
+                        <span id="allot-preview-rating">★4.90</span>
+                    </div>
+                    <div style="color:#15803d; font-size:11px; margin-top:2px;">
+                        <span id="allot-preview-vehicle">Toyota Innova</span> • Plate: <strong id="allot-preview-plate">MH 12 QX 4920</strong>
+                    </div>
+                    <div style="color:#166534; font-size:11px; margin-top:2px;">
+                        Phone: <span id="allot-preview-phone">+91 98220 11920</span>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label" for="allot-status-select">Updated Booking Status</label>
+                    <select class="form-control" id="allot-status-select">
+                        <option value="Driver Assigned" selected>Driver Assigned (Chauffeur dispatched)</option>
+                        <option value="Confirmed">Confirmed (Chauffeur queued)</option>
+                        <option value="Started">Trip In Progress</option>
+                    </select>
+                </div>
+
+                <div style="background:#fffbeb; border:1px solid #fef3c7; border-radius:6px; padding:8px 10px; margin-bottom:16px; font-size:11px; color:#92400e; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">notifications_active</span>
+                    <span>An automated SMS & WhatsApp notification with driver contact and vehicle plate will be sent to the passenger.</span>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-allot-driver-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">check_circle</span>
+                        <span>Confirm Allotment</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: VIEW BOOKING & PAYMENT DETAILS (AdminLTE 3)       -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-view-booking-modal">
+    <div class="modal-dialog" style="max-width: 680px;">
+        <div class="modal-header">
+            <div>
+                <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                    <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">visibility</span>
+                    <span>Booking & Payment Details</span>
+                    <span class="admin-badge badge-primary" id="view-booking-ref-badge">ICW-00000</span>
+                </h3>
+            </div>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-view-booking-modal')">×</button>
+        </div>
+        <div class="modal-body" style="max-height: calc(85vh - 120px); overflow-y:auto; padding:16px 20px;">
+            <!-- Trip Header Banner -->
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px; margin-bottom:16px;">
+                <div>
+                    <div style="font-size:11px; text-transform:uppercase; color:#64748b; font-weight:700; letter-spacing:0.04em;">Route & Service</div>
+                    <div id="view-booking-route" style="font-size:16px; font-weight:800; color:#0f172a; margin-top:2px;">Pune → Goa</div>
+                    <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
+                        <span class="admin-badge badge-gold" id="view-booking-service-badge">CAB</span>
+                        <span class="admin-badge badge-secondary" id="view-booking-cab-type" style="display:none;">SUV</span>
+                        <span class="admin-badge badge-info" id="view-booking-trip-type">ONE-WAY</span>
+                        <span class="admin-badge badge-success" id="view-booking-status-badge">CONFIRMED</span>
+                    </div>
+                </div>
+                <div style="text-align:right;">
+                    <div style="font-size:11px; color:#64748b; font-weight:600;">Ride Start OTP</div>
+                    <div class="admin-otp-pill" id="view-booking-otp" style="font-size:16px; font-weight:800; padding:4px 10px; margin-top:3px; display:inline-block;">8492</div>
+                    <div style="font-size:10px; color:#94a3b8; margin-top:4px;" id="view-booking-date">08 Nov 2026, 01:25 PM</div>
+                </div>
+            </div>
+
+            <!-- Two-Column Information Grid -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px;">
+                <!-- Passenger & Who Booked Info Card -->
+                <div style="border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px;">
+                    <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                        <span style="display:flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:14px; color:var(--primary);">person</span>
+                            <span>Who Booked &amp; Passenger</span>
+                        </span>
+                        <a href="javascript:void(0)" id="view-booking-profile-link" style="font-size:10.5px; font-weight:700; color:var(--primary); text-decoration:underline;">View Profile</a>
+                    </div>
+                    <div style="font-size:13px; font-weight:700; color:#0f172a;" id="view-booking-customer-name">Rahul Sharma</div>
+                    <div style="font-size:11px; color:#64748b; margin-top:2px;" id="view-booking-booked-by-meta">Account: Registered User</div>
+                    <div style="font-size:12px; color:#475569; margin-top:4px;">
+                        📞 <a href="tel:" id="view-booking-customer-phone" style="color:inherit; text-decoration:none;">+91 98220 11920</a>
+                    </div>
+                    <div style="font-size:12px; color:#475569; margin-top:2px;">
+                        ✉️ <span id="view-booking-customer-email">customer@intercitywheels.com</span>
+                    </div>
+                    <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0; font-size:11.5px; color:#64748b;">
+                        <div><strong>Pickup:</strong> <span id="view-booking-pickup">Kothrud, Pune</span></div>
+                        <div style="margin-top:2px;"><strong>Drop:</strong> <span id="view-booking-drop">Candolim, Goa</span></div>
+                        <div style="margin-top:2px;"><strong>Booked At:</strong> <span id="view-booking-created-at">—</span></div>
+                        <div style="margin-top:2px;" id="view-booking-extra-meta"></div>
+                    </div>
+                </div>
+
+                <!-- Chauffeur / Allocation Card -->
+                <div style="border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px;" id="view-booking-driver-box">
+                    <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:8px; display:flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:14px; color:#16a34a;">local_taxi</span>
+                        <span>Assigned Chauffeur &amp; Allocation</span>
+                    </div>
+                    <div id="view-booking-driver-content">
+                        <!-- dynamic chauffeur or unassigned state -->
+                    </div>
+                    <div id="view-booking-allocation-meta" style="margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0; font-size:11px; color:#475569;"></div>
+                </div>
+            </div>
+
+            <!-- Financial Breakdown Card -->
+            <div style="border:1px solid #e2e8f0; border-radius:8px; padding:14px; margin-bottom:14px; background:#fafafa;">
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:10px; display:flex; justify-content:space-between;">
+                    <span style="display:flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:14px; color:var(--primary);">payments</span>
+                        <span>Payment Breakdown & Financial Audit</span>
+                    </span>
+                    <span id="view-booking-payment-badge" class="admin-badge badge-success" style="font-size:10px;">ESCROW VERIFIED</span>
+                </div>
+
+                <div style="font-size:12px; display:flex; flex-direction:column; gap:6px;">
+                    <div id="view-booking-distance-line" style="display:none; justify-content:space-between; color:#0f172a; background:#f1f5f9; padding:5px 8px; border-radius:4px; font-weight:600;">
+                        <span>Distance Audit (Booked / Actual KM):</span>
+                        <span id="view-booking-distance-text">—</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; color:#475569;">
+                        <span>Base Intercity Route Fare:</span>
+                        <span style="font-weight:600;" id="view-booking-base-fare">₹0</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; color:#475569;">
+                        <span>NHAI National Highway Toll Charges:</span>
+                        <span style="font-weight:600;" id="view-booking-toll-fare">₹0</span>
+                    </div>
+                    <div id="view-booking-extra-km-row" style="display:none; justify-content:space-between; color:#b45309;">
+                        <span id="view-booking-extra-km-label">Extra KM Overrun Charge:</span>
+                        <span style="font-weight:700;" id="view-booking-extra-km-fare">₹0</span>
+                    </div>
+                    <div id="view-booking-route-addl-row" style="display:none; justify-content:space-between; color:#0369a1;">
+                        <span id="view-booking-route-addl-label">Route Additional Charge:</span>
+                        <span style="font-weight:700;" id="view-booking-route-addl-fare">₹0</span>
+                    </div>
+                    <div id="view-booking-price-fields-row" style="display:none; justify-content:space-between; color:#7c3aed;">
+                        <span>Additional Price Fields:</span>
+                        <span style="font-weight:700;" id="view-booking-price-fields-fare">₹0</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; color:#475569;">
+                        <span>Add-on Fees (Pet / Night Stay):</span>
+                        <span style="font-weight:600;" id="view-booking-addon-fare">₹0</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; color:#16a34a;" id="view-booking-discount-row">
+                        <span>Promotional Coupon Discount:</span>
+                        <span style="font-weight:700;" id="view-booking-discount-fare">-₹0</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-size:14px; font-weight:800; color:#0f172a; border-top:1px solid #e2e8f0; padding-top:8px; margin-top:2px;">
+                        <span>Total Fare:</span>
+                        <span style="color:var(--primary);" id="view-booking-total-fare">₹0</span>
+                    </div>
+                </div>
+
+                <div style="margin-top:10px; padding:8px 10px; background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; font-size:11px; color:#64748b; display:flex; flex-direction:column; gap:4px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                        <span><strong>Payment Mode:</strong> <span id="view-booking-payment-mode">Online Escrow (Prepaid)</span></span>
+                        <span><strong>UTR / Ref:</strong> <span id="view-booking-txnid" style="font-family:monospace; font-weight:700; color:#0f172a;">TXN-1029384</span></span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                        <span><strong>Collection By:</strong> <span id="view-booking-collection-by" style="font-weight:700; color:#0f172a;">Platform</span></span>
+                        <span id="view-booking-payment-note" style="color:#475569;"></span>
+                    </div>
+                </div>
+
+                <!-- Admin UPI / Payment Confirmation Controls -->
+                <div id="view-booking-admin-verify-box" style="display:none; margin-top:10px; padding:10px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px;">
+                    <div style="font-size:11.5px; font-weight:800; color:#92400e; margin-bottom:6px;">Admin UPI UTR Verification &amp; Collection Control</div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+                        <input type="text" id="view-verify-utr-input" class="form-control" placeholder="Customer UPI UTR / Ref No." style="font-size:12px; height:32px; font-family:monospace; text-transform:uppercase;">
+                        <input type="text" id="view-verify-notes-input" class="form-control" placeholder="Admin verification note (optional)" style="font-size:12px; height:32px;">
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-xs btn-primary" onclick="verifyAdminBookingPayment('confirm_utr')">
+                            <span class="material-symbols-outlined" style="font-size:14px;">verified</span>
+                            <span>Confirm UTR &amp; Mark Paid</span>
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline" onclick="verifyAdminBookingPayment('reject_assign_driver')">
+                            <span class="material-symbols-outlined" style="font-size:14px;">local_taxi</span>
+                            <span>Assign Collection to Driver</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Payment Attempts Audit Log -->
+                <div id="view-booking-attempts-box" style="display:none; margin-top:10px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;">
+                    <div style="font-size:11px; font-weight:800; color:#334155; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px; display:flex; align-items:center; gap:5px;">
+                        <span class="material-symbols-outlined" style="font-size:14px; color:#0284c7;">history</span>
+                        <span>Payment Attempts History</span>
+                    </div>
+                    <div id="view-booking-attempts-list" style="display:flex; flex-direction:column; gap:6px; font-size:11.5px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer" style="justify-content:space-between;">
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-outline btn-sm" id="view-modal-allot-btn" onclick="openAllotDriverFromView()">
+                    <span class="material-symbols-outlined" style="font-size:14px;">local_taxi</span>
+                    <span>Allot Chauffeur</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="view-modal-edit-btn" onclick="openEditBookingFromView()">
+                    <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
+                    <span>Edit Booking</span>
+                </button>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-primary btn-sm" id="view-modal-invoice-btn" onclick="openInvoiceFromView()">
+                    <span class="material-symbols-outlined" style="font-size:14px;">receipt</span>
+                    <span>Generate Tax Invoice</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-view-booking-modal')">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: EDIT / UPDATE BOOKING (AdminLTE 3)                -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-edit-booking-modal">
+    <div class="modal-dialog" style="max-width: 650px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">edit_note</span>
+                <span>Edit Outstation Booking</span>
+                <span class="admin-badge badge-primary" id="edit-booking-ref-badge">ICW-00000</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-edit-booking-modal')">×</button>
+        </div>
+        <div class="modal-body" style="max-height: calc(85vh - 120px); overflow-y:auto; padding:16px 20px;">
+            <form id="admin-edit-booking-form" onsubmit="submitEditBooking(event)">
+                <input type="hidden" id="edit-booking-id" value="">
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:8px;">Passenger Contact Information</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-customer-name">Passenger Name</label>
+                        <input type="text" id="edit-customer-name" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-customer-phone">Mobile Phone</label>
+                        <input type="text" id="edit-customer-phone" class="form-control" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="edit-customer-email">Email Address</label>
+                    <input type="email" id="edit-customer-email" class="form-control">
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Trip Route & Addresses</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-service-type">Service Type</label>
+                        <select id="edit-service-type" class="form-control">
+                            <option value="cab">Outstation Cab</option>
+                            <option value="bus">Volvo Sleeper Berth</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-cab-type">Cab Type</label>
+                        <select id="edit-cab-type" class="form-control">
+                            <option value="">-- Auto / Unspecified --</option>
+                            @forelse(($allCarTypes ?? collect())->where('is_active', true) as $ct)
+                                <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
+                            @empty
+                                <option value="hatchback">Hatchback</option>
+                                <option value="sedan">Sedan</option>
+                                <option value="prime">Prime Sedan</option>
+                                <option value="suv">SUV</option>
+                                <option value="innova">Innova Crysta</option>
+                                <option value="tempo">Tempo Traveller</option>
+                                <option value="luxury">Luxury</option>
+                            @endforelse
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-trip-type">Trip Direction</label>
+                        <select id="edit-trip-type" class="form-control">
+                            <option value="oneway">One-Way</option>
+                            <option value="roundtrip">Round-Trip</option>
+                            <option value="airport">Airport Transfer</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="edit-route-summary">Route Summary</label>
+                    <input type="text" id="edit-route-summary" class="form-control" placeholder="e.g. Pune → Goa" required>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-pickup-location">Pickup Address</label>
+                        <input type="text" id="edit-pickup-location" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-drop-location">Drop Address</label>
+                        <input type="text" id="edit-drop-location" class="form-control" required>
+                    </div>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">KM Overrun &amp; Financial Charges Reconciliation (₹)</div>
+                <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="edit-booked-km">Booked KM</label>
+                        <input type="number" id="edit-booked-km" class="form-control" min="0" step="1" oninput="recalcEditExtraKm()">
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="edit-actual-km">Actual KM Run</label>
+                        <input type="number" id="edit-actual-km" class="form-control" min="0" step="1" oninput="recalcEditExtraKm()">
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="edit-extra-km-rate">Extra KM Rate</label>
+                        <input type="number" id="edit-extra-km-rate" class="form-control" min="0" step="0.5" oninput="recalcEditExtraKm()">
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="edit-extra-km-fare">Extra KM Fare</label>
+                        <input type="number" id="edit-extra-km-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:10px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-base-fare">Base Fare</label>
+                        <input type="number" id="edit-base-fare" class="form-control" step="1" oninput="recalcEditTotalFare()" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-toll-fare">Toll Fare</label>
+                        <input type="number" id="edit-toll-fare" class="form-control" step="1" oninput="recalcEditTotalFare()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-addon-fare">Addons</label>
+                        <input type="number" id="edit-addon-fare" class="form-control" step="1" oninput="recalcEditTotalFare()">
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-route-additional-fare">Route Additional (₹)</label>
+                        <input type="number" id="edit-route-additional-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-custom-price-fields-fare">Price Fields (₹)</label>
+                        <input type="number" id="edit-custom-price-fields-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-discount-fare">Discount</label>
+                        <input type="number" id="edit-discount-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
+                    </div>
+                </div>
+
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:12px; font-weight:600; color:#475569;">Computed Total Amount:</span>
+                    <span style="font-size:16px; font-weight:800; color:var(--primary);" id="edit-computed-total">₹0</span>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Operational Dispatch Status</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:16px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-status">Booking Status</label>
+                        <select id="edit-status" class="form-control">
+                            <option value="Requested">Requested (New)</option>
+                            <option value="Bidding">Bidding (Auction Open)</option>
+                            <option value="Confirmed">Confirmed</option>
+                            <option value="Driver Assigned">Driver Assigned</option>
+                            <option value="Started">Trip Started</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Cancelled">Cancelled</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-start-otp">Start Ride OTP</label>
+                        <input type="text" id="edit-start-otp" class="form-control" maxlength="6">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-driver-id">Assigned Chauffeur</label>
+                        <select id="edit-driver-id" class="form-control">
+                            <option value="">-- None / Unassigned --</option>
+                            @foreach($allDrivers as $d)
+                            <option value="{{ $d->id }}">{{ $d->name }} ({{ $d->vehicle_plate }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-edit-booking-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                        <span>Save Booking Changes</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADD MANUAL OUTSTATION BOOKING (AdminLTE 3)        -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-add-booking-modal">
+    <div class="modal-dialog" style="max-width: 650px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">add_circle</span>
+                <span>Create Manual Outstation Booking</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-add-booking-modal')">×</button>
+        </div>
+        <div class="modal-body" style="max-height: calc(85vh - 120px); overflow-y:auto; padding:16px 20px;">
+            <form id="admin-add-booking-form" onsubmit="submitAddBooking(event)">
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:8px;">Passenger Details</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-customer-name">Passenger Full Name *</label>
+                        <input type="text" id="add-customer-name" class="form-control" placeholder="e.g. Anand Mahindra" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-customer-phone">Mobile Phone Number *</label>
+                        <input type="text" id="add-customer-phone" class="form-control" placeholder="+91 98XXX XXXXX" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="add-customer-email">Email Address</label>
+                    <input type="email" id="add-customer-email" class="form-control" placeholder="passenger@example.com">
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Route & Fleet Selection</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-service-type">Service Type</label>
+                        <select id="add-service-type" class="form-control">
+                            <option value="cab" selected>Outstation Cab</option>
+                            <option value="bus">Luxury Sleeper Berth</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-cab-type">Cab Type</label>
+                        <select id="add-cab-type" class="form-control">
+                            <option value="">-- Auto / Unspecified --</option>
+                            @forelse(($allCarTypes ?? collect())->where('is_active', true) as $ct)
+                                <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
+                            @empty
+                                <option value="hatchback">Hatchback</option>
+                                <option value="sedan">Sedan</option>
+                                <option value="prime">Prime Sedan</option>
+                                <option value="suv">SUV</option>
+                                <option value="innova">Innova Crysta</option>
+                                <option value="tempo">Tempo Traveller</option>
+                                <option value="luxury">Luxury</option>
+                            @endforelse
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-trip-type">Trip Direction</label>
+                        <select id="add-trip-type" class="form-control" onchange="autoSuggestAddFares()">
+                            <option value="oneway" selected>One-Way Outstation</option>
+                            <option value="roundtrip">Round-Trip Outstation</option>
+                            <option value="local">Local Hourly Package</option>
+                            <option value="airport">Airport Transfer</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-from-city">From City *</label>
+                        <select id="add-from-city" class="form-control" required onchange="autoSuggestAddFares()">
+                            <option value="">Select City</option>
+                            @foreach($serviceLocations as $loc)
+                                @if($loc->is_active)
+                                    <option value="{{ $loc->name }}">{{ $loc->name }}, {{ $loc->state }}</option>
+                                @endif
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-to-city">To City *</label>
+                        <select id="add-to-city" class="form-control" required onchange="autoSuggestAddFares()">
+                            <option value="">Select City</option>
+                            @foreach($serviceLocations as $loc)
+                                @if($loc->is_active)
+                                    <option value="{{ $loc->name }}">{{ $loc->name }}, {{ $loc->state }}</option>
+                                @endif
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-pickup-location">Detailed Pickup Location *</label>
+                        <input type="text" id="add-pickup-location" class="form-control" placeholder="e.g. Pune Airport Terminal 1" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-drop-location">Detailed Drop Location *</label>
+                        <input type="text" id="add-drop-location" class="form-control" placeholder="e.g. Calangute Beach, Goa" required>
+                    </div>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Pricing & Surcharges (₹)</div>
+                <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-base-fare">Base Fare *</label>
+                        <input type="number" id="add-base-fare" class="form-control" value="6500" step="1" oninput="recalcAddTotalFare()" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-toll-fare">Toll Fare</label>
+                        <input type="number" id="add-toll-fare" class="form-control" value="480" step="1" oninput="recalcAddTotalFare()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-addon-fare">Addon Fee</label>
+                        <input type="number" id="add-addon-fare" class="form-control" value="0" step="1" oninput="recalcAddTotalFare()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-discount-fare">Discount</label>
+                        <input type="number" id="add-discount-fare" class="form-control" value="0" step="1" oninput="recalcAddTotalFare()">
+                    </div>
+                </div>
+
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:12px; font-weight:600; color:#475569;">Calculated Total Fare:</span>
+                    <span style="font-size:16px; font-weight:800; color:var(--primary);" id="add-computed-total">₹6,980</span>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Chauffeur Allotment (Optional)</div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <select id="add-driver-id" class="form-control">
+                        <option value="">-- Allot Later / Unassigned --</option>
+                        @foreach($allDrivers as $d)
+                        <option value="{{ $d->id }}">{{ $d->name }} — {{ $d->vehicle_model }} ({{ $d->vehicle_plate }})</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-add-booking-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">add_circle</span>
+                        <span>Create & Dispatch Booking</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
+
+<!-- ======================================================== -->
+<!-- MODAL: FINAL GST TAX INVOICE (Printable / PDF)          -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-invoice-modal">
+    <div class="modal-dialog invoice-modal-dialog" style="max-width: 760px; width: 95%;">
+        <div class="modal-header invoice-no-print">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">receipt</span>
+                <span>GST Tax Invoice Preview</span>
+            </h3>
+            <div style="display:flex; align-items:center; gap:8px;">
+                @if($userRole === 'admin')
+                <button type="button" class="btn btn-sm btn-outline" onclick="closeModal('admin-invoice-modal'); openAdminInvoiceTemplateEditor();" title="Customize Invoice Template">
+                    <span class="material-symbols-outlined" style="font-size:16px;">tune</span>
+                    <span>Edit Template</span>
+                </button>
+                @endif
+                <button type="button" class="btn btn-sm btn-primary" onclick="printAdminInvoice()">
+                    <span class="material-symbols-outlined" style="font-size:16px;">print</span>
+                    <span>Print / Save PDF</span>
+                </button>
+                <button type="button" class="modal-close-btn" onclick="closeModal('admin-invoice-modal')">×</button>
+            </div>
+        </div>
+        <div class="modal-body" style="max-height: calc(88vh - 120px); overflow-y:auto; padding:20px; background:#f1f5f9;">
+            <!-- Official Invoice Canvas (Printable Area) -->
+            <div class="invoice-paper-card" id="invoice-printable-area" data-invoice-style="{{ $invStyle ?? 'classic_gst' }}" style="--inv-accent: {{ $invAccent ?? '#d49b4c' }};">
+                <!-- Header: Company & Tax Identity -->
+                <div class="invoice-header-row">
+                    <div class="invoice-brand">
+                        <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                            <span style="font-size:22px;">🚗</span>
+                            <span class="invoice-company-name" id="inv-brand-name">INTERCITY WHEELS</span>
+                        </div>
+                        <div class="invoice-company-legal" id="inv-company-legal">IntercityWheels Mobility Services Pvt. Ltd.</div>
+                        <div class="invoice-company-sub" id="inv-company-address">Regd. Office: Floor 4, Tech Vista Towers, Senapati Bapat Road, Pune - 411016</div>
+                        <div class="invoice-company-sub"><strong>GSTIN:</strong> <span id="inv-gstin">27AAACI9912K1Z8</span> &nbsp;|&nbsp; <strong>SAC Code:</strong> <span id="inv-sac-code">996412 (Passenger Transport)</span></div>
+                        <div class="invoice-company-sub">Helpline: <span id="inv-support-phone">700 3434 088</span> &nbsp;|&nbsp; <span id="inv-support-email">billing@intercitywheels.com</span></div>
+                    </div>
+                    <div class="invoice-meta-box">
+                        <div class="invoice-badge-title" id="inv-badge-title">TAX INVOICE</div>
+                        <div class="invoice-meta-item"><strong>Invoice No:</strong> <span id="inv-doc-number">INV-2026-ICW-00000</span></div>
+                        <div class="invoice-meta-item"><strong>Invoice Date:</strong> <span id="inv-doc-date">08 Nov 2026</span></div>
+                        <div class="invoice-meta-item"><strong>Booking Ref:</strong> <span id="inv-booking-ref" style="font-family:monospace; font-weight:700;">ICW-00000</span></div>
+                        <div class="invoice-meta-item"><strong>Place of Supply:</strong> <span id="inv-place-of-supply">Maharashtra (27)</span></div>
+                    </div>
+                </div>
+
+                <hr class="invoice-divider">
+
+                <!-- Billed To & Chauffeur Details Grid -->
+                <div class="invoice-parties-grid">
+                    <div class="invoice-party-col">
+                        <div class="invoice-section-heading">Billed To (Passenger)</div>
+                        <div class="invoice-party-name" id="inv-customer-name">Rahul Sharma</div>
+                        <div class="invoice-party-detail">Phone: <span id="inv-customer-phone">+91 98220 11920</span></div>
+                        <div class="invoice-party-detail">Email: <span id="inv-customer-email">customer@intercitywheels.com</span></div>
+                        <div class="invoice-party-detail" style="margin-top:4px;">
+                            <strong>Pickup:</strong> <span id="inv-pickup-address">Baner, Pune</span>
+                        </div>
+                        <div class="invoice-party-detail">
+                            <strong>Drop:</strong> <span id="inv-drop-address">Panjim, Goa</span>
+                        </div>
+                    </div>
+                    <div class="invoice-party-col">
+                        <div class="invoice-section-heading">Trip & Chauffeur Manifest</div>
+                        <div class="invoice-party-detail"><strong>Service:</strong> <span id="inv-service-type">Outstation Cab (One-Way)</span></div>
+                        <div class="invoice-party-detail"><strong>Route:</strong> <span id="inv-route">Pune → Goa</span></div>
+                        <div class="invoice-party-detail"><strong>Trip Date:</strong> <span id="inv-travel-date">Scheduled Departure</span></div>
+                        <div class="invoice-party-detail" style="margin-top:4px;">
+                            <strong>Chauffeur:</strong> <span id="inv-driver-name">Ramesh Patil</span>
+                        </div>
+                        <div class="invoice-party-detail">
+                            <strong>Vehicle:</strong> <span id="inv-vehicle-details">Toyota Innova Crysta (MH 12 QX 4920)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Itemized Invoice Table -->
+                <table class="invoice-table">
+                    <thead>
+                        <tr>
+                            <th style="width:40px;">#</th>
+                            <th>Description of Service</th>
+                            <th style="text-align:center;">HSN / SAC</th>
+                            <th style="text-align:right;">Amount (₹)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="inv-items-tbody">
+                        <tr>
+                            <td>1</td>
+                            <td>
+                                <strong>Intercity Passenger Transport Service</strong>
+                                <div style="font-size:10.5px; color:#64748b;">Outstation travel route fare</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">996412</td>
+                            <td style="text-align:right; font-weight:600;" id="inv-row-base">₹0.00</td>
+                        </tr>
+                        <tr>
+                            <td>2</td>
+                            <td>
+                                <strong>National Highway Fastag Toll Charges</strong>
+                                <div style="font-size:10.5px; color:#64748b;">NHAI electronic toll plaza transit charges</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">996412</td>
+                            <td style="text-align:right; font-weight:600;" id="inv-row-toll">₹0.00</td>
+                        </tr>
+                        <tr id="inv-extra-km-row" style="display:none;">
+                            <td>•</td>
+                            <td>
+                                <strong>Extra KM Overrun Charges</strong>
+                                <div style="font-size:10.5px; color:#64748b;" id="inv-extra-km-meta">Additional distance run beyond booked package</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">996412</td>
+                            <td style="text-align:right; font-weight:600;" id="inv-row-extra-km">₹0.00</td>
+                        </tr>
+                        <tr id="inv-route-addl-row" style="display:none;">
+                            <td>•</td>
+                            <td>
+                                <strong id="inv-route-addl-title">Route Additional Charge</strong>
+                                <div style="font-size:10.5px; color:#64748b;">Corridor-specific additional charge</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">996412</td>
+                            <td style="text-align:right; font-weight:600;" id="inv-row-route-addl">₹0.00</td>
+                        </tr>
+                        <tr id="inv-price-fields-row" style="display:none;">
+                            <td>•</td>
+                            <td>
+                                <strong>Additional Price Fields / Conditional Surcharges</strong>
+                                <div style="font-size:10.5px; color:#64748b;">Applicable route &amp; booking type charges</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">996412</td>
+                            <td style="text-align:right; font-weight:600;" id="inv-row-price-fields">₹0.00</td>
+                        </tr>
+                        <tr id="inv-addon-row">
+                            <td>3</td>
+                            <td>
+                                <strong>Special Surcharges / Add-on Allowance</strong>
+                                <div style="font-size:10.5px; color:#64748b;">Pet sanitization & driver night stay allowance</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">996412</td>
+                            <td style="text-align:right; font-weight:600;" id="inv-row-addon">₹0.00</td>
+                        </tr>
+                        <tr id="inv-discount-row">
+                            <td>4</td>
+                            <td>
+                                <strong style="color:#16a34a;">Less: Promotional Discount Coupon</strong>
+                                <div style="font-size:10.5px; color:#16a34a;">Platform promotional deduction applied</div>
+                            </td>
+                            <td style="text-align:center; font-family:monospace;">—</td>
+                            <td style="text-align:right; font-weight:700; color:#16a34a;" id="inv-row-discount">-₹0.00</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Summary & Tax Totals -->
+                <div class="invoice-summary-row">
+                    <div class="invoice-stamp-col">
+                        <div class="invoice-paid-stamp" id="inv-paid-stamp-box">
+                            <span class="material-symbols-outlined" style="font-size:18px;">verified</span>
+                            <span id="inv-paid-stamp-text">PAID IN FULL</span>
+                        </div>
+                        <div style="font-size:10.5px; color:#64748b; margin-top:6px;">
+                            <strong>Payment Mode:</strong> <span id="inv-payment-mode-text">Online Escrow (Prepaid)</span><br>
+                            <strong>Ref:</strong> <span id="inv-txn-ref">TXN-0000000</span><br>
+                            <span id="inv-otp-line"><strong>Start OTP:</strong> <span id="inv-start-otp" class="admin-otp-pill">0000</span></span>
+                        </div>
+                    </div>
+
+                    <div class="invoice-calc-col">
+                        <div class="inv-calc-line">
+                            <span>Subtotal (Taxable Value):</span>
+                            <span id="inv-subtotal">₹0.00</span>
+                        </div>
+                        <div class="inv-calc-line">
+                            <span id="inv-cgst-label">CGST (2.5%):</span>
+                            <span id="inv-cgst">₹0.00</span>
+                        </div>
+                        <div class="inv-calc-line">
+                            <span id="inv-sgst-label">SGST (2.5%):</span>
+                            <span id="inv-sgst">₹0.00</span>
+                        </div>
+                        <div class="inv-calc-line inv-grand-total">
+                            <span>Net Total Invoice Value:</span>
+                            <span id="inv-grand-total">₹0.00</span>
+                        </div>
+                        <div class="inv-amount-words" id="inv-amount-in-words">
+                            (Rupees Zero Only)
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Signatory & Compliance Note -->
+                <div class="invoice-footer-row">
+                    <div class="invoice-notes">
+                        <div style="font-weight:700; color:#334155;">Terms & Conditions:</div>
+                        <div id="inv-terms-list">
+                            <div>1. This is a computer-generated tax invoice and complies with Section 31 of CGST Act 2017.</div>
+                            <div>2. All tolls and state border permits are included per the scheduled booking agreement.</div>
+                            <div>3. Disputes are subject to Pune, Maharashtra jurisdiction.</div>
+                        </div>
+                    </div>
+                    <div class="invoice-signatory">
+                        <div class="signatory-stamp">
+                            <span class="material-symbols-outlined" style="color:var(--inv-accent); font-size:28px;">verified_user</span>
+                        </div>
+                        <div id="inv-signatory-name" style="font-weight:700; font-size:11.5px; color:#0f172a;">IntercityWheels Mobility Services</div>
+                        <div id="inv-signatory-label" style="font-size:10px; color:#64748b;">Authorized Signatory</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer invoice-no-print" style="justify-content:space-between;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('admin-invoice-modal')">Close Preview</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="printAdminInvoice()">
+                <span class="material-symbols-outlined" style="font-size:15px;">print</span>
+                <span>Print / Download Tax Invoice</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+@if($userRole === 'admin')
+<!-- ======================================================== -->
+<!-- MODAL: ADD REGISTERED USER / DRIVER (AdminLTE 3)        -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-add-user-modal">
+    <div class="modal-dialog" style="max-width: 580px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">person_add</span>
+                <span>Register New User or Chauffeur Partner</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-add-user-modal')">×</button>
+        </div>
+        <div class="modal-body" style="max-height: calc(85vh - 120px); overflow-y:auto; padding:16px 20px;">
+            <form id="admin-add-user-form" onsubmit="submitAddUser(event)">
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="add-user-role">Account Role *</label>
+                    <select id="add-user-role" class="form-control" onchange="toggleAddDriverFields(this.value)">
+                        <option value="customer" selected>Customer (Traveler / Passenger)</option>
+                        <option value="driver">Driver Partner (Commercial Chauffeur)</option>
+                        <option value="admin">Platform Administrator (Operations Super Admin)</option>
+                    </select>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-user-name">Full Name *</label>
+                        <input type="text" id="add-user-name" class="form-control" placeholder="e.g. Sunil Gavaskar" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-user-phone">Mobile Phone *</label>
+                        <input type="text" id="add-user-phone" class="form-control" placeholder="+91 98XXX XXXXX" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="add-user-email">Email Address *</label>
+                        <input type="email" id="add-user-email" class="form-control" placeholder="user@example.com" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="add-user-password">Initial Password</label>
+                        <input type="password" id="add-user-password" class="form-control" placeholder="Default: password123">
+                    </div>
+                </div>
+
+                <!-- Driver-Specific Fleet Fields (Visible only when role is Driver) -->
+                <div id="add-user-driver-fleet-group" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; margin-bottom:14px;">
+                    <div style="font-size:11px; font-weight:700; color:#15803d; text-transform:uppercase; margin-bottom:8px; display:flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">local_taxi</span>
+                        <span>Partner Fleet & Vehicle Details</span>
+                    </div>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                        <div class="form-group">
+                            <label class="form-label" for="add-driver-vehicle-model">Vehicle Model</label>
+                            <input type="text" id="add-driver-vehicle-model" class="form-control" placeholder="e.g. Maruti Suzuki Ertiga">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="add-driver-vehicle-plate">Registration Plate #</label>
+                            <input type="text" id="add-driver-vehicle-plate" class="form-control" placeholder="e.g. MH 12 AB 1234">
+                        </div>
+                    </div>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                        <div class="form-group">
+                            <label class="form-label" for="add-driver-category">Fleet Category</label>
+                            <select id="add-driver-category" class="form-control">
+                                <option value="sedan">Sedan (Dzire / Etios)</option>
+                                <option value="suv" selected>SUV (Innova / Ertiga)</option>
+                                <option value="prime">Prime Sedan (City / Ciaz)</option>
+                                <option value="luxury">Luxury (BMW / Mercedes)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="add-driver-licence">Driving Licence Number</label>
+                            <input type="text" id="add-driver-licence" class="form-control" placeholder="e.g. WB-0120180012345" style="text-transform:uppercase; font-family:monospace;">
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-add-user-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">check</span>
+                        <span>Register Account</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: EDIT REGISTERED USER (AdminLTE 3)                 -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-edit-user-modal">
+    <div class="modal-dialog" style="max-width: 540px;">
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">edit</span>
+                <span>Edit User Account</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-edit-user-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-edit-user-form" onsubmit="submitEditUser(event)">
+                <input type="hidden" id="edit-user-id" value="">
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="edit-user-role">Account Role &amp; Access Level *</label>
+                    <select id="edit-user-role" class="form-control">
+                        <option value="customer">Customer (Traveler / Passenger)</option>
+                        <option value="driver">Driver Partner (Commercial Chauffeur)</option>
+                        <option value="admin">Platform Administrator (Operations Super Admin)</option>
+                    </select>
+                    <small style="display:block; margin-top:4px; font-size:11px; color:#64748b;">Granting <strong>Driver</strong> provisions a verified chauffeur profile automatically; <strong>Admin</strong> grants full platform access.</small>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="edit-user-name">Full Name *</label>
+                    <input type="text" id="edit-user-name" class="form-control" required>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="edit-user-email">Email Address *</label>
+                        <input type="email" id="edit-user-email" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="edit-user-phone">Mobile Phone *</label>
+                        <input type="text" id="edit-user-phone" class="form-control" required>
+                    </div>
+                </div>
+
+                <div class="form-group" id="edit-driver-licence-group" style="display:none; margin-bottom:12px;">
+                    <label class="form-label" for="edit-driver-licence">Driving Licence Number</label>
+                    <input type="text" id="edit-driver-licence" class="form-control" placeholder="e.g. WB-0120180012345" style="text-transform:uppercase; font-family:monospace;">
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label" for="edit-user-password">Reset Password (Optional)</label>
+                    <input type="password" id="edit-user-password" class="form-control" placeholder="Leave blank to keep existing password">
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteUserAccount()" style="color:#ef4444; border-color:#fca5a5;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                        <span>Delete Account</span>
+                    </button>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-edit-user-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Changes</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: VIEW USER DETAILS & ACTIVITY (AdminLTE 3)         -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-view-user-modal">
+    <div class="modal-dialog" style="max-width: 580px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">badge</span>
+                <span>User Profile & Activity Overview</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-view-user-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <div style="display:flex; align-items:center; gap:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px; margin-bottom:16px;">
+                <div style="font-size:36px; width:52px; height:52px; border-radius:50%; background:#ffffff; border:1px solid #cbd5e1; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;" id="view-user-avatar">
+                    👤
+                </div>
+                <div style="flex:1;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:16px; font-weight:800; color:#0f172a;" id="view-user-name">User Name</span>
+                        <span class="admin-badge badge-primary" id="view-user-role-badge">CUSTOMER</span>
+                    </div>
+                    <div style="font-size:12px; color:#64748b; margin-top:2px;">
+                        <span id="view-user-email">email@example.com</span> &bull; 
+                        <a href="tel:" id="view-user-phone" style="color:inherit; text-decoration:none;">+91 98XXX XXXXX</a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Driver Card (if applicable) -->
+            <div id="view-user-driver-card" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:12px 14px; margin-bottom:16px; font-size:12px;">
+                <div style="font-weight:700; color:#166534; font-size:11px; text-transform:uppercase; margin-bottom:6px;">Chauffeur Fleet Profile</div>
+                <div style="color:#0f172a; font-weight:700;" id="view-user-driver-vehicle">Toyota Innova Crysta</div>
+                <div style="color:#15803d; margin-top:2px;">
+                    Plate: <strong id="view-user-driver-plate">MH 12 QX 4920</strong> &bull; 
+                    Licence: <strong id="view-user-driver-licence" style="font-family:monospace;">—</strong> &bull; 
+                    Wallet: <strong id="view-user-driver-wallet">₹14,500</strong> &bull; 
+                    Rating: <strong id="view-user-driver-rating">★4.90</strong>
+                </div>
+            </div>
+
+            <!-- Activity Summary -->
+            <div style="border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; font-size:12px; margin-bottom:12px;">
+                <div style="font-weight:700; color:#64748b; font-size:10.5px; text-transform:uppercase; margin-bottom:8px;">Recent Trips & Bookings Activity</div>
+                <div id="view-user-activity-content" style="color:#475569;">
+                    Loading activity...
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;">
+            <button type="button" class="btn btn-outline btn-sm" id="view-user-edit-btn" onclick="openEditUserFromView()">
+                <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
+                <span>Edit User</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-view-user-modal')">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADD / EDIT SERVICE LOCATION (Admin)               -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-location-modal">
+    <div class="modal-dialog" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">pin_drop</span>
+                <span id="admin-location-modal-title">Service Location Setup</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-location-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-location-form" onsubmit="saveAdminLocation(event)">
+                <input type="hidden" id="admin-loc-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-loc-name">City / Hub Name *</label>
+                        <input type="text" id="admin-loc-name" class="form-control" placeholder="e.g. Pune, Goa, Mumbai" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-loc-state">State / Region *</label>
+                        <input type="text" id="admin-loc-state" class="form-control" placeholder="e.g. Maharashtra" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-loc-lat">Latitude *</label>
+                        <input type="number" step="0.0000001" id="admin-loc-lat" class="form-control" placeholder="18.5204" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-loc-lng">Longitude *</label>
+                        <input type="number" step="0.0000001" id="admin-loc-lng" class="form-control" placeholder="73.8567" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label" for="admin-loc-airport">Airport Code (Optional)</label>
+                    <input type="text" id="admin-loc-airport" class="form-control" placeholder="e.g. PNQ, BOM, GOI" style="text-transform:uppercase;">
+                </div>
+
+                <div style="display:flex; gap:18px; margin-bottom:16px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-loc-has-airport" checked>
+                        <span>Airport Taxi Drop Available</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-loc-active" checked>
+                        <span>Active for Customer Booking</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-location-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                        <span>Save Location</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADD / EDIT BERTH ROUTE (Admin)                    -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-berth-route-modal">
+    <div class="modal-dialog" style="max-width: 580px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">directions_bus</span>
+                <span id="admin-broute-modal-title">Berth Route & Sleeper Schedule</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-berth-route-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-berth-route-form" onsubmit="saveAdminBerthRoute(event)">
+                <input type="hidden" id="admin-broute-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-from">Origin City *</label>
+                        <input type="text" id="admin-broute-from" class="form-control" placeholder="e.g. Pune" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-to">Destination City *</label>
+                        <input type="text" id="admin-broute-to" class="form-control" placeholder="e.g. Goa" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-operator">Transit Operator *</label>
+                        <input type="text" id="admin-broute-operator" class="form-control" placeholder="e.g. Intercity Express" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-coach">Coach / Car Code *</label>
+                        <input type="text" id="admin-broute-coach" class="form-control" placeholder="e.g. 8092, 5510" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-broute-vehicle">Vehicle / Coach Model *</label>
+                    <input type="text" id="admin-broute-vehicle" class="form-control" placeholder="e.g. Volvo Multi-Axle AC Sleeper, Force Urbania 7-Berth Van" required>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-dept">Departure Time *</label>
+                        <input type="text" id="admin-broute-dept" class="form-control" placeholder="e.g. 09:30 PM" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-arr">Arrival Time *</label>
+                        <input type="text" id="admin-broute-arr" class="form-control" placeholder="e.g. 06:45 AM" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-price">Base Berth Fare (₹) *</label>
+                        <input type="number" id="admin-broute-price" class="form-control" placeholder="850" required min="50">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-broute-total-berths">Total Berths *</label>
+                        <input type="number" id="admin-broute-total-berths" class="form-control" placeholder="30" required min="1">
+                    </div>
+                </div>
+
+                <div style="margin-bottom:16px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-broute-active" checked>
+                        <span>Active for Passenger Booking</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-berth-route-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                        <span>Save Berth Route</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADD / EDIT VEHICLE BERTH (Admin)                  -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-berth-modal">
+    <div class="modal-dialog" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">airline_seat_recline_extra</span>
+                <span id="admin-berth-modal-title">Customise Vehicle Berth</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-berth-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-berth-form" onsubmit="saveAdminBerth(event)">
+                <input type="hidden" id="admin-berth-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-berth-coach">Vehicle / Coach Code *</label>
+                        <input type="text" id="admin-berth-coach" class="form-control" placeholder="e.g. 8092, 5510, 9104" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-berth-operator">Operator Name *</label>
+                        <input type="text" id="admin-berth-operator" class="form-control" placeholder="e.g. Intercity Express" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-berth-num">Berth Number / Code *</label>
+                        <input type="text" id="admin-berth-num" class="form-control" placeholder="e.g. L1, U2, B3, S4" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-berth-deck">Deck Level *</label>
+                        <select id="admin-berth-deck" class="form-control">
+                            <option value="lower">Lower Deck</option>
+                            <option value="upper">Upper Deck</option>
+                            <option value="single">Single Cabin / Van</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-berth-type">Berth Type *</label>
+                        <select id="admin-berth-type" class="form-control">
+                            <option value="window">Window Berth</option>
+                            <option value="aisle">Aisle Berth</option>
+                            <option value="sleeper">Single Sleeper</option>
+                            <option value="double_sleeper">Double Sleeper</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-berth-price">Fare (₹) *</label>
+                        <input type="number" id="admin-berth-price" class="form-control" placeholder="850" required min="50">
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:18px; margin-bottom:16px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-berth-ladies">
+                        <span>Ladies Reserved Quota</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-berth-booked">
+                        <span>Marked as Booked</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-berth-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                        <span>Save Berth</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: EDIT DRIVER VEHICLE & APPROVAL STATUS (Admin)     -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-vehicle-modal">
+    <div class="modal-dialog" style="max-width: 600px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">no_crash</span>
+                <span>Edit Vehicle & Approval Status</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-vehicle-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-vehicle-form" onsubmit="saveAdminVehicle(event)">
+                <input type="hidden" id="admin-veh-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-driver-name">Driver Partner Name *</label>
+                        <input type="text" id="admin-veh-driver-name" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-driver-phone">Driver Phone *</label>
+                        <input type="text" id="admin-veh-driver-phone" class="form-control" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-model">Vehicle Make & Model *</label>
+                        <input type="text" id="admin-veh-model" class="form-control" placeholder="e.g. Toyota Innova Crysta" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-plate">License Plate Number *</label>
+                        <input type="text" id="admin-veh-plate" class="form-control" placeholder="e.g. MH 12 QX 4920" style="text-transform:uppercase;" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-category">Fleet Class *</label>
+                        <select id="admin-veh-category" class="form-control">
+                            <option value="sedan">Comfort Sedan</option>
+                            <option value="prime">Prime Sedan</option>
+                            <option value="suv">Executive SUV</option>
+                            <option value="luxury">Luxury Class</option>
+                            <option value="sleeper_van">Sleeper Berth Van</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-seats">Seats *</label>
+                        <input type="number" id="admin-veh-seats" class="form-control" min="2" max="60" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-berths">Berths Fitted</label>
+                        <input type="number" id="admin-veh-berths" class="form-control" min="0" max="40" value="0">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-coach">Coach Code (If Berth Fitted)</label>
+                        <input type="text" id="admin-veh-coach" class="form-control" placeholder="e.g. 5510">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-year">Model Year</label>
+                        <input type="text" id="admin-veh-year" class="form-control" placeholder="2023">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-fuel">Fuel Type</label>
+                        <select id="admin-veh-fuel" class="form-control">
+                            <option value="Diesel">Diesel</option>
+                            <option value="Petrol">Petrol</option>
+                            <option value="EV">Electric (EV)</option>
+                            <option value="CNG">CNG</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-veh-rc">Registration Certificate (RC) Number</label>
+                    <input type="text" id="admin-veh-rc" class="form-control" placeholder="e.g. RC-MH12-984129">
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-veh-status">Admin Approval Status *</label>
+                        <select id="admin-veh-status" class="form-control" style="font-weight:700;">
+                            <option value="Pending">⏳ Pending Approval</option>
+                            <option value="Approved">✅ Approved & Active</option>
+                            <option value="Rejected">❌ Rejected</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:10px;">
+                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                            <input type="checkbox" id="admin-veh-active">
+                            <span>Active in Fleet System</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label" for="admin-veh-notes">Admin Verification Notes / Rejection Reason</label>
+                    <textarea id="admin-veh-notes" class="form-control" rows="2" placeholder="e.g. Verified commercial permit and insurance"></textarea>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteVehicleFromModal()" style="color:#ef4444; border-color:#fca5a5;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                        <span>Delete Vehicle</span>
+                    </button>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-vehicle-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Changes</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
+
+@if($userRole === 'driver' || $userRole === 'admin')
+<!-- ======================================================== -->
+<!-- MODAL: DRIVER LIST / REGISTER NEW VEHICLE               -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="driver-list-vehicle-modal">
+    <div class="modal-dialog" style="max-width: 560px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">garage</span>
+                <span>Register Vehicle for Outstation Service</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('driver-list-vehicle-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:12px; color:#92400e; display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="font-size:18px;">info</span>
+                <span>New vehicle listings will be set to <strong>Pending Approval</strong> until verified by platform operations.</span>
+            </div>
+
+            <form id="driver-list-vehicle-form" onsubmit="submitDriverNewVehicle(event)">
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-model">Vehicle Make & Model *</label>
+                        <input type="text" id="driver-new-veh-model" class="form-control" placeholder="e.g. Toyota Innova Crysta, Maruti Ertiga" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-plate">License Plate Number *</label>
+                        <input type="text" id="driver-new-veh-plate" class="form-control" placeholder="MH 12 AB 1234" style="text-transform:uppercase;" required>
+                    </div>
+                </div>
+
+                <div class="driver-modal-grid-3" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-category">Fleet Class *</label>
+                        <select id="driver-new-veh-category" class="form-control">
+                            <option value="suv" selected>Executive SUV</option>
+                            <option value="sedan">Comfort Sedan</option>
+                            <option value="prime">Prime Sedan</option>
+                            <option value="luxury">Luxury Class</option>
+                            <option value="sleeper_van">Sleeper Berth Van</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-seats">Seats *</label>
+                        <input type="number" id="driver-new-veh-seats" class="form-control" value="6" min="2" max="60" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-berths">Berths (If Fitted)</label>
+                        <input type="number" id="driver-new-veh-berths" class="form-control" value="0" min="0" max="40">
+                    </div>
+                </div>
+
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-fuel">Fuel Type *</label>
+                        <select id="driver-new-veh-fuel" class="form-control">
+                            <option value="Diesel" selected>Diesel</option>
+                            <option value="Petrol">Petrol</option>
+                            <option value="EV">Electric (EV)</option>
+                            <option value="CNG">CNG</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-new-veh-year">Manufacturing Year *</label>
+                        <input type="text" id="driver-new-veh-year" class="form-control" value="2023" required>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label" for="driver-new-veh-rc">Registration Certificate (RC Number) *</label>
+                    <input type="text" id="driver-new-veh-rc" class="form-control" placeholder="e.g. RC-MH12-123456" required>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('driver-list-vehicle-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">send</span>
+                        <span>Submit for Admin Approval</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: DRIVER EDIT PROFILE                               -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="driver-edit-profile-modal">
+    <div class="modal-dialog" style="max-width: 560px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">badge</span>
+                <span>Edit Chauffeur Profile & Fleet</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('driver-edit-profile-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:18px 20px;">
+            <form id="driver-edit-profile-form" onsubmit="saveDriverProfile(event)">
+                <!-- Avatar Emoji Selector -->
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label">Profile Avatar / Chauffeur Icon</label>
+                    <input type="hidden" id="driver-edit-avatar" value="{{ $driverProfile->avatar ?? '👨🏽‍✈️' }}">
+                    <div class="avatar-picker-grid">
+                        @php
+                            $avatars = ['👨🏽‍✈️', '👨🏻‍✈️', '👩🏽‍✈️', '👩🏻‍✈️', '🚗', '🚘', '🚙', '⭐'];
+@endphp
+                        @foreach($avatars as $av)
+                            <div class="avatar-option {{ ($driverProfile->avatar ?? '👨🏽‍✈️') === $av ? 'active' : '' }}" onclick="selectDriverAvatar('{{ $av }}')">
+                                {{ $av }}
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-name">Full Name *</label>
+                        <input type="text" id="driver-edit-name" class="form-control" value="{{ $driverProfile->name ?? 'Ramesh Patil' }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-phone">Phone Number *</label>
+                        <input type="text" id="driver-edit-phone" class="form-control" value="{{ $driverProfile->phone ?? '+91 98765 43210' }}" required>
+                    </div>
+                </div>
+
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-email">Account Email (Fetched from Profile)</label>
+                        <input type="email" id="driver-edit-email" class="form-control" value="{{ Auth::user()?->email ?? '' }}" placeholder="driver@example.com">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-licence">Driving Licence Number</label>
+                        <input type="text" id="driver-edit-licence" class="form-control" value="{{ $driverProfile->driving_licence_number ?? '' }}" placeholder="e.g. WB-0120180012345" style="text-transform:uppercase; font-family:monospace;">
+                    </div>
+                </div>
+
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-model">Primary Vehicle Model *</label>
+                        <input type="text" id="driver-edit-model" class="form-control" value="{{ $driverProfile->vehicle_model ?? 'Toyota Innova Crysta' }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-plate">License Plate Number *</label>
+                        <input type="text" id="driver-edit-plate" class="form-control" value="{{ $driverProfile->vehicle_plate ?? 'MH 12 QX 4920' }}" style="text-transform:uppercase;" required>
+                    </div>
+                </div>
+
+                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:16px;">
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-category">Fleet Class *</label>
+                        <select id="driver-edit-category" class="form-control">
+                            <option value="suv" {{ strtolower($driverProfile->fleet_category ?? '') === 'suv' ? 'selected' : '' }}>Executive SUV</option>
+                            <option value="sedan" {{ strtolower($driverProfile->fleet_category ?? '') === 'sedan' ? 'selected' : '' }}>Comfort Sedan</option>
+                            <option value="prime" {{ strtolower($driverProfile->fleet_category ?? '') === 'prime' ? 'selected' : '' }}>Prime Sedan</option>
+                            <option value="luxury" {{ strtolower($driverProfile->fleet_category ?? '') === 'luxury' ? 'selected' : '' }}>Luxury Class</option>
+                            <option value="sleeper_van" {{ strtolower($driverProfile->fleet_category ?? '') === 'sleeper_van' ? 'selected' : '' }}>Sleeper Berth Van</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="driver-edit-city">Base Hub / City</label>
+                        <input type="text" id="driver-edit-city" class="form-control" value="{{ $driverProfile->city ?? 'Pune & Mumbai Hub' }}">
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('driver-edit-profile-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="driver-save-profile-btn">
+                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                        <span>Save Profile Changes</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN PROCESS DRIVER PAYOUT REQUEST               -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-process-payout-modal">
+    <div class="modal-dialog" style="max-width: 480px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">account_balance_wallet</span>
+                <span>Process Driver Payout Request</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-process-payout-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:18px 20px;">
+            <input type="hidden" id="admin-payout-req-id" value="">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:14px; font-size:12.5px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span style="color:#64748b;">Request Ref</span>
+                    <strong id="admin-payout-req-ref" style="font-family:monospace;">—</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span style="color:#64748b;">Driver</span>
+                    <strong id="admin-payout-req-driver">—</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span style="color:#64748b;">Amount</span>
+                    <strong id="admin-payout-req-amount" style="color:#15803d; font-size:15px;">₹0</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between;">
+                    <span style="color:#64748b;">Destination</span>
+                    <strong id="admin-payout-req-dest" style="text-align:right;">—</strong>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:10px;">
+                <label class="form-label" for="admin-payout-txn-ref">Transfer Reference / UTR / IMPS Ref (Required for Manual Mode)</label>
+                <input type="text" id="admin-payout-txn-ref" class="form-control" placeholder="e.g. IMPS4321987654 or UPIUTR12345" style="font-family:monospace; text-transform:uppercase;">
+            </div>
+            <div class="form-group" style="margin-bottom:14px;">
+                <label class="form-label" for="admin-payout-notes">Admin Notes / Rejection Reason</label>
+                <input type="text" id="admin-payout-notes" class="form-control" placeholder="Optional note or rejection reason">
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <button type="button" class="btn btn-primary" style="min-height:42px; justify-content:center;" onclick="submitAdminProcessPayout('approve_manual')">
+                    <span class="material-symbols-outlined" style="font-size:17px;">check_circle</span>
+                    <span>Approve &amp; Record Manual Payout</span>
+                </button>
+                <button type="button" class="btn btn-outline" style="min-height:42px; justify-content:center; border-color:#0284c7; color:#0284c7;" onclick="submitAdminProcessPayout('approve_gateway')">
+                    <span class="material-symbols-outlined" style="font-size:17px;">bolt</span>
+                    <span>Approve &amp; Pay via Payment Gateway API</span>
+                </button>
+                <button type="button" class="btn btn-outline-danger" style="min-height:40px; justify-content:center;" onclick="submitAdminProcessPayout('reject')">
+                    <span class="material-symbols-outlined" style="font-size:17px;">cancel</span>
+                    <span>Reject &amp; Refund to Driver Wallet</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: DRIVER ITEM DETAILS SCREEN                        -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="driver-item-details-modal">
+    <div class="modal-dialog" style="max-width: 480px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;" id="driver-details-icon">info</span>
+                <span id="driver-details-title">Details</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('driver-item-details-modal')" aria-label="Close details">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;" id="driver-details-body">
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- DIALOG: INTERACTIVE LIVE AUCTION BIDDING BOTTOM SHEET    -->
+<!-- ======================================================== -->
+<dialog id="driver-auction-sheet-dialog" class="driver-auction-sheet-dialog" closedby="any" aria-labelledby="driver-sheet-title">
+    <div class="driver-sheet-surface">
+        <div class="driver-sheet-handle" aria-hidden="true"></div>
+
+        <div class="driver-sheet-header">
+            <div style="min-width:0;">
+                <div class="driver-sheet-badges">
+                    <span id="driver-sheet-booking-ref" class="driver-sheet-ref">ICW-0000</span>
+                    <span class="driver-sheet-mode-pill">REVERSE AUCTION</span>
+                    <span id="driver-sheet-bids-left" class="driver-sheet-left-pill">3 bids left</span>
+                </div>
+                <h1 id="driver-sheet-title" class="driver-sheet-route">Pickup &rarr; Drop</h1>
+                <p id="driver-sheet-schedule" class="driver-sheet-schedule">On req &bull; TBD</p>
+            </div>
+            <button type="button" class="driver-sheet-close-btn" onclick="closeDriverAuctionSheet()" aria-label="Close bid sheet">
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+        </div>
+
+        <div class="driver-sheet-bounds-grid">
+            <div class="driver-sheet-bound-col">
+                <span class="driver-sheet-bound-label">Instant Win Floor</span>
+                <span id="driver-sheet-min-price" class="driver-sheet-bound-val text-tabular">₹0</span>
+            </div>
+            <div class="driver-sheet-bound-col is-mid">
+                <span class="driver-sheet-bound-label">Current Lead</span>
+                <span id="driver-sheet-current-lead" class="driver-sheet-bound-val is-lead text-tabular">₹0</span>
+            </div>
+            <div class="driver-sheet-bound-col is-end">
+                <span class="driver-sheet-bound-label">Max Allowed</span>
+                <span id="driver-sheet-max-price" class="driver-sheet-bound-val text-tabular">₹0</span>
+            </div>
+        </div>
+
+        <div class="driver-sheet-bid-box">
+            <div class="driver-sheet-bid-head">
+                <label for="driver-sheet-bid-input" class="driver-sheet-bid-label">Your Lower Bid Amount (₹)</label>
+                <span id="driver-sheet-savings-badge" class="driver-sheet-savings-pill">₹0 below cap</span>
+            </div>
+
+            <div class="driver-sheet-input-wrap">
+                <span class="driver-sheet-currency" aria-hidden="true">₹</span>
+                <input
+                    id="driver-sheet-bid-input"
+                    type="number"
+                    inputmode="numeric"
+                    step="1"
+                    class="driver-sheet-num-input text-tabular"
+                    oninput="syncDriverSheetBidFromInput(this.value)"
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();submitDriverSheetBid();}"
+                    autofocus
+                >
+            </div>
+
+            <div class="driver-sheet-slider-wrap">
+                <input
+                    id="driver-sheet-bid-slider"
+                    type="range"
+                    class="driver-sheet-range"
+                    aria-label="Adjust bid amount"
+                    oninput="syncDriverSheetBidFromSlider(this.value)"
+                >
+                <div class="driver-sheet-slider-labels text-tabular">
+                    <span id="driver-sheet-slider-min">₹0</span>
+                    <span>Slide to adjust bid</span>
+                    <span id="driver-sheet-slider-max">₹0</span>
+                </div>
+            </div>
+
+            <div class="driver-sheet-quick-steps" id="driver-sheet-quick-steps"></div>
+        </div>
+
+        <div id="driver-sheet-statement-preview" class="driver-sheet-preview"></div>
+
+        <label class="driver-sheet-terms-label" for="driver-sheet-terms-checkbox">
+            <input type="checkbox" id="driver-sheet-terms-checkbox">
+            <span>
+                I agree to the <a id="driver-sheet-terms-link" href="/terms-conditions" target="_blank" rel="noopener">Terms &amp; Conditions</a> and confirm I will accept and complete this booking at my quoted price if allotted.
+            </span>
+        </label>
+
+        <div id="driver-sheet-feedback" class="auction-bid-feedback" role="status" aria-live="polite"></div>
+
+        <button type="button" id="driver-sheet-submit-btn" class="driver-sheet-submit-btn" onclick="submitDriverSheetBid()">
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">gavel</span>
+            <span id="driver-sheet-submit-label">Submit Lower Bid</span>
+        </button>
+    </div>
+</dialog>
+
+<!-- ======================================================== -->
+<!-- DIALOG: DRIVER TRIP COMPLETION CONFIRMATION SHEET        -->
+<!-- ======================================================== -->
+<dialog id="driver-trip-complete-dialog" class="driver-complete-dialog" aria-labelledby="driver-complete-dialog-title" aria-modal="true">
+    <div class="driver-complete-sheet-surface">
+        <div class="driver-sheet-handle" aria-hidden="true"></div>
+        <div class="driver-complete-sheet-header">
+            <span class="material-symbols-outlined" aria-hidden="true" style="color:var(--success); font-size:28px;">check_circle</span>
+            <h2 id="driver-complete-dialog-title" class="driver-complete-sheet-title">Confirm Trip Completion</h2>
+        </div>
+
+        <div id="driver-complete-summary" class="driver-complete-summary-block" aria-live="polite"></div>
+
+        <div class="driver-complete-fields">
+            <div class="form-group" id="driver-complete-km-group">
+                <label for="driver-complete-km-input" class="form-label">Actual KM Driven</label>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <input
+                        id="driver-complete-km-input"
+                        type="number"
+                        inputmode="decimal"
+                        min="0"
+                        step="0.1"
+                        class="form-input"
+                        placeholder="e.g. 320"
+                        oninput="updateDispatchActualKmPreview()"
+                        style="flex:1;"
+                    >
+                    <span style="color:var(--text-muted); font-size:13px; white-space:nowrap;">km</span>
+                </div>
+                <p id="driver-complete-km-preview" class="driver-inline-field-error" style="color:var(--text-secondary); border-left-color:var(--border);" aria-live="polite"></p>
+            </div>
+        </div>
+
+        <div id="driver-complete-feedback" class="auction-bid-feedback" role="alert" aria-live="assertive"></div>
+
+        <div class="driver-complete-sheet-actions">
+            <button type="button" class="btn btn-outline driver-complete-cancel-btn" onclick="closeDriverCompleteDialog()">
+                Cancel
+            </button>
+            <button type="button" id="driver-complete-confirm-btn" class="btn btn-success driver-complete-confirm-btn" onclick="executeCompleteDriverTrip()">
+                <span class="material-symbols-outlined" aria-hidden="true" style="font-size:17px;">check</span>
+                <span>Complete Trip</span>
+            </button>
+        </div>
+    </div>
+</dialog>
+@endif
+
+@if($userRole === 'admin')
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN SETUP / EDIT OUTSTATION CAB ROUTE          -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-cab-route-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 590px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">alt_route</span>
+                <span id="admin-cab-route-modal-title">Add Outstation Cab Route</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-cab-route-modal')" title="Close">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-cab-route-form" onsubmit="saveCabRoute(event)">
+                <input type="hidden" id="admin-cab-route-id" value="">
+                <input type="hidden" id="admin-cab-route-from-lat" value="">
+                <input type="hidden" id="admin-cab-route-from-lng" value="">
+                <input type="hidden" id="admin-cab-route-to-lat" value="">
+                <input type="hidden" id="admin-cab-route-to-lng" value="">
+                <input type="hidden" id="admin-cab-route-calc-mode" value="manual">
+                <input type="hidden" id="admin-cab-route-save-next" value="0">
+
+                <div style="display:grid; grid-template-columns: 1fr auto 1fr; gap:8px; align-items:end; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-from">From City (Origin) *</label>
+                        <input type="text" id="admin-cab-route-from" class="form-control" placeholder="e.g. Pune, Kolkata" required list="route-cities-list" oninput="onCabRouteEndpointInput()">
+                    </div>
+                    <div class="form-group" style="padding-bottom:2px;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="swapAdminCabRouteCities()" title="Swap Origin & Destination" style="height:36px; padding:0 10px; font-weight:800;">⇄</button>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-to">To City (Destination) *</label>
+                        <input type="text" id="admin-cab-route-to" class="form-control" placeholder="e.g. Goa, Murshidabad" required list="route-cities-list" oninput="onCabRouteEndpointInput()">
+                    </div>
+                </div>
+
+                @php
+                    $routeCitySuggestions = collect($serviceLocations ?? [])->pluck('name')
+                        ->merge(collect($allCabRoutes ?? [])->pluck('from_city'))
+                        ->merge(collect($allCabRoutes ?? [])->pluck('to_city'))
+                        ->map(fn ($v) => trim((string) $v))
+                        ->filter()
+                        ->unique(fn ($v) => strtolower($v))
+                        ->sort()
+                        ->values();
+                @endphp
+                <datalist id="route-cities-list">
+                    @foreach($routeCitySuggestions as $cityName)
+                        <option value="{{ $cityName }}">
+                    @endforeach
+                </datalist>
+
+                <div id="admin-cab-route-calc-bar" style="background:#f8fafc; border:1px solid var(--outline); border-radius:8px; padding:10px 12px; margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span style="font-size:11.5px; font-weight:700; color:#334155;">Calculate Options:</span>
+                            <button type="button" id="admin-cab-route-mode-api-btn" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;" onclick="calculateAdminCabRouteDistance()">
+                                <span class="material-symbols-outlined" style="font-size:14px;">route</span>
+                                <span>Calculate via API</span>
+                            </button>
+                            <button type="button" id="admin-cab-route-calc-fares-btn" class="btn btn-sm" style="padding:4px 10px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px; background:#0ea5e9; color:#fff; border:none;" onclick="calculateAdminCabRoutePopupAll()">
+                                <span class="material-symbols-outlined" style="font-size:14px;">calculate</span>
+                                <span>Calculate Fares</span>
+                            </button>
+                            <button type="button" id="admin-cab-route-mode-manual-btn" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; display:inline-flex; align-items:center; gap:4px;" onclick="setCabRouteCalcMode('manual')">
+                                <span class="material-symbols-outlined" style="font-size:14px;">edit_road</span>
+                                <span>Manual Entry</span>
+                            </button>
+                        </div>
+                        <span id="admin-cab-route-calc-status" style="font-size:11px; color:#64748b; font-weight:600;">Mode: Manual Entry</span>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-dist">Highway Distance (KM) *</label>
+                        <input type="number" id="admin-cab-route-dist" class="form-control" placeholder="e.g. 450" min="1" required oninput="onCabRouteManualMetricEdit('dist')">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-time">Est. Travel Time *</label>
+                        <input type="text" id="admin-cab-route-time" class="form-control" placeholder="e.g. 9h 15m, 4h 30m" required oninput="onCabRouteManualMetricEdit('time')">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-toll">Highway Base Toll (₹)</label>
+                        <input type="number" id="admin-cab-route-toll" class="form-control" placeholder="e.g. 480" min="0" value="0" oninput="onCabRouteManualMetricEdit()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-roundtrip-discount">Roundtrip Discount %</label>
+                        <input type="number" id="admin-cab-route-roundtrip-discount" class="form-control" placeholder="e.g. 5 or 10" min="0" max="100" value="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-additional-amount">Route Additional Amount (₹)</label>
+                        <input type="number" id="admin-cab-route-additional-amount" class="form-control" placeholder="e.g. 250 (added on top of basic rate)" min="0" step="1" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-additional-label">Additional Amount Label</label>
+                        <input type="text" id="admin-cab-route-additional-label" class="form-control" placeholder="e.g. State Border / Hill Fee" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                </div>
+
+                <div style="font-size:11.5px; font-weight:700; color:#475569; text-transform:uppercase; margin:10px 0 6px; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">schedule</span>
+                    <span>Route Departure Schedules & Frequency</span>
+                </div>
+                <div style="display:grid; grid-template-columns: 2fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-schedule">Departure Timings</label>
+                        <input type="text" id="admin-cab-route-schedule" class="form-control" placeholder="e.g. 06:00 AM, 10:30 AM, 03:00 PM, 08:30 PM">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-freq">Schedule Frequency</label>
+                        <select id="admin-cab-route-freq" class="form-control">
+                            <option value="Daily Express" selected>Daily Express</option>
+                            <option value="Hourly Shuttle">Hourly Shuttle</option>
+                            <option value="On-Demand 24x7">On-Demand 24x7</option>
+                            <option value="Morning & Evening">Morning & Evening</option>
+                            <option value="Weekend Special">Weekend Special</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin:10px 0 6px;">
+                    <div style="font-size:11.5px; font-weight:700; color:#475569; text-transform:uppercase; display:flex; align-items:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">directions_car</span>
+                        <span>Custom Fare Schedule as per Car Type (Optional - blank uses KM rate)</span>
+                    </div>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                        <button type="button" class="btn btn-xs btn-outline" onclick="autoFillCabRouteCarFaresFromKm()" title="Calculate and fill suggested base car fares from Distance &amp; Car Type Rates" style="font-size:10.5px; padding:3px 8px;">
+                            Fill From KM Rates
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline" onclick="clearCabRouteCarFareOverrides()" title="Clear fixed overrides so formula calculates dynamically" style="font-size:10.5px; padding:3px 8px;">
+                            Use Formula
+                        </button>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:8px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-hatchback-fare">Hatchback Fare (₹)</label>
+                        <input type="number" id="admin-cab-route-hatchback-fare" class="form-control" placeholder="Auto (₹11/km)" min="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-sedan-fare">Comfort Sedan Fare (₹)</label>
+                        <input type="number" id="admin-cab-route-sedan-fare" class="form-control" placeholder="Auto (₹12.5/km)" min="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:8px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-suv-fare">Family SUV Fare (₹)</label>
+                        <input type="number" id="admin-cab-route-suv-fare" class="form-control" placeholder="Auto (₹18/km)" min="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-innova-fare">Innova Crysta Fare (₹)</label>
+                        <input type="number" id="admin-cab-route-innova-fare" class="form-control" placeholder="Auto (₹22/km)" min="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-tempo-fare">Tempo Traveller Fare (₹)</label>
+                        <input type="number" id="admin-cab-route-tempo-fare" class="form-control" placeholder="Auto (₹28/km)" min="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-cab-route-luxury-fare">Luxury Limousine Fare (₹)</label>
+                        <input type="number" id="admin-cab-route-luxury-fare" class="form-control" placeholder="Auto (₹32/km)" min="0" oninput="scheduleAdminCabRouteFarePreview()">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-cab-route-default-car-type">Preferred / Specific Car Type (Optional)</label>
+                    <select id="admin-cab-route-default-car-type" class="form-control booking-type-car-select" onchange="scheduleAdminCabRouteFarePreview()">
+                        <option value="">-- Any / All Car Types --</option>
+                        @foreach(($allCarTypes ?? collect())->where('is_active', true) as $ct)
+                            <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px; margin-bottom:14px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-cab-route-active" checked>
+                        <span>Active & Bookable for Customers</span>
+                    </label>
+                </div>
+
+                <div id="admin-cab-route-fare-preview-box" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                        <div style="font-size:11.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:16px; color:#0284c7;">calculate</span>
+                            <span>Calculated Customer Fare (What the Customer Sees)</span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <button type="button" class="btn btn-xs btn-outline" onclick="refreshAdminCabRouteFarePreview()" style="font-size:10.5px; padding:2px 8px;">
+                                Recalculate
+                            </button>
+                            <span id="admin-cab-route-preview-status" style="font-size:10.5px; font-weight:700; color:#0369a1; background:#e0f2fe; padding:2px 8px; border-radius:999px;">
+                                Live Booking Engine Preview
+                            </span>
+                        </div>
+                    </div>
+                    <div id="admin-cab-route-fare-preview-body" style="font-size:11.5px; color:#475569;">
+                        Enter distance (KM) or calculate via API to preview exact customer fares.
+                    </div>
+                </div>
+
+                <div style="background:#f1f5f9; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:11.5px; color:#475569;">
+                    💡 <strong>Automated Pricing Formula:</strong> The distance (KM) and toll dynamically calculate customer fares using your Car Type rates, Booking Type overrides, Route Additional Amount, Driver Allowance, Auto Price Fields, and Auto-Apply Coupons. Custom car fares override the distance formula.
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px; flex-wrap:wrap; gap:8px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="admin-cab-route-delete-btn" onclick="deleteCabRouteFromModal()" style="display:none; color:#ef4444; border-color:#fca5a5;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                        <span>Delete Route</span>
+                    </button>
+                    <div style="display:flex; gap:8px; margin-left:auto; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-cab-route-modal')">Cancel</button>
+                        <button type="button" class="btn btn-outline btn-sm" id="admin-cab-route-save-next-btn" onclick="submitCabRouteAndAddAnother()" style="display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">add_circle</span>
+                            <span>Save &amp; Add Another</span>
+                        </button>
+                        <button type="submit" class="btn btn-primary btn-sm" onclick="const s=document.getElementById('admin-cab-route-save-next'); if(s) s.value='0';">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Route</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN SETUP / EDIT CAR TYPE & FLEET CATEGORY     -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-car-type-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 580px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:22px;">directions_car</span>
+                <span id="admin-car-type-modal-title">Add Car Type & Fleet Category</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-car-type-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-car-type-form" onsubmit="saveCarType(event)">
+                <input type="hidden" id="admin-car-type-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-name">Car Type Display Name *</label>
+                        <input type="text" id="admin-car-type-name" class="form-control" placeholder="e.g. Comfort Sedan, Executive SUV" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-key">Category Key (Slug) *</label>
+                        <input type="text" id="admin-car-type-key" class="form-control" placeholder="e.g. sedan, suv, ev" required style="font-family:monospace;">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1.2fr 1.8fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-badge">Badge Label</label>
+                        <input type="text" id="admin-car-type-badge" class="form-control" placeholder="e.g. Most Popular, VIP Comfort" value="Popular">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-models">Example Car Models *</label>
+                        <input type="text" id="admin-car-type-models" class="form-control" placeholder="e.g. Dzire, Etios, Aura, Tigor" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-seats">Seating Capacity *</label>
+                        <input type="text" id="admin-car-type-seats" class="form-control" placeholder="e.g. 4 Seats, 7 Seats" value="4 Seats" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-luggage">Luggage Capacity *</label>
+                        <input type="text" id="admin-car-type-luggage" class="form-control" placeholder="e.g. 2 Bags, 4 Bags" value="2 Bags" required>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-rate-km">Rate per KM (₹) *</label>
+                        <input type="number" step="0.5" id="admin-car-type-rate-km" class="form-control" placeholder="e.g. 12.5" min="1" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-extra-km">Extra KM Rate (₹)</label>
+                        <input type="number" step="0.5" id="admin-car-type-extra-km" class="form-control" placeholder="e.g. 12.5" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-car-type-min-fare">Min. Base Fare (₹)</label>
+                        <input type="number" id="admin-car-type-min-fare" class="form-control" placeholder="e.g. 800" min="0" value="800">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 2.2fr 0.8fr; gap:12px; margin-bottom:12px; align-items:start;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label" for="admin-car-type-image">Vehicle Photo (File Upload ≤ 30 KB or URL)</label>
+                        <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px; flex-wrap:wrap;">
+                            <img id="admin-car-type-preview-img" src="https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=400&q=80" alt="Car Preview" style="width:76px; height:48px; object-fit:cover; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; flex-shrink:0;">
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <label class="btn btn-xs btn-outline" style="cursor:pointer; margin:0;">
+                                        <span class="material-symbols-outlined" style="font-size:14px;">upload</span>
+                                        <span>Choose Image &amp; Crop</span>
+                                        <input type="file" id="admin-car-type-file-input" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="onCarTypeFileSelected(this)">
+                                    </label>
+                                    <span id="admin-car-type-img-meta" style="font-size:11px; color:#64748b; font-weight:600;">Max 30 KB after crop</span>
+                                </div>
+                            </div>
+                        </div>
+                        <input type="text" id="admin-car-type-image" class="form-control" placeholder="https://... or /uploads/car-types/..." value="https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=400&q=80" oninput="syncCarTypeImagePreview()">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label" for="admin-car-type-order">Order Index</label>
+                        <input type="number" id="admin-car-type-order" class="form-control" value="0" min="0">
+                    </div>
+                </div>
+
+                <!-- Interactive Image Cropper & <=30 KB Compressor -->
+                <div id="car-type-cropper-box" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:12px; margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                        <div style="font-size:12px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">crop</span>
+                            <span>Crop &amp; Reduce Vehicle Photo (&le; 30 KB)</span>
+                        </div>
+                        <span id="car-type-crop-size-badge" class="admin-badge badge-success" style="font-size:10.5px;">Estimating…</span>
+                    </div>
+
+                    <div style="display:flex; justify-content:center; background:#0f172a; border-radius:8px; padding:8px; overflow:hidden; margin-bottom:10px;">
+                        <canvas id="car-type-crop-canvas" width="360" height="225" style="max-width:100%; border-radius:6px; cursor:grab; touch-action:none; background:#1e293b;"></canvas>
+                    </div>
+
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px;">
+                        <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600; color:#334155; flex:1; min-width:160px;">
+                            <span>Zoom</span>
+                            <input type="range" id="car-type-crop-zoom" min="1" max="3" step="0.05" value="1" oninput="updateCarTypeCropZoom(this.value)" style="flex:1;">
+                        </label>
+                        <select id="car-type-crop-aspect" class="form-control" onchange="setCarTypeCropAspect(this.value)" style="width:auto; height:30px; font-size:11.5px; padding:2px 8px;">
+                            <option value="16:10" selected>16:10 Fleet Card</option>
+                            <option value="4:3">4:3 Standard</option>
+                            <option value="1:1">1:1 Square</option>
+                        </select>
+                        <button type="button" class="btn btn-xs btn-outline" onclick="rotateCarTypeCrop()">
+                            <span class="material-symbols-outlined" style="font-size:14px;">rotate_right</span>
+                            <span>Rotate</span>
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline" onclick="resetCarTypeCropTransform()">Fit</button>
+                    </div>
+
+                    <div style="display:flex; justify-content:flex-end; gap:8px;">
+                        <button type="button" class="btn btn-xs btn-secondary" onclick="cancelCarTypeCropper()">Cancel Crop</button>
+                        <button type="button" class="btn btn-xs btn-primary" id="car-type-crop-upload-btn" onclick="uploadCroppedCarTypeImage()">
+                            <span class="material-symbols-outlined" style="font-size:14px;">check_circle</span>
+                            <span>Crop &amp; Upload (&le; 30 KB)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px; margin-bottom:14px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-car-type-active" checked>
+                        <span>Active & Available across Booking Modules</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="admin-car-type-delete-btn" onclick="deleteCarTypeFromModal()" style="display:none; color:#ef4444; border-color:#fca5a5;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                        <span>Delete Car Type</span>
+                    </button>
+                    <div style="display:flex; gap:8px; margin-left:auto;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-car-type-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Car Type</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN SETUP / EDIT LOCAL RENTAL PACKAGE           -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-local-package-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 540px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">schedule</span>
+                <span id="admin-local-pkg-modal-title">Add Local Rental Package</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-local-package-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-local-package-form" onsubmit="saveLocalPackage(event)">
+                <input type="hidden" id="admin-local-pkg-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-code">Package Code *</label>
+                        <input type="text" id="admin-local-pkg-code" class="form-control" placeholder="e.g. 4_40, 8_80, 10_100" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-city">Applicable City *</label>
+                        <input type="text" id="admin-local-pkg-city" class="form-control" placeholder="e.g. All Cities, Kolkata, Pune" value="All Cities" required list="route-cities-list">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-local-pkg-name">Package Display Name *</label>
+                    <input type="text" id="admin-local-pkg-name" class="form-control" placeholder="e.g. 8 Hours / 80 KM (Half Day)" required>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-hours">Duration (Hours) *</label>
+                        <input type="number" id="admin-local-pkg-hours" class="form-control" placeholder="e.g. 8" min="1" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-km">Included Distance (KM) *</label>
+                        <input type="number" id="admin-local-pkg-km" class="form-control" placeholder="e.g. 80" min="1" required>
+                    </div>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:8px 0 6px;">Package Base Fares (₹)</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-sedan">Sedan Package Rate (₹) *</label>
+                        <input type="number" id="admin-local-pkg-sedan" class="form-control" placeholder="e.g. 2400" min="0" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-suv">SUV Package Rate (₹) *</label>
+                        <input type="number" id="admin-local-pkg-suv" class="form-control" placeholder="e.g. 3200" min="0" required>
+                    </div>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:8px 0 6px;">Overrun Extra Charges</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-extra-km">Extra KM Rate (₹/KM)</label>
+                        <input type="number" id="admin-local-pkg-extra-km" class="form-control" placeholder="e.g. 14" value="14" min="0" step="0.5">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-local-pkg-extra-hr">Extra Hour Rate (₹/Hour)</label>
+                        <input type="number" id="admin-local-pkg-extra-hr" class="form-control" placeholder="e.g. 150" value="150" min="0" step="1">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-local-pkg-default-car-type">Preferred / Specific Car Type (Optional)</label>
+                    <select id="admin-local-pkg-default-car-type" class="form-control booking-type-car-select">
+                        <option value="">-- Any / All Car Types --</option>
+                        @foreach(($allCarTypes ?? collect())->where('is_active', true) as $ct)
+                            <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px; margin-bottom:14px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-local-pkg-active" checked>
+                        <span>Active & Available for Booking</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="admin-local-pkg-delete-btn" onclick="deleteLocalPackageFromModal()" style="display:none; color:#ef4444; border-color:#fca5a5;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                        <span>Delete Package</span>
+                    </button>
+                    <div style="display:flex; gap:8px; margin-left:auto;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-local-package-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Package</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN SETUP / EDIT AIRPORT TRANSIT HUB            -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-airport-hub-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 540px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">flight</span>
+                <span id="admin-airport-modal-title">Add Airport Transit Hub</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-airport-hub-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-airport-form" onsubmit="saveAirportHub(event)">
+                <input type="hidden" id="admin-airport-id" value="">
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-airport-name">Airport Full Name *</label>
+                    <input type="text" id="admin-airport-name" class="form-control" placeholder="e.g. Netaji Subhash Chandra Bose International Airport" required>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-airport-code">IATA Airport Code *</label>
+                        <input type="text" id="admin-airport-code" class="form-control" placeholder="e.g. CCU, DEL, BOM, PNQ" style="text-transform:uppercase;" maxlength="10" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-airport-city">Operating City *</label>
+                        <input type="text" id="admin-airport-city" class="form-control" placeholder="e.g. Kolkata, New Delhi, Pune" required list="route-cities-list">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-airport-terminals">Operating Terminals</label>
+                    <input type="text" id="admin-airport-terminals" class="form-control" placeholder="e.g. Terminal 1 (Domestic & International), T2" value="Main Passenger Terminal">
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:8px 0 6px;">Airport Surcharges (₹)</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-airport-pickup-surcharge">Pickup Surcharge (₹) *</label>
+                        <input type="number" id="admin-airport-pickup-surcharge" class="form-control" placeholder="e.g. 250" value="250" min="0" required>
+                        <small style="font-size:10.5px; color:#64748b;">Parking + Commercial entry permit</small>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-airport-drop-surcharge">Drop Surcharge (₹) *</label>
+                        <input type="number" id="admin-airport-drop-surcharge" class="form-control" placeholder="e.g. 150" value="150" min="0" required>
+                        <small style="font-size:10.5px; color:#64748b;">Departure flyover / access toll</small>
+                    </div>
+                </div>
+
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:8px 0 6px;">Base Transit Fares (₹)</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-airport-sedan">Base Sedan Rate (₹)</label>
+                        <input type="number" id="admin-airport-sedan" class="form-control" placeholder="e.g. 950" value="950" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-airport-suv">Base SUV Rate (₹)</label>
+                        <input type="number" id="admin-airport-suv" class="form-control" placeholder="e.g. 1450" value="1450" min="0">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-airport-default-car-type">Preferred / Specific Car Type (Optional)</label>
+                    <select id="admin-airport-default-car-type" class="form-control booking-type-car-select">
+                        <option value="">-- Any / All Car Types --</option>
+                        @foreach(($allCarTypes ?? collect())->where('is_active', true) as $ct)
+                            <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px; margin-bottom:14px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
+                        <input type="checkbox" id="admin-airport-active" checked>
+                        <span>Active for Airport Transit Bookings</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="admin-airport-delete-btn" onclick="deleteAirportHubFromModal()" style="display:none; color:#ef4444; border-color:#fca5a5;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                        <span>Delete Airport</span>
+                    </button>
+                    <div style="display:flex; gap:8px; margin-left:auto;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-airport-hub-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Airport Hub</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN ISSUE / EDIT DISCOUNT COUPON & PROMOTION   -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-coupon-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 700px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">local_offer</span>
+                <span id="admin-coupon-modal-title">Issue Conditional Discount Coupon</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-coupon-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <form id="admin-coupon-form" onsubmit="saveAdminCoupon(event)">
+                <input type="hidden" id="admin-coupon-id" value="">
+
+                <div style="display:grid; grid-template-columns: 1fr 1.6fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-code">Promo Code *</label>
+                        <input type="text" id="admin-coupon-code" class="form-control" placeholder="e.g. MONSOON20" style="text-transform:uppercase; font-family:monospace; font-weight:800;" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-title">Promotion Display Title</label>
+                        <input type="text" id="admin-coupon-title" class="form-control" placeholder="e.g. Weekend Highway 20% Off">
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label class="form-label" for="admin-coupon-description">Checkout Description (Shown to Customer)</label>
+                    <input type="text" id="admin-coupon-description" class="form-control" placeholder="e.g. Auto-applied savings on Sedan round trips">
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-type">Discount Type *</label>
+                        <select id="admin-coupon-type" class="form-control">
+                            <option value="percentage">Percentage (%)</option>
+                            <option value="flat">Flat Amount (₹)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-value">Discount Value *</label>
+                        <input type="number" step="0.01" min="0.01" id="admin-coupon-value" class="form-control" placeholder="e.g. 15 or 200" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-max-discount">Max Cap (₹)</label>
+                        <input type="number" step="1" min="0" id="admin-coupon-max-discount" class="form-control" placeholder="No cap">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-min-spend">Min Spend (₹)</label>
+                        <input type="number" step="1" min="0" id="admin-coupon-min-spend" class="form-control" placeholder="0" value="0">
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-starts-at">Valid From Date</label>
+                        <input type="datetime-local" id="admin-coupon-starts-at" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-expires-at">Expires At Date</label>
+                        <input type="datetime-local" id="admin-coupon-expires-at" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-usage-limit">Max Total Uses</label>
+                        <input type="number" min="1" step="1" id="admin-coupon-usage-limit" class="form-control" placeholder="Unlimited">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="admin-coupon-per-user-limit">Max Uses / Customer</label>
+                        <input type="number" min="1" step="1" id="admin-coupon-per-user-limit" class="form-control" placeholder="Unlimited">
+                    </div>
+                </div>
+
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:12px;">
+                    <div style="font-size:11px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:8px;">Conditional Targeting Rules (Leave unselected for ALL)</div>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-booking-types">Booking Type(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-booking-types')">Clear</button>
+                            </div>
+                            <select id="admin-coupon-booking-types" class="form-control" multiple size="4" style="height:auto;">
+                                <option value="oneway">One-Way</option>
+                                <option value="roundtrip">Round-Trip</option>
+                                <option value="local">Local Hourly</option>
+                                <option value="airport">All Airport Transfers</option>
+                                <option value="airport_pickup">Airport Pickup</option>
+                                <option value="airport_drop">Airport Drop</option>
+                                <option value="bus">Sleeper Bus / Berths</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-car-types">Car Type(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-car-types')">Clear</button>
+                            </div>
+                            <select id="admin-coupon-car-types" class="form-control" multiple size="4" style="height:auto;">
+                                @foreach($allCarTypes ?? [] as $ct)
+                                    <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }} ({{ $ct->category_key }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
+                        <div class="form-group" style="margin:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-routes">Route(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-routes')">Clear</button>
+                            </div>
+                            <select id="admin-coupon-routes" class="form-control" multiple size="4" style="height:auto;">
+                                @foreach($allCabRoutes ?? [] as $cr)
+                                    <option value="{{ $cr->id }}">{{ $cr->from_city }} → {{ $cr->to_city }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-users">Specific Customer(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-users')">Clear</button>
+                            </div>
+                            <select id="admin-coupon-users" class="form-control" multiple size="4" style="height:auto;">
+                                @foreach(($allUsers ?? collect())->where('role', 'customer') as $u)
+                                    <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->phone ?? $u->email }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <label class="form-label" for="admin-coupon-drivers">Specific Driver(s)</label>
+                                <button type="button" class="btn-link-action" style="font-size:10.5px;" onclick="clearCouponConditionSelect('admin-coupon-drivers')">Clear</button>
+                            </div>
+                            <select id="admin-coupon-drivers" class="form-control" multiple size="4" style="height:auto;">
+                                @foreach($allDrivers ?? [] as $d)
+                                    <option value="{{ $d->id }}">{{ $d->name }} ({{ $d->vehicle_plate }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+                    <div style="font-size:10.5px; color:#64748b; margin-top:6px;">Tip: Hold Ctrl/Cmd to pick multiple items, or leave blank to match all.</div>
+                </div>
+
+                <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:14px; padding:10px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px; font-weight:700; color:#92400e;">
+                        <input type="checkbox" id="admin-coupon-auto-apply">
+                        <span>Auto-Apply on Checkout when eligible</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px; font-weight:600; color:#334155;">
+                        <input type="checkbox" id="admin-coupon-show-checkout" checked>
+                        <span>Show Promotion on Checkout Screen</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px; font-weight:600; color:#334155;">
+                        <input type="checkbox" id="admin-coupon-active" checked>
+                        <span>Active</span>
+                    </label>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-coupon-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                        <span>Save Discount Coupon</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN EMAIL LOG DETAIL INSPECTOR                  -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-email-log-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 660px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">mail</span>
+                <span>Email Log Inspection</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-email-log-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; font-size:12px;">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Status &amp; Time</div>
+                    <div id="email-log-detail-status-time" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Mailer &amp; From</div>
+                    <div id="email-log-detail-mailer" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Recipient</div>
+                    <div id="email-log-detail-recipient" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px;">
+                    <div style="color:#64748b; font-size:10.5px;">Event / Reference</div>
+                    <div id="email-log-detail-event" style="font-weight:700; color:#0f172a;">—</div>
+                </div>
+            </div>
+
+            <div id="email-log-detail-error-wrap" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:6px; padding:9px 12px; font-size:12px; margin-bottom:12px;">
+                <strong>Delivery Note / Error:</strong>
+                <div id="email-log-detail-error" style="margin-top:3px;"></div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:10px;">
+                <label class="form-label" style="font-size:11px;">Subject</label>
+                <div id="email-log-detail-subject" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; font-size:12.5px; font-weight:700; color:#0f172a;">—</div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:14px;">
+                <label class="form-label" style="font-size:11px;">Rendered Message Body</label>
+                <pre id="email-log-detail-body" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:12px; color:#1e293b; white-space:pre-wrap; word-break:break-word; max-height:240px; overflow-y:auto; margin:0; font-family:inherit;"></pre>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-email-log-modal')">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
+@endsection
