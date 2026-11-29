@@ -1102,9 +1102,12 @@ class NotificationService
                     $user->id
                 );
             } elseif (trim((string) $user->email) !== '') {
+                $isTargetRoleDisabled = ! PlatformSetting::isRoleTargetEnabledForEvent($notification->event, (string) ($user->role ?? 'customer'));
                 $skipReason = (! $notification->sendEmail || ! PlatformSetting::isEmailEventEnabled($notification->event))
                     ? 'Disabled in Admin Email Settings'
-                    : 'Blocked by Anti-Spam Gate (recipient email unverified)';
+                    : ($isTargetRoleDisabled
+                        ? 'Role ('.ucfirst($user->role ?? 'customer').') unselected for this trigger'
+                        : 'Blocked by Anti-Spam Gate (recipient email unverified)');
                 $this->recordNotificationEmailLog(
                     $notification,
                     EmailLog::STATUS_SKIPPED,

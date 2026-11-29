@@ -63,7 +63,10 @@ class PlatformAlertNotification extends Notification
         $channels = $isVerificationMail ? [] : ['database'];
 
         if ($eventEmailAllowed && $this->notifiableHasVerifiedEmail($notifiable)) {
-            $channels[] = 'mail';
+            $userRole = (string) ($notifiable->role ?? 'customer');
+            if ($isVerificationMail || PlatformSetting::isRoleTargetEnabledForEvent($this->event, $userRole)) {
+                $channels[] = 'mail';
+            }
         }
 
         return $channels;
@@ -90,6 +93,14 @@ class PlatformAlertNotification extends Notification
         $mail = (new MailMessage)
             ->subject($rendered['subject'])
             ->greeting('Hello '.$recipientName.',');
+
+        // Attach event-level and global CC recipients if configured and not matching primary recipient
+        $primaryEmail = strtolower(trim((string) ($notifiable->email ?? ($notifiable->routes['mail'] ?? ''))));
+        $ccEmails = PlatformSetting::getEventCcEmails($this->event);
+        $filteredCc = array_filter($ccEmails, fn ($cc) => strtolower(trim($cc)) !== $primaryEmail);
+        if ($filteredCc !== []) {
+            $mail->cc(array_values($filteredCc));
+        }
 
         foreach ($rendered['lines'] as $line) {
             $mail->line($line);

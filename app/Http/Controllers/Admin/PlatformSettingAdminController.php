@@ -571,10 +571,13 @@ class PlatformSettingAdminController extends Controller
 
         $validated = $request->validate([
             'email_notifications_enabled' => 'nullable|boolean',
+            'email_global_cc' => 'nullable|string|max:500',
             'events' => 'required|array',
             'events.*.enabled' => 'nullable|boolean',
             'events.*.subject' => 'nullable|string|max:240',
             'events.*.body' => 'nullable|string|max:6000',
+            'events.*.target_roles' => 'nullable|string|max:100',
+            'events.*.cc_emails' => 'nullable|string|max:500',
         ]);
 
         if ($request->has('email_notifications_enabled')) {
@@ -582,6 +585,12 @@ class PlatformSettingAdminController extends Controller
                 'email_notifications_enabled',
                 $request->boolean('email_notifications_enabled') ? '1' : '0'
             );
+        }
+
+        if ($request->has('email_global_cc')) {
+            $rawGlobalCc = trim((string) $request->input('email_global_cc', ''));
+            $validGlobal = PlatformSetting::parseEmailList($rawGlobalCc);
+            PlatformSetting::set('email_global_cc', implode(', ', $validGlobal));
         }
 
         $meta = PlatformSetting::emailEventsMeta();
@@ -609,6 +618,17 @@ class PlatformSettingAdminController extends Controller
                     'email_body_'.$slug,
                     $body !== '' ? $body : (string) $meta[$slug]['default_body']
                 );
+            }
+
+            if (array_key_exists('target_roles', $cfg)) {
+                $rawRoles = trim((string) ($cfg['target_roles'] ?? ''));
+                PlatformSetting::set('email_target_roles_'.$slug, $rawRoles);
+            }
+
+            if (array_key_exists('cc_emails', $cfg)) {
+                $rawCc = trim((string) ($cfg['cc_emails'] ?? ''));
+                $validList = PlatformSetting::parseEmailList($rawCc);
+                PlatformSetting::set('email_cc_'.$slug, implode(', ', $validList));
             }
         }
 

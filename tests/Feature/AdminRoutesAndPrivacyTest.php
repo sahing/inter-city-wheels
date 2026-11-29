@@ -336,17 +336,41 @@ class AdminRoutesAndPrivacyTest extends TestCase
                 ],
             ]);
 
-        // 5. Configure Email settings
+        // 5. Configure Email settings including global CC, per-trigger roles, and trigger CC
         $emailRes = $this->actingAs($admin)->postJson('/api/admin/settings/email', [
             'email_notifications_enabled' => true,
+            'email_global_cc' => 'audit@intercitywheels.com, dispatch@intercitywheels.com',
             'events' => [
                 'booking_created' => [
                     'enabled' => true,
                     'subject' => 'Your Ride is Booked! — {app_name}',
                     'body' => "Ride details:\n{details}",
+                    'target_roles' => 'customer,admin',
+                    'cc_emails' => 'ops@intercitywheels.com',
                 ],
             ],
         ]);
         $emailRes->assertStatus(200)->assertJson(['success' => true]);
+
+        // 6. Verify PlatformSetting values and CC helpers
+        $this->assertEquals('audit@intercitywheels.com, dispatch@intercitywheels.com', \App\Models\PlatformSetting::get('email_global_cc'));
+        $this->assertEquals('ops@intercitywheels.com', \App\Models\PlatformSetting::get('email_cc_booking_created'));
+        $this->assertTrue(\App\Models\PlatformSetting::isRoleTargetEnabledForEvent('booking.created', 'customer'));
+        $this->assertTrue(\App\Models\PlatformSetting::isRoleTargetEnabledForEvent('booking.created', 'admin'));
+        $this->assertFalse(\App\Models\PlatformSetting::isRoleTargetEnabledForEvent('booking.created', 'driver'));
+
+        $allCc = \App\Models\PlatformSetting::getEventCcEmails('booking.created');
+        $this->assertContains('ops@intercitywheels.com', $allCc);
+        $this->assertContains('audit@intercitywheels.com', $allCc);
+        $this->assertContains('dispatch@intercitywheels.com', $allCc);
+
+        // 7. Verify UI DOM contains triggers list, CC inputs, and role checkboxes
+        $page = $this->actingAs($admin)->get('/');
+        $page->assertStatus(200);
+        $page->assertSee('id="setting-email-global-cc"', false);
+        $page->assertSee('setting-email-role-checkbox', false);
+        $page->assertSee('id="setting-email-cc-booking_created"', false);
+        $page->assertSee('Whom to send email (Target Roles):', false);
+        $page->assertSee('Global CC / Multi-Mail Send', false);
     }
 }

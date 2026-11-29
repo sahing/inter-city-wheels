@@ -251,6 +251,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.created',
                 'label' => 'Booking Created / Confirmed',
                 'recipient' => 'Verified Customer & Verified Admins',
+                'default_roles' => 'customer,admin',
+                'supported_roles' => ['customer', 'admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{pickup}', '{drop}', '{departure}', '{fare}', '{status}', '{otp}', '{payment_info}', '{action_url}'],
                 'default_subject' => '{title} — {app_name}',
@@ -260,6 +262,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.driver_assigned',
                 'label' => 'Chauffeur Assigned / Allotted',
                 'recipient' => 'Verified Customer & Verified Driver',
+                'default_roles' => 'customer,driver',
+                'supported_roles' => ['customer', 'driver'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{driver_name}', '{driver_phone}', '{vehicle_model}', '{vehicle_plate}', '{otp}', '{payout}'],
                 'default_subject' => '{title} — {app_name}',
@@ -269,6 +273,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.driver_unassigned',
                 'label' => 'Chauffeur Unassigned / Reassignment',
                 'recipient' => 'Verified Customer',
+                'default_roles' => 'customer',
+                'supported_roles' => ['customer'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{route}', '{status}'],
                 'default_subject' => '{title} — {app_name}',
@@ -278,6 +284,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.status_updated',
                 'label' => 'Booking Status Updated',
                 'recipient' => 'Verified Customer',
+                'default_roles' => 'customer',
+                'supported_roles' => ['customer'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{from_status}', '{status}'],
                 'default_subject' => '{title} — {app_name}',
@@ -287,6 +295,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.cancelled',
                 'label' => 'Booking Cancelled',
                 'recipient' => 'Verified Customer & Verified Driver',
+                'default_roles' => 'customer,driver',
+                'supported_roles' => ['customer', 'driver'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{status}'],
                 'default_subject' => '{title} — {app_name}',
@@ -296,6 +306,8 @@ class PlatformSetting extends Model
                 'event' => 'trip.started',
                 'label' => 'Trip Started (OTP Verified)',
                 'recipient' => 'Verified Customer & Verified Admins',
+                'default_roles' => 'customer,admin',
+                'supported_roles' => ['customer', 'admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}'],
                 'default_subject' => '{title} — {app_name}',
@@ -305,6 +317,8 @@ class PlatformSetting extends Model
                 'event' => 'trip.completed',
                 'label' => 'Trip Completed & Receipt / Driver Credit',
                 'recipient' => 'Verified Customer, Verified Driver & Verified Admins',
+                'default_roles' => 'customer,driver,admin',
+                'supported_roles' => ['customer', 'driver', 'admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{fare}', '{payout}'],
                 'default_subject' => '{title} — {app_name}',
@@ -314,6 +328,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.upi_utr_submitted',
                 'label' => 'UPI UTR Submitted (Verification Alert)',
                 'recipient' => 'Verified Admins',
+                'default_roles' => 'admin',
+                'supported_roles' => ['admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{upi_utr}', '{fare}'],
                 'default_subject' => '{title} — {app_name}',
@@ -323,6 +339,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.payment_verified',
                 'label' => 'UPI Payment Confirmed',
                 'recipient' => 'Verified Customer & Verified Driver',
+                'default_roles' => 'customer,driver',
+                'supported_roles' => ['customer', 'driver'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{upi_utr}', '{fare}'],
                 'default_subject' => '{title} — {app_name}',
@@ -332,6 +350,8 @@ class PlatformSetting extends Model
                 'event' => 'booking.payment_driver_collect',
                 'label' => 'Collect / Pay Driver Selected',
                 'recipient' => 'Verified Customer, Verified Driver & Verified Admins',
+                'default_roles' => 'customer,driver,admin',
+                'supported_roles' => ['customer', 'driver', 'admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{fare}'],
                 'default_subject' => '{title} — {app_name}',
@@ -341,6 +361,8 @@ class PlatformSetting extends Model
                 'event' => 'bidding.opened',
                 'label' => 'Ride Auction Opened (Broadcast)',
                 'recipient' => 'Verified Drivers',
+                'default_roles' => 'driver',
+                'supported_roles' => ['driver'],
                 'default_enabled' => '0',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{start_amount}'],
                 'default_subject' => '{title} — {app_name}',
@@ -350,6 +372,8 @@ class PlatformSetting extends Model
                 'event' => 'bidding.bid_placed',
                 'label' => 'New Driver Bid Placed',
                 'recipient' => 'Verified Admins',
+                'default_roles' => 'admin',
+                'supported_roles' => ['admin'],
                 'default_enabled' => '0',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{booking_reference}', '{driver_name}', '{bid_amount}'],
                 'default_subject' => '{title} — {app_name}',
@@ -359,6 +383,8 @@ class PlatformSetting extends Model
                 'event' => 'wallet.withdrawal',
                 'label' => 'Driver Payout Request Submitted',
                 'recipient' => 'Verified Driver & Verified Admins',
+                'default_roles' => 'driver,admin',
+                'supported_roles' => ['driver', 'admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{amount}', '{balance_after}'],
                 'default_subject' => '{title} — {app_name}',
@@ -368,6 +394,8 @@ class PlatformSetting extends Model
                 'event' => 'wallet.payout_processed',
                 'label' => 'Driver Payout Approved / Rejected',
                 'recipient' => 'Verified Driver',
+                'default_roles' => 'driver',
+                'supported_roles' => ['driver'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{amount}', '{status}'],
                 'default_subject' => '{title} — {app_name}',
@@ -377,6 +405,8 @@ class PlatformSetting extends Model
                 'event' => 'wallet.due_submitted',
                 'label' => 'Company Due Payment Submitted',
                 'recipient' => 'Verified Admins',
+                'default_roles' => 'admin',
+                'supported_roles' => ['admin'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{amount}'],
                 'default_subject' => '{title} — {app_name}',
@@ -386,6 +416,8 @@ class PlatformSetting extends Model
                 'event' => 'wallet.due_settled',
                 'label' => 'Company Due Verified / Rejected',
                 'recipient' => 'Verified Driver',
+                'default_roles' => 'driver',
+                'supported_roles' => ['driver'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{amount}', '{status}'],
                 'default_subject' => '{title} — {app_name}',
@@ -395,6 +427,8 @@ class PlatformSetting extends Model
                 'event' => 'vehicle.submitted',
                 'label' => 'New Fleet Vehicle Submitted',
                 'recipient' => 'Verified Admins',
+                'default_roles' => 'admin',
+                'supported_roles' => ['admin'],
                 'default_enabled' => '0',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{vehicle_plate}'],
                 'default_subject' => '{title} — {app_name}',
@@ -404,6 +438,8 @@ class PlatformSetting extends Model
                 'event' => 'vehicle.status',
                 'label' => 'Vehicle Approved / Rejected',
                 'recipient' => 'Verified Driver',
+                'default_roles' => 'driver',
+                'supported_roles' => ['driver'],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{vehicle_plate}', '{status}'],
                 'default_subject' => '{title} — {app_name}',
@@ -413,6 +449,8 @@ class PlatformSetting extends Model
                 'event' => 'auth.email_verification',
                 'label' => 'Account Email Verification Link',
                 'recipient' => 'Account Holder (Self Verification)',
+                'default_roles' => 'customer,driver,admin',
+                'supported_roles' => [],
                 'default_enabled' => '1',
                 'placeholders' => ['{app_name}', '{recipient_name}', '{verify_url}'],
                 'default_subject' => 'Verify Your Email Address — {app_name}',
@@ -446,15 +484,69 @@ class PlatformSetting extends Model
     {
         $defaults = [
             'email_notifications_enabled' => '1',
+            'email_global_cc' => '',
         ];
 
         foreach (static::emailEventsMeta() as $slug => $meta) {
             $defaults['email_enabled_'.$slug] = (string) $meta['default_enabled'];
             $defaults['email_subject_'.$slug] = (string) $meta['default_subject'];
             $defaults['email_body_'.$slug] = (string) $meta['default_body'];
+            $defaults['email_target_roles_'.$slug] = (string) ($meta['default_roles'] ?? 'customer,driver,admin');
+            $defaults['email_cc_'.$slug] = '';
         }
 
         return $defaults;
+    }
+
+    /**
+     * Parse comma or semicolon separated list of emails into sanitized array.
+     *
+     * @return list<string>
+     */
+    public static function parseEmailList(?string $raw): array
+    {
+        if (! $raw) {
+            return [];
+        }
+
+        $parts = preg_split('/[;,]+/', $raw) ?: [];
+        $valid = [];
+        foreach ($parts as $p) {
+            $email = strtolower(trim($p));
+            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $valid[] = $email;
+            }
+        }
+
+        return array_values(array_unique($valid));
+    }
+
+    /**
+     * Get configured CC emails for a specific event (including global CC if set).
+     *
+     * @return list<string>
+     */
+    public static function getEventCcEmails(string $event): array
+    {
+        $slug = static::emailEventSlug($event);
+        $eventCc = static::parseEmailList(static::get('email_cc_'.$slug, ''));
+        $globalCc = static::parseEmailList(static::get('email_global_cc', ''));
+
+        return array_values(array_unique(array_merge($eventCc, $globalCc)));
+    }
+
+    /**
+     * Check if a specific target role ('customer', 'driver', 'admin') is enabled for an event.
+     */
+    public static function isRoleTargetEnabledForEvent(string $event, string $role): bool
+    {
+        $slug = static::emailEventSlug($event);
+        $meta = static::emailEventsMeta()[$slug] ?? null;
+        $defaultRoles = (string) ($meta['default_roles'] ?? 'customer,driver,admin');
+        $raw = (string) (static::get('email_target_roles_'.$slug, $defaultRoles) ?: $defaultRoles);
+        $roles = array_map('trim', explode(',', strtolower($raw)));
+
+        return in_array(strtolower(trim($role)), $roles, true);
     }
 
     /**

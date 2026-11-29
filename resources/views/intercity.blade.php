@@ -6570,9 +6570,9 @@
                                             <div>
                                                 <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
                                                     <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">mark_email_read</span>
-                                                    <span>Event Email Controls &amp; Custom Email Templates</span>
+                                                    <span>Email Triggers, Recipients, CC &amp; Custom Templates</span>
                                                 </h3>
-                                                <p class="card-subtitle">Choose which platform events trigger outbound emails using checkboxes and customize the Subject &amp; Body template for each event.</p>
+                                                <p class="card-subtitle">Comprehensive directory of platform email triggers. Configure who receives the email (customer, driver, admin), add multiple CC / audit addresses, and customize the Subject &amp; Body template.</p>
                                             </div>
                                             <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                                                 <label style="display:flex; align-items:center; gap:7px; padding:7px 12px; border:1px solid #bfdbfe; background:#eff6ff; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700; color:#1e40af;">
@@ -6588,14 +6588,37 @@
                                             </div>
                                         </div>
 
+                                        <!-- Global CC / Multiple Email Notifications Banner -->
+                                        <div style="padding:12px 20px; background:#f1f5f9; border-bottom:1px solid #e2e8f0;">
+                                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; align-items:center;">
+                                                <div>
+                                                    <label for="setting-email-global-cc" class="form-label" style="font-size:11.5px; font-weight:700; margin-bottom:3px; display:flex; align-items:center; gap:6px;">
+                                                        <span class="material-symbols-outlined" style="font-size:16px; color:#475569;">mail_lock</span>
+                                                        <span>Global CC / Multi-Mail Send (Receives copy of ALL outbound emails)</span>
+                                                    </label>
+                                                    <input type="text" id="setting-email-global-cc" class="form-control" value="{{ $emailCfg['email_global_cc'] ?? '' }}" placeholder="e.g. audit@intercitywheels.com, dispatch@intercitywheels.com" style="font-size:12px;">
+                                                    <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Separate multiple emails with commas or semicolons. Automatically appended to all active triggers.</div>
+                                                </div>
+                                                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; font-size:11.5px; color:#334155;">
+                                                    <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">Multi-Mail &amp; Trigger Routing Rules:</div>
+                                                    <div>• <strong>Primary Recipients:</strong> Toggle which roles (Customer, Driver, Admin) receive the email per trigger.</div>
+                                                    <div>• <strong>Event CC:</strong> Specify trigger-specific multi-mail addresses (e.g. accounts team for payout events).</div>
+                                                </div>
+                                            </div>
+                                        </div>
+
                                         <div style="padding:16px 20px; display:flex; flex-direction:column; gap:12px;">
                                             @foreach($emailEvents as $slug => $evMeta)
                                                 @php
                                                     $isChecked = ($emailCfg['email_enabled_'.$slug] ?? $evMeta['default_enabled']) === '1';
                                                     $subjectVal = $emailCfg['email_subject_'.$slug] ?? $evMeta['default_subject'];
                                                     $bodyVal = $emailCfg['email_body_'.$slug] ?? $evMeta['default_body'];
+                                                    $currentRoles = explode(',', (string) ($emailCfg['email_target_roles_'.$slug] ?? ($evMeta['default_roles'] ?? 'customer,driver,admin')));
+                                                    $currentRoles = array_map('trim', $currentRoles);
+                                                    $supportedRoles = $evMeta['supported_roles'] ?? ['customer', 'driver', 'admin'];
+                                                    $eventCcVal = $emailCfg['email_cc_'.$slug] ?? '';
                                                 @endphp
-                                                <div class="admin-email-event-row" data-slug="{{ $slug }}" style="border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; background:#f8fafc;">
+                                                <div class="admin-email-event-row" data-slug="{{ $slug }}" style="border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; background:#f8fafc;">
                                                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
                                                         <label style="display:flex; align-items:center; gap:9px; cursor:pointer; margin:0;">
                                                             <input type="checkbox" class="admin-email-event-checkbox" id="setting-email-enabled-{{ $slug }}" data-slug="{{ $slug }}" {{ $isChecked ? 'checked' : '' }} style="width:16px; height:16px;">
@@ -6605,7 +6628,7 @@
                                                             </div>
                                                         </label>
                                                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                                            <span class="admin-badge badge-info" style="font-size:10px;">To: {{ $evMeta['recipient'] }}</span>
+                                                            <span class="admin-badge badge-info" style="font-size:10px;">Default: {{ $evMeta['recipient'] }}</span>
                                                             <button type="button"
                                                                 class="btn btn-xs btn-outline"
                                                                 data-default-subject="{{ $evMeta['default_subject'] }}"
@@ -6616,13 +6639,48 @@
                                                         </div>
                                                     </div>
 
+                                                    <!-- Recipient Role Checkboxes & Trigger CC multi-mail input -->
+                                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+                                                        <div>
+                                                            <label class="form-label" style="font-size:11px; font-weight:700; margin-bottom:4px;">Whom to send email (Target Roles):</label>
+                                                            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:12px;">
+                                                                @if(empty($supportedRoles))
+                                                                    <span style="color:#64748b; font-size:11.5px;">Direct to user initiating the request (Self)</span>
+                                                                @else
+                                                                    @if(in_array('customer', $supportedRoles, true))
+                                                                        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; margin:0;">
+                                                                            <input type="checkbox" class="setting-email-role-checkbox" data-slug="{{ $slug }}" value="customer" {{ in_array('customer', $currentRoles, true) ? 'checked' : '' }}>
+                                                                            <span>Customer</span>
+                                                                        </label>
+                                                                    @endif
+                                                                    @if(in_array('driver', $supportedRoles, true))
+                                                                        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; margin:0;">
+                                                                            <input type="checkbox" class="setting-email-role-checkbox" data-slug="{{ $slug }}" value="driver" {{ in_array('driver', $currentRoles, true) ? 'checked' : '' }}>
+                                                                            <span>Driver</span>
+                                                                        </label>
+                                                                    @endif
+                                                                    @if(in_array('admin', $supportedRoles, true))
+                                                                        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; margin:0;">
+                                                                            <input type="checkbox" class="setting-email-role-checkbox" data-slug="{{ $slug }}" value="admin" {{ in_array('admin', $currentRoles, true) ? 'checked' : '' }}>
+                                                                            <span>Admin(s)</span>
+                                                                        </label>
+                                                                    @endif
+                                                                @endif
+                                                            </div>
+                                                        </div>
+                                                        <div>
+                                                            <label class="form-label" for="setting-email-cc-{{ $slug }}" style="font-size:11px; font-weight:700; margin-bottom:4px;">CC / Multi-Mail Send for this Trigger:</label>
+                                                            <input type="text" id="setting-email-cc-{{ $slug }}" class="form-control" value="{{ $eventCcVal }}" placeholder="e.g. billing@intercitywheels.com, ops@intercitywheels.com" style="font-size:11.5px; height:30px;">
+                                                        </div>
+                                                    </div>
+
                                                     <div style="display:grid; grid-template-columns:1fr; gap:8px;">
                                                         <div class="form-group" style="margin-bottom:0;">
-                                                            <label class="form-label" for="setting-email-subject-{{ $slug }}" style="font-size:11px;">Email Subject Template</label>
+                                                            <label class="form-label" for="setting-email-subject-{{ $slug }}" style="font-size:11px; font-weight:700;">Email Subject Template</label>
                                                             <input type="text" id="setting-email-subject-{{ $slug }}" class="form-control" value="{{ $subjectVal }}" style="font-size:12px;">
                                                         </div>
                                                         <div class="form-group" style="margin-bottom:0;">
-                                                            <label class="form-label" for="setting-email-body-{{ $slug }}" style="font-size:11px;">Email Body Template</label>
+                                                            <label class="form-label" for="setting-email-body-{{ $slug }}" style="font-size:11px; font-weight:700;">Email Body Template</label>
                                                             <textarea id="setting-email-body-{{ $slug }}" class="form-control" rows="2" style="font-size:12px;">{{ $bodyVal }}</textarea>
                                                         </div>
                                                         <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">

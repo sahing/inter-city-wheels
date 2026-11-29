@@ -17799,15 +17799,24 @@ window.approveDriverVehicle = async function (id) {
         document.querySelectorAll('.admin-email-event-row[data-slug]').forEach(row => {
           const slug = row.dataset.slug;
           if (!slug) return;
+          const roleBoxes = row.querySelectorAll('.setting-email-role-checkbox:checked');
+          const targetRoles = Array.from(roleBoxes).map(cb => cb.value).join(',');
+          const ccEmails = document.getElementById(`setting-email-cc-${slug}`)?.value || '';
+
           events[slug] = {
             enabled: Boolean(document.getElementById(`setting-email-enabled-${slug}`)?.checked),
             subject: document.getElementById(`setting-email-subject-${slug}`)?.value || '',
             body: document.getElementById(`setting-email-body-${slug}`)?.value || '',
+            target_roles: targetRoles,
+            cc_emails: ccEmails,
           };
         });
 
+        const globalCc = document.getElementById('setting-email-global-cc')?.value || '';
+
         const payload = {
           email_notifications_enabled: Boolean(document.getElementById('setting-email-master-enabled')?.checked),
+          email_global_cc: globalCc,
           events,
         };
 
