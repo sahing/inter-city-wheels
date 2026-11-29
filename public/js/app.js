@@ -16876,41 +16876,128 @@ window.approveDriverVehicle = async function (id) {
             const rowsHtml = trips.map(dt => {
               const bucket = dt.status === 'Started' ? 'started' : (dt.status === 'Completed' ? 'completed' : 'assigned');
               const due = typeof computeDriverCollectDue === 'function' ? computeDriverCollectDue(dt) : 0;
+              const roundedDue = Math.round(due);
               const badgeCls = dt.status === 'Confirmed' ? 'badge-success' : (dt.status === 'Driver Assigned' ? 'badge-gold' : (dt.status === 'Started' ? 'badge-info' : (dt.status === 'Completed' ? 'badge-primary' : 'badge-secondary')));
               const tel = String(dt.customer_phone || '').replace(/[^0-9+]/g, '') || String(dt.customer_phone || '');
-              const custHtml = (dt.assigned_driver_id && dt.status !== 'Cancelled')
-                ? `<div class="cell-subtext"><strong style="color:var(--text-main);">${escapeHtml(dt.customer_name)}</strong> &bull; <a href="tel:${escapeHtml(tel)}" style="color:var(--info); text-decoration:none; font-weight:700;">${escapeHtml(dt.customer_phone)}</a>${dt.driver_payout_amount != null ? ' &bull; <span class="admin-badge badge-success" style="font-size:9.5px; padding:1px 6px;">Won via driver bidding</span>' : ''}</div><div class="cell-subtext" style="font-size:11px; color:#64748b;">${escapeHtml(dt.pickup_location)} &rarr; ${escapeHtml(dt.drop_location)}</div>`
-                : `<div class="cell-subtext">Customer name &amp; contact unlock once allotted.</div>`;
-              const payoutHtml = dt.driver_payout_amount != null
-                ? `<div class="cell-primary-text text-tabular" style="color:var(--success);">₹${Number(dt.driver_payout_amount).toLocaleString('en-IN')}</div><div class="cell-subtext">Your winning bid payout</div>`
-                : `<div class="cell-primary-text text-tabular" style="color:var(--success);">₹${Number(dt.total_amount || 0).toLocaleString('en-IN')}</div><div class="cell-subtext">All-inclusive</div>`;
-              const collectSub = dt.driver_collected_at
-                ? `<div class="cell-subtext" style="color:#16a34a; font-weight:700;">Collected ₹${Number(dt.driver_collected_amount || 0).toLocaleString('en-IN')}</div>`
-                : (due > 0
-                  ? `<div class="cell-subtext" style="color:#d97706; font-weight:700;">Collect ₹${Number(due).toLocaleString('en-IN')} on Completion</div>`
-                  : `<div class="cell-subtext" style="color:#15803d; font-weight:700;">Prepaid (Confirmed)</div>`);
-              let actionHtml = '';
-              if (dt.status === 'Started') {
-                actionHtml = `<button type="button" class="btn btn-sm btn-accent" style="min-height:32px; padding:0 12px; font-size:11.5px;" onclick='openDriverTripScreen(${escapeHtml(JSON.stringify(dt))})'><span class="material-symbols-outlined" style="font-size:15px;">flag</span><span>${due > 0 ? `Collect ₹${Number(due).toLocaleString('en-IN')} & Complete` : 'Complete Trip & Settle'}</span></button>`;
-              } else if (dt.status === 'Completed') {
-                actionHtml = `<span style="color:var(--success); font-size:11.5px; font-weight:700; display:inline-flex; align-items:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:15px;">verified</span><span>Trip completed &amp; settled.</span></span>`;
-              } else {
-                actionHtml = `<button type="button" class="btn btn-sm btn-primary" style="min-height:32px; padding:0 12px; font-size:11.5px;" onclick='openDriverTripScreen(${escapeHtml(JSON.stringify(dt))})'><span class="material-symbols-outlined" style="font-size:15px;">pin</span><span>Pickup &amp; Enter OTP</span></button>`;
-              }
               const dtJson = escapeHtml(JSON.stringify(dt));
-              return `<tr class="driver-trip-row" id="driver-trip-box-${dt.id}" data-booking-ref="${escapeHtml(dt.booking_reference || '')}" data-trip-bucket="${bucket}">
-          <td><span class="booking-ref-link">${escapeHtml(dt.booking_reference)}</span><div class="cell-primary-text" style="font-size:11.5px; margin-top:2px;">${escapeHtml(dt.departure_time ? new Date(dt.departure_time).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : (dt.trip_date || 'Scheduled'))}</div></td>
-          <td data-booking-part="trip"><div class="cell-primary-text">${escapeHtml(dt.route_summary)}</div>${custHtml}</td>
-          <td data-booking-part="status"><span class="admin-badge ${badgeCls}" id="driver-trip-status-badge-${dt.id}">${escapeHtml(dt.status)}</span></td>
-          <td data-booking-part="payment">${payoutHtml}${collectSub}</td>
-          <td><div id="driver-trip-actions-${dt.id}" style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">${actionHtml}</div></td>
-          <td style="text-align:right; white-space:nowrap;"><button type="button" class="btn btn-sm btn-outline driver-item-details-btn" style="min-height:30px; padding:0 10px !important;" onclick='openDriverTripScreen(${dtJson})'><span class="material-symbols-outlined" style="font-size:14px;">open_in_new</span><span>Open Screen</span></button></td>
-        </tr>`;
+
+              const whenText = dt.departure_time
+                ? new Date(dt.departure_time).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/,/g, '')
+                : (dt.trip_date ? `${dt.trip_date}${dt.trip_time ? ' · ' + dt.trip_time : ''}` : 'Scheduled');
+
+              const custHtml = (dt.assigned_driver_id && dt.status !== 'Cancelled')
+                ? `<div class="driver-trip-timeline">
+                    <div class="driver-trip-stop">
+                      <span class="driver-stop-dot is-pickup" aria-hidden="true"></span>
+                      <span><strong>Pickup:</strong> ${escapeHtml(dt.pickup_location || '')}</span>
+                    </div>
+                    <div class="driver-trip-stop">
+                      <span class="driver-stop-dot is-drop" aria-hidden="true"></span>
+                      <span><strong>Drop:</strong> ${escapeHtml(dt.drop_location || '')}</span>
+                    </div>
+                  </div>
+                  <div class="driver-trip-customer-bar">
+                    <span class="driver-trip-customer-label">${escapeHtml(dt.customer_name || 'Passenger')}</span>
+                    <a href="tel:${escapeHtml(tel)}" class="driver-trip-call-pill" aria-label="Call ${escapeHtml(dt.customer_name || 'Passenger')}">
+                      <span class="material-symbols-outlined" aria-hidden="true">call</span>
+                      <span>${escapeHtml(dt.customer_phone || '')}</span>
+                    </a>
+                  </div>`
+                : `<div class="cell-subtext">Customer name &amp; contact unlock once allotted.</div>`;
+
+              const payoutAmt = dt.driver_payout_amount != null
+                ? `₹${Number(dt.driver_payout_amount).toLocaleString('en-IN')}`
+                : `₹${Number(dt.total_amount || 0).toLocaleString('en-IN')}`;
+              const payoutLbl = dt.driver_payout_amount != null
+                ? 'Your winning bid payout'
+                : 'All-Inclusive Fare';
+
+              let dutyPillHtml = '';
+              if (dt.driver_collected_at) {
+                dutyPillHtml = `<div class="driver-trip-duty-pill is-settled">Collected ₹${Math.round(Number(dt.driver_collected_amount || 0)).toLocaleString('en-IN')}</div>`;
+              } else if (roundedDue > 0) {
+                const isUpiUnconfirmed = ['pending_upi_verification', 'awaiting_upi_utr'].includes(dt.payment_status);
+                dutyPillHtml = `<div class="driver-trip-duty-pill is-collect">${isUpiUnconfirmed ? 'UPI Unconfirmed · Collect ₹' + roundedDue.toLocaleString('en-IN') + ' if unpaid' : 'Collect ₹' + roundedDue.toLocaleString('en-IN') + ' on Drop'}</div>`;
+              } else {
+                dutyPillHtml = `<div class="driver-trip-duty-pill is-prepaid">Prepaid &bull; Collect ₹0</div>`;
+              }
+
+              let actionBtnsHtml = '';
+              if (dt.status === 'Driver Assigned' || dt.status === 'Confirmed') {
+                actionBtnsHtml = `
+                  <button type="button" class="driver-card-bid-cta driver-trip-primary-cta" onclick='openDriverTripScreen(${dtJson})'>
+                    <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">pin</span>
+                    <span>Pickup &amp; Enter OTP</span>
+                  </button>
+                  <button type="button" class="driver-card-icon-btn driver-trip-sec-btn" onclick='openDriverTripDetails(${dtJson})' title="Quick Details" aria-label="Quick details for ${escapeHtml(dt.booking_reference || '')}">
+                    <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+                  </button>`;
+              } else if (dt.status === 'Started') {
+                const completeLabel = roundedDue > 0 ? `Collect ₹${roundedDue.toLocaleString('en-IN')} & Complete` : 'Complete Trip & Settle';
+                actionBtnsHtml = `
+                  <button type="button" class="driver-card-bid-cta is-started driver-trip-primary-cta" onclick='openDriverTripScreen(${dtJson})'>
+                    <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">flag</span>
+                    <span>${escapeHtml(completeLabel)}</span>
+                  </button>
+                  <button type="button" class="driver-card-icon-btn driver-trip-sec-btn" onclick="openInvoiceModal(${dt.id})" title="View Invoice" aria-label="View invoice for ${escapeHtml(dt.booking_reference || '')}">
+                    <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+                  </button>`;
+              } else {
+                actionBtnsHtml = `
+                  <button type="button" class="driver-trip-completed-cta driver-trip-primary-cta" onclick='openDriverTripScreen(${dtJson})'>
+                    <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">verified</span>
+                    <span>Summary &amp; Settlement</span>
+                  </button>
+                  <button type="button" class="driver-card-icon-btn driver-trip-sec-btn" onclick="openInvoiceModal(${dt.id})" title="View Invoice" aria-label="View invoice for ${escapeHtml(dt.booking_reference || '')}">
+                    <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+                  </button>`;
+              }
+
+              const searchHay = [
+                dt.booking_reference,
+                dt.route_summary,
+                dt.pickup_location,
+                dt.drop_location,
+                dt.customer_name,
+                dt.customer_phone,
+                dt.status
+              ].filter(Boolean).join(' ').toLowerCase();
+
+              return `<tr class="driver-trip-row" id="driver-trip-box-${dt.id}" data-booking-ref="${escapeHtml(dt.booking_reference || '')}" data-trip-bucket="${bucket}" data-search="${escapeHtml(searchHay)}">
+                <td data-col="booking">
+                  <div class="driver-trip-ref-line">
+                    <span class="booking-ref-link driver-trip-ref-code">${escapeHtml(dt.booking_reference || '')}</span>
+                    ${dt.driver_payout_amount != null ? '<span class="driver-trip-won-chip">Won via driver bidding</span>' : ''}
+                  </div>
+                  <div class="driver-trip-when-text">${escapeHtml(whenText)}</div>
+                </td>
+                <td data-col="route" data-booking-part="trip">
+                  <div class="driver-trip-route-heading">${escapeHtml(dt.route_summary || '')}</div>
+                  ${custHtml}
+                </td>
+                <td data-col="status" data-booking-part="status">
+                  <span class="admin-badge ${badgeCls}" id="driver-trip-status-badge-${dt.id}">${escapeHtml(dt.status || '')}</span>
+                </td>
+                <td data-col="payment" data-booking-part="payment">
+                  <div class="driver-trip-payout-group">
+                    <div class="driver-trip-payout-amt text-tabular">${payoutAmt}</div>
+                    <div class="driver-trip-payout-lbl">${payoutLbl}</div>
+                  </div>
+                  ${dutyPillHtml}
+                </td>
+                <td data-col="actions">
+                  <div id="driver-trip-actions-${dt.id}" class="driver-trip-actions-cell">
+                    ${actionBtnsHtml}
+                  </div>
+                </td>
+              </tr>`;
             }).join('');
 
-            tbody.innerHTML = rowsHtml + `<tr id="driver-trips-filter-empty" style="display:none;"><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">No rides match this status filter.</td></tr>`;
+            tbody.innerHTML = rowsHtml + `<tr id="driver-trips-filter-empty" style="display:none;"><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">No rides match this status filter.</td></tr>`;
 
-            if (typeof window.setDriverTripFilter === 'function') {
+            if (typeof window.applyDriverTripFilters === 'function') {
+              window.applyDriverTripFilters();
+            } else if (typeof window.setDriverTripFilter === 'function') {
               const curTripFilter = document.querySelector('#driver-trips-status-filters [data-trip-filter].active')?.dataset?.tripFilter || 'all';
               window.setDriverTripFilter(curTripFilter);
             }
