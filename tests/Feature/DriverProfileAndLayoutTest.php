@@ -174,6 +174,16 @@ class DriverProfileAndLayoutTest extends TestCase
         $response->assertSee('id="driver-auction-search-input"', false);
         $response->assertSee('id="driver-auction-sheet-dialog"', false);
         $response->assertSee('driver-wallet-hero-cell', false);
+
+        // Assert Redesigned My Assigned Trips Queue & Dispatch Screen Workflows
+        $response->assertSee('id="driver-trips-howto-disclosure"', false);
+        $response->assertSee('id="driver-trip-search-input"', false);
+        $response->assertSee('data-no-table-tools="1"', false);
+        $response->assertSee('id="driver-trips-refresh-btn"', false);
+        $response->assertSee('id="dispatch-map-pickup-btn"', false);
+        $response->assertSee('id="dispatch-map-route-btn"', false);
+        $response->assertSee('id="driver-dispatch-otp-error"', false);
+        $response->assertSee('id="driver-trip-complete-dialog"', false);
     }
 
     public function test_driver_can_configure_upi_and_bank_payout_details_in_profile(): void
