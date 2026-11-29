@@ -284,29 +284,64 @@
                             <span class="admin-badge badge-info">{{ $remainingBids }} bid{{ $remainingBids === 1 ? '' : 's' }} left</span>
                         </div>
                         <div class="driver-panel-card-body">
-                            <div class="form-group" style="margin-bottom:10px;">
-                                <label class="form-label" for="bid-amount">
-                                    I will accept this booking at price (₹{{ number_format($bidMinFloor, 0) }} – ₹{{ number_format($bidMaxCeiling, 0) }})
-                                </label>
-                                <input class="form-control" type="number" id="bid-amount" inputmode="numeric"
-                                       min="{{ (int) $bidMinFloor }}" max="{{ (int) $bidMaxCeiling }}" step="1"
-                                       style="font-size:18px; font-weight:800; height:44px;"
-                                       placeholder="e.g. {{ (int) max($bidMinFloor, floor(($payload['current_lowest'] ?? $payload['start_amount']) - 100)) }}">
+                            @php
+                                $suggestedPageBid = (int) max($bidMinFloor, floor(($payload['current_lowest'] ?? $payload['start_amount']) - 100));
+                            @endphp
+                            <div class="driver-sheet-bounds-grid" style="margin-bottom:12px;">
+                                <div class="driver-sheet-bound-col">
+                                    <span class="driver-sheet-bound-label">Instant Win Floor</span>
+                                    <span class="driver-sheet-bound-val text-tabular">₹{{ number_format($bidMinFloor, 0) }}</span>
+                                </div>
+                                <div class="driver-sheet-bound-col is-mid">
+                                    <span class="driver-sheet-bound-label">Current Lead</span>
+                                    <span class="driver-sheet-bound-val is-lead text-tabular">
+                                        {{ $payload['current_lowest'] !== null ? '₹' . number_format($payload['current_lowest'], 0) : 'No bids' }}
+                                    </span>
+                                </div>
+                                <div class="driver-sheet-bound-col is-end">
+                                    <span class="driver-sheet-bound-label">Max Allowed</span>
+                                    <span class="driver-sheet-bound-val text-tabular">₹{{ number_format($bidMaxCeiling, 0) }}</span>
+                                </div>
                             </div>
 
-                            <div id="bid-statement-preview" style="font-size:12px; color:var(--text-main); font-weight:600; background:var(--surface-base); border:1px dashed var(--outline); border-radius:8px; padding:8px 10px; margin-bottom:12px;">
+                            <div class="driver-sheet-bid-box" style="margin-bottom:12px;">
+                                <div class="driver-sheet-bid-head">
+                                    <label class="driver-sheet-bid-label" for="bid-amount">
+                                        Your Bid Amount (₹{{ number_format($bidMinFloor, 0) }} – ₹{{ number_format($bidMaxCeiling, 0) }})
+                                    </label>
+                                    <span id="bid-savings-pill" class="driver-sheet-savings-pill">Enter bid</span>
+                                </div>
+                                <div class="driver-sheet-input-wrap">
+                                    <span class="driver-sheet-currency" aria-hidden="true">₹</span>
+                                    <input class="driver-sheet-num-input text-tabular" type="number" id="bid-amount" inputmode="numeric"
+                                           min="{{ (int) $bidMinFloor }}" max="{{ (int) $bidMaxCeiling }}" step="1"
+                                           placeholder="e.g. {{ $suggestedPageBid }}">
+                                </div>
+                                <div class="driver-sheet-slider-wrap">
+                                    <input class="driver-sheet-range" type="range" id="bid-amount-slider"
+                                           min="{{ (int) $bidMinFloor }}" max="{{ (int) $bidMaxCeiling }}" step="1"
+                                           value="{{ $suggestedPageBid }}" aria-label="Slide to adjust bid amount">
+                                    <div class="driver-sheet-slider-labels text-tabular">
+                                        <span>₹{{ number_format($bidMinFloor, 0) }}</span>
+                                        <span>Slide to adjust</span>
+                                        <span>₹{{ number_format($bidMaxCeiling, 0) }}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="bid-statement-preview" class="driver-sheet-preview" style="margin-bottom:12px;">
                                 Enter your amount above: <em>"I will accept this booking ({{ $payload['pickup_city'] }} &rarr; {{ $payload['drop_city'] }}) at price ₹___."</em>
                             </div>
 
-                            <label class="auction-bid-terms" style="margin-bottom:14px;">
-                                <input type="checkbox" id="bid-agree-terms" style="margin-top:2px; width:16px; height:16px; accent-color:var(--primary);">
+                            <label class="driver-sheet-terms-label" for="bid-agree-terms" style="margin-bottom:14px;">
+                                <input type="checkbox" id="bid-agree-terms">
                                 <span>
-                                    I agree to the <a href="{{ $termsUrl }}" target="_blank" rel="noopener" style="color:var(--primary); font-weight:600; text-decoration:underline;">Terms &amp; Conditions</a> and confirm I will accept and complete this booking at my quoted price if allotted.
+                                    I agree to the <a href="{{ $termsUrl }}" target="_blank" rel="noopener">Terms &amp; Conditions</a> and confirm I will accept and complete this booking at my quoted price if allotted.
                                 </span>
                             </label>
 
-                            <button type="button" class="btn btn-primary btn-block" id="bid-submit" style="height:44px; font-size:14px;">
-                                <span class="material-symbols-outlined" style="font-size:17px;">gavel</span>
+                            <button type="button" class="driver-sheet-submit-btn" id="bid-submit">
+                                <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">gavel</span>
                                 <span>Submit Bid</span>
                             </button>
                             <div class="auction-bid-feedback" id="bid-msg" role="status" aria-live="polite" style="margin-top:10px;"></div>
@@ -353,15 +388,42 @@
     const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     const submit = document.getElementById('bid-submit');
     const amountInput = document.getElementById('bid-amount');
+    const sliderInput = document.getElementById('bid-amount-slider');
+    const savingsPill = document.getElementById('bid-savings-pill');
     const agreeTerms = document.getElementById('bid-agree-terms');
     const preview = document.getElementById('bid-statement-preview');
     const msg = document.getElementById('bid-msg');
     const pickupCity = @json($payload['pickup_city']);
     const dropCity = @json($payload['drop_city']);
+    const minFloor = {{ (int) $bidMinFloor }};
+    const maxCap = {{ (int) $bidMaxCeiling }};
 
-    function updatePreview() {
-        if (!preview) return;
+    function updatePreview(syncSlider = false) {
         const val = Number(amountInput.value);
+        if (syncSlider && sliderInput && val > 0) {
+            sliderInput.value = String(Math.min(maxCap, Math.max(minFloor, Math.round(val))));
+        }
+        if (savingsPill) {
+            if (val >= minFloor && val <= maxCap) {
+                if (val === minFloor) {
+                    savingsPill.textContent = 'Instant-Win Floor!';
+                    savingsPill.className = 'driver-sheet-savings-pill is-win';
+                } else {
+                    savingsPill.textContent = '₹' + (maxCap - val).toLocaleString('en-IN') + ' below cap';
+                    savingsPill.className = 'driver-sheet-savings-pill';
+                }
+            } else if (val > maxCap) {
+                savingsPill.textContent = 'Exceeds cap';
+                savingsPill.className = 'driver-sheet-savings-pill is-warn';
+            } else if (val > 0 && val < minFloor) {
+                savingsPill.textContent = 'Below floor';
+                savingsPill.className = 'driver-sheet-savings-pill is-warn';
+            } else {
+                savingsPill.textContent = 'Range ₹' + minFloor.toLocaleString('en-IN') + '–₹' + maxCap.toLocaleString('en-IN');
+                savingsPill.className = 'driver-sheet-savings-pill';
+            }
+        }
+        if (!preview) return;
         if (val > 0) {
             preview.textContent = 'I will accept this booking (' + pickupCity + ' → ' + dropCity + ') at price ₹' + val.toLocaleString('en-IN') + '.';
         } else {
@@ -369,7 +431,14 @@
         }
     }
 
-    amountInput.addEventListener('input', updatePreview);
+    amountInput.addEventListener('input', function () { updatePreview(true); });
+    if (sliderInput) {
+        sliderInput.addEventListener('input', function () {
+            amountInput.value = sliderInput.value;
+            updatePreview(false);
+        });
+    }
+    updatePreview(false);
 
     function show(text, ok) {
         msg.textContent = text;

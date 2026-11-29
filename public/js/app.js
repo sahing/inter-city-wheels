@@ -273,8 +273,10 @@ const state = {
     availableTrips: [],
     recentAllotted: [],
     filter: 'all',
+    search: '',
     viewMode: (typeof window !== 'undefined' && window.innerWidth < 768) ? 'cards' : 'table',
     expandedId: null,
+    activeSheetAuctionId: null,
     canBid: true,
     isAdminViewer: false
   },
@@ -4070,7 +4072,44 @@ window.setPassengerGender = function (idx, gender) {
 // (`GET /api/driver/auctions`, masked payload). Bidding itself happens on the
 // auction's own page, so there is exactly one bid flow and one reveal rule.
 function initBiddingModule() {
+  const howto = document.getElementById('bidding-howto-disclosure');
+  if (howto && typeof window !== 'undefined') {
+    howto.open = window.innerWidth >= 768;
+  }
+
+  if (typeof window !== 'undefined' && window.innerWidth < 768 && typeof window.setDriverTripView === 'function') {
+    window.setDriverTripView('cards');
+  }
+
+  initDriverAuctionSheetDialog();
   renderBiddingList();
+}
+
+function initDriverAuctionSheetDialog() {
+  const dialog = document.getElementById('driver-auction-sheet-dialog');
+  if (!dialog || dialog.dataset.bound === '1') return;
+  dialog.dataset.bound = '1';
+
+  // Progressive enhancement fallback for browsers without native <dialog closedby="any">
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutside(e);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutside(e)) dialog.close();
+      pressedOutside = false;
+    });
+  }
+
+  dialog.addEventListener('close', () => {
+    state.bidding.activeSheetAuctionId = null;
+    dialog.returnValue = '';
+  });
 }
 
 // Legacy call site in the app bootstrap. Each auction card shows its own
@@ -4079,8 +4118,31 @@ function startBiddingCountdown() {
   /* no-op */
 }
 
-window.refreshDriverAuctions = function () {
-  return renderBiddingList();
+window.refreshDriverAuctions = async function () {
+  const btn = document.getElementById('driver-auctions-refresh-btn');
+  if (btn) btn.classList.add('is-spinning');
+  try {
+    return await renderBiddingList();
+  } finally {
+    if (btn) {
+      window.setTimeout(() => btn.classList.remove('is-spinning'), 350);
+    }
+  }
+};
+
+window.setDriverAuctionSearch = function (query) {
+  state.bidding.search = String(query || '').trim().toLowerCase();
+  const clearBtn = document.getElementById('driver-auction-search-clear');
+  if (clearBtn) {
+    clearBtn.hidden = state.bidding.search.length === 0;
+  }
+  renderFilteredBiddingCards();
+};
+
+window.clearDriverAuctionSearch = function () {
+  const input = document.getElementById('driver-auction-search-input');
+  if (input) input.value = '';
+  window.setDriverAuctionSearch('');
 };
 
 window.setDriverAuctionFilter = function (filterKey, btn) {
@@ -4093,7 +4155,7 @@ window.setDriverAuctionFilter = function (filterKey, btn) {
 
 window.setDriverAuctionView = function (mode) {
   state.bidding.viewMode = mode === 'cards' ? 'cards' : 'table';
-  document.querySelectorAll('#driver-bidding-status-filters [data-bid-view]').forEach(function (el) {
+  document.querySelectorAll('[data-bid-view]').forEach(function (el) {
     el.classList.toggle('active', el.dataset.bidView === state.bidding.viewMode);
   });
   renderFilteredBiddingCards();
@@ -4101,6 +4163,10 @@ window.setDriverAuctionView = function (mode) {
 
 window.toggleAuctionBidDrawer = function (auctionId) {
   const id = Number(auctionId || 0);
+  if (typeof window !== 'undefined' && window.innerWidth < 768 && document.getElementById('driver-auction-sheet-dialog')) {
+    window.openDriverAuctionSheet(id);
+    return;
+  }
   state.bidding.expandedId = (state.bidding.expandedId === id) ? null : id;
   renderFilteredBiddingCards();
   if (state.bidding.expandedId === id) {
@@ -4298,6 +4364,19 @@ function buildAuctionBidBoxHtml(auction, canBidNow, canBidRole, isAdminViewer) {
   return '';
 }
 
+function auctionMatchesSearch(item, q) {
+  if (!q) return true;
+  const hay = [
+    item.booking_reference,
+    item.pickup_city,
+    item.drop_city,
+    item.service_type,
+    item.trip_type,
+    item.departure_at ? auctionDateTime(item.departure_at) : ''
+  ].join(' ').toLowerCase();
+  return hay.includes(q);
+}
+
 function renderFilteredBiddingCards() {
   const container = document.getElementById('bidding-cards-stream');
   if (!container) return;
@@ -4305,6 +4384,7 @@ function renderFilteredBiddingCards() {
   const auctionsAll = Array.isArray(state.bidding.availableTrips) ? state.bidding.availableTrips : [];
   const recentAllottedAll = Array.isArray(state.bidding.recentAllotted) ? state.bidding.recentAllotted : [];
   const activeFilter = state.bidding.filter || 'all';
+  const searchQuery = String(state.bidding.search || '').trim().toLowerCase();
   const viewMode = state.bidding.viewMode || 'table';
   const expandedId = state.bidding.expandedId;
   const viewerRole = window.CURRENT_USER ? window.CURRENT_USER.role : null;
@@ -4312,12 +4392,12 @@ function renderFilteredBiddingCards() {
   const canBidRole = viewerRole === 'driver' || isAdminViewer;
   const canBidNow = state.bidding.canBid !== false && canBidRole;
 
-  document.querySelectorAll('#driver-bidding-status-filters [data-bid-view]').forEach(function (el) {
+  document.querySelectorAll('[data-bid-view]').forEach(function (el) {
     el.classList.toggle('active', el.dataset.bidView === viewMode);
   });
 
   const verificationBanner = (!state.bidding.canBid && !isAdminViewer)
-    ? '<div style="text-align:center; padding:14px 16px; margin-bottom:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:12.5px;">Your driver profile is pending verification. Auctions are visible now; bidding unlocks once operations approves your profile.</div>'
+    ? '<div style="text-align:center; padding:12px 14px; margin-bottom:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:12px; font-size:12px;">Your driver profile is pending verification. Auctions are visible now; bidding unlocks once operations approves your profile.</div>'
     : '';
 
   let filteredAuctions = auctionsAll;
@@ -4337,6 +4417,19 @@ function renderFilteredBiddingCards() {
     filteredAllotted = recentAllottedAll;
   }
 
+  if (searchQuery) {
+    filteredAuctions = filteredAuctions.filter(a => auctionMatchesSearch(a, searchQuery));
+    filteredAllotted = filteredAllotted.filter(item => auctionMatchesSearch(item, searchQuery));
+  }
+
+  const totalVisible = filteredAuctions.length + filteredAllotted.length;
+  const countLabel = document.getElementById('driver-auctions-visible-count');
+  if (countLabel) {
+    countLabel.textContent = searchQuery
+      ? `Showing ${totalVisible} matching ${totalVisible === 1 ? 'auction' : 'auctions'}`
+      : `Showing ${totalVisible} ${totalVisible === 1 ? 'auction' : 'auctions'}`;
+  }
+
   if (!filteredAuctions.length && !filteredAllotted.length) {
     const emptyTitles = {
       all: 'No live outstation auctions are open right now',
@@ -4345,22 +4438,25 @@ function renderFilteredBiddingCards() {
       my_bids: 'You have not placed any bids yet',
       allotted: 'No allotted auctions yet'
     };
-    const emptyTitle = emptyTitles[activeFilter] || emptyTitles.all;
-    const resetBtn = activeFilter !== 'all'
-      ? '<button type="button" class="btn btn-sm btn-primary" onclick="setDriverAuctionFilter(\'all\')"><span>Show All Auctions</span></button>'
+    const emptyTitle = searchQuery ? 'No matching auctions found' : (emptyTitles[activeFilter] || emptyTitles.all);
+    const emptySub = searchQuery
+      ? 'Try clearing your search or switching back to All auctions.'
+      : 'Open trips appear here so you can quote within the allowed floor and cap.';
+    const resetBtn = (activeFilter !== 'all' || searchQuery)
+      ? '<button type="button" class="btn btn-sm btn-primary" onclick="clearDriverAuctionSearch(); setDriverAuctionFilter(\'all\')"><span>Reset Search &amp; Filters</span></button>'
       : (isAdminViewer
         ? '<button type="button" class="btn btn-sm btn-primary" onclick="switchTab(\'admin\'); switchAdminSection(\'bookings\');"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>Open Auction in Admin Panel</span></button>'
         : '');
 
     container.innerHTML = verificationBanner
-      + '<div style="text-align:center; padding:28px 18px; color:#64748b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;">'
-      + '<span class="material-symbols-outlined" style="font-size:34px; color:#cbd5e1; display:block; margin-bottom:6px;">gavel</span>'
+      + '<div class="driver-empty-card">'
+      + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:34px; color:#cbd5e1; display:block; margin-bottom:6px;">gavel</span>'
       + '<div style="font-weight:700; font-size:14px; color:#334155;">' + auctionEscape(emptyTitle) + '</div>'
-      + '<p style="font-size:12px; margin:6px auto 14px; max-width:440px; color:#64748b; line-height:1.5;">Open trips appear here with an inline acceptance box so you can quote within the allowed range.</p>'
+      + '<p style="font-size:12px; margin:6px auto 14px; max-width:440px; color:#64748b; line-height:1.5;">' + auctionEscape(emptySub) + '</p>'
       + '<div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">'
       + resetBtn
-      + '<button type="button" class="btn btn-sm btn-outline" onclick="renderBiddingList()">'
-      + '<span class="material-symbols-outlined" style="font-size:15px;">refresh</span>'
+      + '<button type="button" class="btn btn-sm btn-outline" onclick="refreshDriverAuctions()">'
+      + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;">refresh</span>'
       + '<span>Refresh Auctions</span>'
       + '</button>'
       + '</div>'
@@ -4377,40 +4473,44 @@ function renderFilteredBiddingCards() {
       const distanceText = auction.distance_km ? (auction.distance_km + ' km') : 'On req';
       const departure = auction.departure_at ? auctionDateTime(auction.departure_at) : 'TBD';
       const myBids = Number(auction.my_bids || 0);
+      const remainingBids = Number(auction.remaining_bids ?? 0);
       const myLatestVal = auction.my_latest_bid !== null && auction.my_latest_bid !== undefined
         ? auctionMoney(auction.my_latest_bid)
         : null;
       const isExpanded = expandedId === auctionId;
-      const actionLabel = isExpanded ? 'Close' : (myBids > 0 ? 'Improve Bid' : 'Place Bid');
+      const actionLabel = isExpanded ? 'Close' : (myBids > 0 ? 'Lower Bid' : 'Place Bid');
+      const canPlaceHere = canBidNow && remainingBids > 0 && auction.is_open !== false;
 
-      const mainRow = '<tr>'
-        + '<td>'
+      const mainRow = '<tr class="driver-auction-row">'
+        + '<td data-col="booking">'
         + '<a href="' + auctionEscape(auction.bid_url) + '" class="booking-ref-link">' + auctionEscape(auction.booking_reference) + '</a>'
         + '<div class="cell-subtext">' + auctionEscape(auctionTimeLeft(auction.closes_at)) + '</div>'
         + '</td>'
-        + '<td>'
+        + '<td data-col="route">'
         + '<div class="cell-primary-text">' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + '</div>'
         + '<div class="cell-subtext">' + auctionEscape(distanceText) + ' &bull; ' + auctionEscape(departure) + '</div>'
         + '</td>'
-        + '<td>'
+        + '<td data-col="status">'
         + badge
         + (myLatestVal ? '<div class="cell-subtext">Your Bid: <strong>' + myLatestVal + '</strong></div>' : '')
         + '</td>'
-        + '<td>'
-        + '<div class="cell-primary-text text-tabular" style="color:var(--success);">' + (hasLowest ? lowest : ('Cap ' + auctionMoney(auction.start_amount))) + '</div>'
+        + '<td data-col="price">'
+        + '<div class="cell-primary-text text-tabular" style="color:var(--success);">' + (hasLowest ? ('Lowest ' + lowest) : ('Cap ' + auctionMoney(auction.start_amount))) + '</div>'
         + '<div class="cell-subtext">Range ' + auctionMoney(minFloor) + ' – ' + auctionMoney(effectiveMax) + '</div>'
         + '</td>'
-        + '<td style="text-align:right; white-space:nowrap;">'
+        + '<td data-col="actions" style="text-align:right; white-space:nowrap;">'
         + '<div class="admin-actions-compact">'
-        + '<button type="button" class="btn btn-sm ' + (isExpanded ? 'btn-outline' : 'btn-primary') + '" style="height:28px; padding:0 10px; font-size:11px;" onclick="toggleAuctionBidDrawer(' + auctionId + ')">'
-        + '<span class="material-symbols-outlined" style="font-size:14px;">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
-        + '<span>' + actionLabel + '</span>'
+        + (canPlaceHere
+          ? '<button type="button" class="btn btn-sm ' + (isExpanded ? 'btn-outline' : 'btn-primary') + ' driver-table-bid-btn" onclick="toggleAuctionBidDrawer(' + auctionId + ')">'
+            + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
+            + '<span>' + actionLabel + '</span>'
+            + '</button>'
+          : '<span class="admin-badge badge-secondary" style="font-size:10px;">' + (remainingBids === 0 ? 'Limit Reached' : 'Pending KYC') + '</span>')
+        + '<button type="button" class="btn-action-icon btn-action-view" onclick="openDriverAuctionDetails(' + auctionId + ')" aria-label="Quick view trip details for ' + auctionEscape(auction.booking_reference) + '" title="Trip Details">'
+        + '<span class="material-symbols-outlined" aria-hidden="true">visibility</span>'
         + '</button>'
-        + '<button type="button" class="btn-action-icon btn-action-view" onclick="openDriverAuctionDetails(' + auctionId + ')" title="Trip Details">'
-        + '<span class="material-symbols-outlined">visibility</span>'
-        + '</button>'
-        + '<a class="btn-action-icon" style="background:#f8fafc; border-color:#e2e8f0; color:#475569; text-decoration:none;" href="' + auctionEscape(auction.bid_url) + '" title="Open Bid Page">'
-        + '<span class="material-symbols-outlined">open_in_new</span>'
+        + '<a class="btn-action-icon" style="background:#f8fafc; border-color:#e2e8f0; color:#475569; text-decoration:none;" href="' + auctionEscape(auction.bid_url) + '" aria-label="Open bid page for ' + auctionEscape(auction.booking_reference) + '" title="Open Bid Page">'
+        + '<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>'
         + '</a>'
         + '</div>'
         + '</td>'
@@ -4433,18 +4533,18 @@ function renderFilteredBiddingCards() {
         ? auctionMoney(item.winning_amount)
         : '—';
 
-      return '<tr style="background:#f8fafc;">'
-        + '<td><span class="booking-ref-link">' + auctionEscape(item.booking_reference) + '</span><div class="cell-subtext">Driver allotted</div></td>'
-        + '<td><div class="cell-primary-text">' + auctionEscape(item.pickup_city) + ' &rarr; ' + auctionEscape(item.drop_city) + '</div><div class="cell-subtext">' + auctionEscape(dist) + ' &bull; ' + auctionEscape(dep) + '</div></td>'
-        + '<td>' + allottedBadge + '</td>'
-        + '<td><div class="cell-primary-text text-tabular" style="color:' + (item.allotted_to_you ? 'var(--success)' : '#64748b') + ';">' + payout + '</div><div class="cell-subtext">' + (item.allotted_to_you ? 'Your payout' : 'Closed') + '</div></td>'
-        + '<td style="text-align:right;"><span style="font-size:11px; color:var(--text-muted); font-weight:600;">Allotted</span></td>'
+      return '<tr class="driver-auction-row is-allotted" style="background:#f8fafc;">'
+        + '<td data-col="booking"><span class="booking-ref-link">' + auctionEscape(item.booking_reference) + '</span><div class="cell-subtext">Driver allotted</div></td>'
+        + '<td data-col="route"><div class="cell-primary-text">' + auctionEscape(item.pickup_city) + ' &rarr; ' + auctionEscape(item.drop_city) + '</div><div class="cell-subtext">' + auctionEscape(dist) + ' &bull; ' + auctionEscape(dep) + '</div></td>'
+        + '<td data-col="status">' + allottedBadge + '</td>'
+        + '<td data-col="price"><div class="cell-primary-text text-tabular" style="color:' + (item.allotted_to_you ? 'var(--success)' : '#64748b') + ';">' + payout + '</div><div class="cell-subtext">' + (item.allotted_to_you ? 'Your payout' : 'Closed') + '</div></td>'
+        + '<td data-col="actions" style="text-align:right;"><span style="font-size:11px; color:var(--text-muted); font-weight:600;">Allotted</span></td>'
         + '</tr>';
     }).join('');
 
     container.innerHTML = verificationBanner
-      + '<div class="auction-table-wrap admin-table-responsive">'
-      + '<table class="admin-data-table admin-table-compact">'
+      + '<div class="auction-table-wrap admin-table-responsive driver-auctions-table-wrap">'
+      + '<table class="admin-data-table admin-table-compact driver-auctions-table">'
       + '<thead><tr>'
       + '<th>BOOKING</th>'
       + '<th>ROUTE &amp; SCHEDULE</th>'
@@ -4458,86 +4558,379 @@ function renderFilteredBiddingCards() {
     return;
   }
 
-  // Compact Card View (default on mobile < 768px or when user toggles "Cards")
+  // Rich Mobile-First Card View (default on < 768px, also available on desktop)
   const openCardsHtml = filteredAuctions.map(function (auction) {
     const auctionId = Number(auction.id || 0);
-    const { hasLowest, minFloor, effectiveMax } = getAuctionPricingBounds(auction);
+    const { hasLowest, ceiling, minFloor, effectiveMax } = getAuctionPricingBounds(auction);
     const lowest = hasLowest ? auctionMoney(auction.current_lowest) : '—';
     const badge = getAuctionStatusBadgeHtml(auction);
-    const distanceText = auction.distance_km ? (auction.distance_km + ' KM') : 'On request';
+    const distanceText = auction.distance_km ? (auction.distance_km + ' km') : 'On request';
     const departure = auction.departure_at ? auctionDateTime(auction.departure_at) : 'TBD';
+    const serviceLabel = [auction.service_type, auction.trip_type].filter(Boolean).map(v => String(v).toUpperCase()).join(' • ');
     const myBids = Number(auction.my_bids || 0);
+    const remainingBids = Number(auction.remaining_bids ?? 0);
+    const bidCount = Number(auction.bid_count || 0);
     const myLatestVal = auction.my_latest_bid !== null && auction.my_latest_bid !== undefined
       ? auctionMoney(auction.my_latest_bid)
       : null;
-    const isExpanded = expandedId === auctionId;
-    const actionLabel = isExpanded ? 'Close' : (myBids > 0 ? 'Improve Bid' : 'Place Bid');
 
-    return '<div class="auction-card auction-card-compact">'
-      + '<div class="auction-card-top">'
-      + '<div class="auction-meta-badges">'
-      + '<span class="admin-badge badge-primary" style="font-size:10px; font-family:monospace;">' + auctionEscape(auction.booking_reference) + '</span>'
+    const timeSub = auction.you_are_lowest
+      ? ('you are leading • ' + auctionTimeLeft(auction.closes_at))
+      : auctionTimeLeft(auction.closes_at);
+
+    let priceHeadlineLeft = 'Cap ' + auctionMoney(auction.start_amount);
+    let priceHeadlineRight = '<span class="driver-card-bid-pill is-fresh">0 Bids Yet</span>';
+
+    if (auction.you_are_lowest && myLatestVal) {
+      priceHeadlineLeft = 'Your Bid ' + myLatestVal;
+      priceHeadlineRight = '<span class="driver-card-bid-pill is-lead">Cap ' + auctionMoney(auction.start_amount) + '</span>';
+    } else if (hasLowest) {
+      priceHeadlineLeft = 'Lowest ' + lowest;
+      priceHeadlineRight = myBids > 0
+        ? '<span class="driver-card-bid-pill is-outbid">Outbid • Cap ' + auctionMoney(auction.start_amount) + '</span>'
+        : '<span class="driver-card-bid-pill">' + bidCount + ' ' + (bidCount === 1 ? 'Bid' : 'Bids') + ' • Cap ' + auctionMoney(auction.start_amount) + '</span>';
+    }
+
+    const canPlaceSheet = canBidNow && remainingBids > 0 && auction.is_open !== false;
+    const ctaLabel = myBids > 0 ? 'Lower Bid' : 'Place Bid';
+    const cardStateCls = auction.you_are_lowest ? 'is-leading' : (myBids > 0 ? 'is-outbid' : '');
+
+    let primaryCtaHtml = '';
+    if (canPlaceSheet) {
+      primaryCtaHtml = '<button type="button" class="driver-card-bid-cta" onclick="openDriverAuctionSheet(' + auctionId + ')">'
+        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">gavel</span>'
+        + '<span>' + ctaLabel + '</span>'
+        + '</button>';
+    } else if (canBidRole && remainingBids === 0) {
+      primaryCtaHtml = '<button type="button" class="driver-card-bid-cta is-disabled" disabled>'
+        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">block</span>'
+        + '<span>Bid Limit Reached</span>'
+        + '</button>';
+    } else {
+      primaryCtaHtml = '<button type="button" class="driver-card-bid-cta is-disabled" onclick="showToast(\'Bidding unlocks once your driver profile is verified.\', \'info\')">'
+        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">verified_user</span>'
+        + '<span>Verification Pending</span>'
+        + '</button>';
+    }
+
+    return '<article class="auction-card auction-card-compact driver-mobile-auction-card ' + cardStateCls + '">'
+      + '<div class="driver-card-top">'
+      + '<div style="min-width:0;">'
+      + '<div class="driver-card-id-row">'
+      + '<span class="driver-card-ref text-tabular">' + auctionEscape(auction.booking_reference) + '</span>'
+      + (serviceLabel ? '<span class="driver-card-service-chip">' + auctionEscape(serviceLabel) + '</span>' : '')
+      + '</div>'
+      + '<p class="driver-card-sub">' + auctionEscape(timeSub) + '</p>'
+      + '</div>'
       + badge
       + '</div>'
-      + '<span class="auction-deadline-pill"><span class="material-symbols-outlined" style="font-size:13px;">schedule</span><span>' + auctionEscape(auctionTimeLeft(auction.closes_at)) + '</span></span>'
+
+      + '<div class="driver-card-route-block">'
+      + '<h3 class="driver-card-route">' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + '</h3>'
+      + '<div class="driver-card-meta-line">'
+      + '<span class="driver-card-meta-item">'
+      + '<span class="material-symbols-outlined" aria-hidden="true">schedule</span>'
+      + '<span>' + auctionEscape(departure) + '</span>'
+      + '</span>'
+      + '<span class="driver-card-meta-sep" aria-hidden="true">&bull;</span>'
+      + '<span class="driver-card-meta-item is-dist">'
+      + '<span class="material-symbols-outlined" aria-hidden="true">route</span>'
+      + '<span>' + auctionEscape(distanceText) + '</span>'
+      + '</span>'
       + '</div>'
-      + '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">'
-      + '<div>'
-      + '<div class="cell-primary-text" style="font-size:13.5px;">' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + '</div>'
-      + '<div class="cell-subtext">' + auctionEscape(distanceText) + ' &bull; ' + auctionEscape(departure) + '</div>'
       + '</div>'
-      + '<div style="text-align:right;">'
-      + '<div class="cell-primary-text text-tabular" style="color:var(--success);">' + (hasLowest ? ('Lowest ' + lowest) : ('Cap ' + auctionMoney(auction.start_amount))) + '</div>'
-      + '<div class="cell-subtext">Range ' + auctionMoney(minFloor) + ' – ' + auctionMoney(effectiveMax) + (myLatestVal ? (' &bull; You: <strong>' + myLatestVal + '</strong>') : '') + '</div>'
+
+      + '<div class="driver-card-pricing-box">'
+      + '<div class="driver-card-price-row">'
+      + '<span class="driver-card-price-main text-tabular">' + priceHeadlineLeft + '</span>'
+      + priceHeadlineRight
       + '</div>'
+      + '<p class="driver-card-range-sub text-tabular">'
+      + 'Range ' + auctionMoney(minFloor) + ' – ' + auctionMoney(effectiveMax)
+      + (myLatestVal && !auction.you_are_lowest ? (' &bull; You: <strong>' + myLatestVal + '</strong>') : '')
+      + (canPlaceSheet ? (' &bull; ' + remainingBids + ' left') : '')
+      + '</p>'
       + '</div>'
-      + (isExpanded ? buildAuctionBidBoxHtml(auction, canBidNow, canBidRole, isAdminViewer) : '')
-      + '<div class="auction-bid-footer" style="padding-top:8px;">'
-      + '<button type="button" class="btn btn-sm ' + (isExpanded ? 'btn-outline' : 'btn-primary') + '" style="height:30px; padding:0 12px; font-size:11.5px;" onclick="toggleAuctionBidDrawer(' + auctionId + ')">'
-      + '<span class="material-symbols-outlined" style="font-size:14px;">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
-      + '<span>' + actionLabel + '</span>'
+
+      + '<div class="driver-card-actions">'
+      + primaryCtaHtml
+      + '<button type="button" class="driver-card-icon-btn is-eye" onclick="openDriverAuctionDetails(' + auctionId + ')" aria-label="Quick view details for ' + auctionEscape(auction.booking_reference) + '" title="Quick View">'
+      + '<span class="material-symbols-outlined" aria-hidden="true">visibility</span>'
       + '</button>'
-      + '<div style="display:flex; align-items:center; gap:6px;">'
-      + '<button type="button" class="btn btn-sm btn-outline driver-item-details-btn" onclick="openDriverAuctionDetails(' + auctionId + ')">Details</button>'
-      + '<a class="btn btn-sm btn-outline" style="height:34px; text-decoration:none;" href="' + auctionEscape(auction.bid_url) + '">'
-      + '<span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span>'
-      + '<span>Bid Page</span>'
+      + '<a class="driver-card-icon-btn is-link" href="' + auctionEscape(auction.bid_url) + '" aria-label="Open full bid page for ' + auctionEscape(auction.booking_reference) + '" title="Open Bid Page">'
+      + '<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>'
       + '</a>'
       + '</div>'
-      + '</div>'
-      + '</div>';
+      + '</article>';
   }).join('');
 
   const allottedCardsHtml = filteredAllotted.length
-    ? '<div style="margin-top:' + (filteredAuctions.length ? '14px' : '0') + ';">'
+    ? '<div class="driver-allotted-section">'
     + '<div class="text-micro" style="color:var(--text-muted); margin-bottom:8px;">Allotted Trips</div>'
+    + '<div class="driver-allotted-grid">'
     + filteredAllotted.map(function (item) {
       const allottedBadge = item.allotted_to_you
         ? '<span class="admin-badge badge-success" style="font-size:10px;">Allotted to You</span>'
         : '<span class="admin-badge badge-gold" style="font-size:10px;">Allotted</span>';
-      const dist = item.distance_km ? item.distance_km + ' KM' : 'On request';
-      const payout = (item.allotted_to_you && item.winning_amount !== null && item.winning_amount !== undefined)
-        ? ' &bull; Your payout <strong style="color:var(--success);">' + auctionMoney(item.winning_amount) + '</strong>'
+      const dist = item.distance_km ? item.distance_km + ' km' : 'On request';
+      const dep = item.departure_at ? auctionDateTime(item.departure_at) : 'Scheduled';
+      const payoutHtml = (item.allotted_to_you && item.winning_amount !== null && item.winning_amount !== undefined)
+        ? '<div class="driver-card-pricing-box" style="padding:8px 10px;"><div class="driver-card-price-row"><span class="driver-card-price-main text-tabular">Your Payout ' + auctionMoney(item.winning_amount) + '</span><button type="button" class="btn btn-xs btn-primary" onclick="switchTab(\'driver-trips\')">Open Trip</button></div></div>'
         : '';
-      return '<div class="auction-card auction-card--allotted auction-card-compact">'
-        + '<div class="auction-card-top">'
-        + '<div class="auction-meta-badges">'
-        + '<span class="admin-badge badge-primary" style="font-size:10px; font-family:monospace;">' + auctionEscape(item.booking_reference) + '</span>'
+
+      return '<article class="auction-card auction-card--allotted auction-card-compact driver-mobile-auction-card">'
+        + '<div class="driver-card-top">'
+        + '<div><span class="driver-card-ref text-tabular">' + auctionEscape(item.booking_reference) + '</span><p class="driver-card-sub">Driver allotted</p></div>'
         + allottedBadge
         + '</div>'
-        + '<span class="auction-deadline-pill"><span class="material-symbols-outlined" style="font-size:13px;">verified</span><span>Allotted</span></span>'
+        + '<div class="driver-card-route-block">'
+        + '<h3 class="driver-card-route">' + auctionEscape(item.pickup_city) + ' &rarr; ' + auctionEscape(item.drop_city) + '</h3>'
+        + '<div class="driver-card-meta-line"><span>' + auctionEscape(dist) + '</span><span aria-hidden="true">&bull;</span><span>' + auctionEscape(dep) + '</span></div>'
         + '</div>'
-        + '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12.5px; color:var(--text-main);">'
-        + '<div><strong>' + auctionEscape(item.pickup_city) + '</strong> &rarr; <strong>' + auctionEscape(item.drop_city) + '</strong> <span style="color:var(--text-muted); font-size:11.5px;">(' + auctionEscape(dist) + ')</span></div>'
-        + '<div style="font-size:11.5px; color:#475569;">Status: <strong style="color:var(--gold-dark);">Allotted</strong>' + payout + '</div>'
-        + '</div>'
-        + '</div>';
+        + payoutHtml
+        + '</article>';
     }).join('')
+    + '</div>'
     + '</div>'
     : '';
 
-  container.innerHTML = verificationBanner + openCardsHtml + allottedCardsHtml;
+  container.innerHTML = verificationBanner
+    + '<div class="driver-cards-grid">' + openCardsHtml + '</div>'
+    + allottedCardsHtml;
 }
+
+window.openDriverAuctionSheet = function (auctionId) {
+  const list = Array.isArray(state.bidding?.availableTrips) ? state.bidding.availableTrips : [];
+  const auction = list.find(a => Number(a.id) === Number(auctionId));
+  const dialog = document.getElementById('driver-auction-sheet-dialog');
+  if (!auction || !dialog) {
+    if (auction && auction.bid_url) window.location.href = auction.bid_url;
+    return;
+  }
+
+  initDriverAuctionSheetDialog();
+  state.bidding.activeSheetAuctionId = Number(auction.id);
+
+  const { hasLowest, minFloor, effectiveMax, suggestedBid } = getAuctionPricingBounds(auction);
+  const remainingBids = Number(auction.remaining_bids ?? 0);
+  const myBids = Number(auction.my_bids || 0);
+  const distText = auction.distance_km ? `${auction.distance_km} km` : 'On request';
+  const depText = auction.departure_at ? auctionDateTime(auction.departure_at) : 'TBD';
+  const termsUrl = (window.PLATFORM_SETTINGS && window.PLATFORM_SETTINGS.terms_conditions_url) || '/terms-conditions';
+
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+
+  setText('driver-sheet-booking-ref', auction.booking_reference || '');
+  setText('driver-sheet-bids-left', `${remainingBids} bid${remainingBids === 1 ? '' : 's'} left`);
+  setText('driver-sheet-title', `${auction.pickup_city || '—'} → ${auction.drop_city || '—'}`);
+  setText('driver-sheet-schedule', `${distText} • ${depText}`);
+  setText('driver-sheet-min-price', auctionMoney(minFloor));
+  setText('driver-sheet-current-lead', hasLowest ? auctionMoney(auction.current_lowest) : 'No bids');
+  setText('driver-sheet-max-price', auctionMoney(effectiveMax));
+  setText('driver-sheet-slider-min', auctionMoney(minFloor));
+  setText('driver-sheet-slider-max', auctionMoney(effectiveMax));
+  setText('driver-sheet-submit-label', myBids > 0 ? 'Confirm Lower Bid' : 'Submit Lower Bid');
+
+  const termsLink = document.getElementById('driver-sheet-terms-link');
+  if (termsLink) termsLink.href = termsUrl;
+
+  const termsCheck = document.getElementById('driver-sheet-terms-checkbox');
+  if (termsCheck) termsCheck.checked = false;
+
+  const feedbackEl = document.getElementById('driver-sheet-feedback');
+  if (feedbackEl) {
+    feedbackEl.textContent = '';
+    feedbackEl.className = 'auction-bid-feedback';
+  }
+
+  const input = document.getElementById('driver-sheet-bid-input');
+  const slider = document.getElementById('driver-sheet-bid-slider');
+  if (input) {
+    input.min = String(minFloor);
+    input.max = String(effectiveMax);
+    input.value = String(suggestedBid);
+  }
+  if (slider) {
+    slider.min = String(minFloor);
+    slider.max = String(effectiveMax);
+    slider.value = String(suggestedBid);
+  }
+
+  // Quick-step chips for fast one-handed tapping on mobile
+  const quickBox = document.getElementById('driver-sheet-quick-steps');
+  if (quickBox) {
+    const span = effectiveMax - minFloor;
+    const stepCandidates = [
+      { label: 'Instant Win (' + auctionMoney(minFloor) + ')', val: minFloor, win: true },
+      span >= 200 ? { label: '-₹100', val: Math.max(minFloor, effectiveMax - 100), win: false } : null,
+      span >= 500 ? { label: '-₹250', val: Math.max(minFloor, effectiveMax - 250), win: false } : null,
+      span >= 1000 ? { label: '-₹500', val: Math.max(minFloor, effectiveMax - 500), win: false } : null
+    ].filter(Boolean);
+    quickBox.innerHTML = stepCandidates.map(s =>
+      `<button type="button" class="driver-sheet-quick-btn ${s.win ? 'is-win' : ''}" onclick="setDriverSheetQuickBid(${s.val})">${auctionEscape(s.label)}</button>`
+    ).join('');
+  }
+
+  updateDriverSheetUi(suggestedBid, auction);
+
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+};
+
+window.closeDriverAuctionSheet = function () {
+  const dialog = document.getElementById('driver-auction-sheet-dialog');
+  if (!dialog) return;
+  if (typeof dialog.close === 'function' && dialog.open) {
+    dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+  }
+};
+
+function updateDriverSheetUi(amount, auction) {
+  if (!auction) return;
+  const { minFloor, effectiveMax } = getAuctionPricingBounds(auction);
+  const num = Number(amount || 0);
+  const badge = document.getElementById('driver-sheet-savings-badge');
+  if (badge) {
+    if (num >= minFloor && num <= effectiveMax) {
+      if (num === minFloor) {
+        badge.textContent = 'Instant-Win Floor!';
+        badge.className = 'driver-sheet-savings-pill is-win';
+      } else {
+        badge.textContent = `${auctionMoney(effectiveMax - num)} below cap`;
+        badge.className = 'driver-sheet-savings-pill';
+      }
+    } else if (num > effectiveMax) {
+      badge.textContent = `Exceeds max (${auctionMoney(effectiveMax)})`;
+      badge.className = 'driver-sheet-savings-pill is-warn';
+    } else if (num > 0 && num < minFloor) {
+      badge.textContent = `Below floor (${auctionMoney(minFloor)})`;
+      badge.className = 'driver-sheet-savings-pill is-warn';
+    } else {
+      badge.textContent = `Range ${auctionMoney(minFloor)}–${auctionMoney(effectiveMax)}`;
+      badge.className = 'driver-sheet-savings-pill';
+    }
+  }
+
+  const preview = document.getElementById('driver-sheet-statement-preview');
+  if (preview) {
+    if (num > 0) {
+      preview.innerHTML = 'I will accept this booking (<strong>' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + '</strong>) at price <strong style="color:var(--gold-dark);">' + auctionMoney(num) + '</strong>.';
+    } else {
+      preview.innerHTML = 'Enter your amount above: <em>"I will accept this booking (' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + ') at price ₹___."</em>';
+    }
+  }
+}
+
+window.syncDriverSheetBidFromSlider = function (val) {
+  const list = Array.isArray(state.bidding?.availableTrips) ? state.bidding.availableTrips : [];
+  const auction = list.find(a => Number(a.id) === Number(state.bidding.activeSheetAuctionId));
+  const input = document.getElementById('driver-sheet-bid-input');
+  if (input) input.value = String(val);
+  updateDriverSheetUi(Number(val), auction);
+};
+
+window.syncDriverSheetBidFromInput = function (val) {
+  const list = Array.isArray(state.bidding?.availableTrips) ? state.bidding.availableTrips : [];
+  const auction = list.find(a => Number(a.id) === Number(state.bidding.activeSheetAuctionId));
+  if (!auction) return;
+  const { minFloor, effectiveMax } = getAuctionPricingBounds(auction);
+  const numVal = Number(val);
+  const slider = document.getElementById('driver-sheet-bid-slider');
+  if (slider && numVal > 0) {
+    slider.value = String(Math.min(effectiveMax, Math.max(minFloor, Math.round(numVal))));
+  }
+  updateDriverSheetUi(numVal, auction);
+};
+
+window.setDriverSheetQuickBid = function (val) {
+  const input = document.getElementById('driver-sheet-bid-input');
+  const slider = document.getElementById('driver-sheet-bid-slider');
+  if (input) input.value = String(val);
+  if (slider) slider.value = String(val);
+  const list = Array.isArray(state.bidding?.availableTrips) ? state.bidding.availableTrips : [];
+  const auction = list.find(a => Number(a.id) === Number(state.bidding.activeSheetAuctionId));
+  updateDriverSheetUi(Number(val), auction);
+};
+
+window.submitDriverSheetBid = async function () {
+  const list = Array.isArray(state.bidding?.availableTrips) ? state.bidding.availableTrips : [];
+  const auction = list.find(a => Number(a.id) === Number(state.bidding.activeSheetAuctionId));
+  if (!auction) return;
+
+  const input = document.getElementById('driver-sheet-bid-input');
+  const terms = document.getElementById('driver-sheet-terms-checkbox');
+  const btn = document.getElementById('driver-sheet-submit-btn');
+  const label = document.getElementById('driver-sheet-submit-label');
+  const feedback = document.getElementById('driver-sheet-feedback');
+
+  const showMsg = (text, ok) => {
+    if (!feedback) return;
+    feedback.textContent = text;
+    feedback.className = 'auction-bid-feedback ' + (ok ? 'ok' : 'error');
+  };
+
+  const { minFloor, effectiveMax } = getAuctionPricingBounds(auction);
+  const amount = Number(input ? input.value : 0);
+
+  if (!amount || isNaN(amount) || amount < minFloor || amount > effectiveMax) {
+    showMsg(`Enter a bid between ${auctionMoney(minFloor)} and ${auctionMoney(effectiveMax)}.`, false);
+    if (input) input.focus();
+    return;
+  }
+
+  if (terms && !terms.checked) {
+    showMsg('Please agree to the Terms & Conditions before placing your bid.', false);
+    terms.focus();
+    return;
+  }
+
+  const origLabel = label ? label.textContent : 'Submit Lower Bid';
+  if (btn) btn.disabled = true;
+  if (label) label.textContent = 'Submitting…';
+
+  try {
+    const res = await fetch('/api/bidding/' + encodeURIComponent(auction.token) + '/bids', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify({ amount: amount, agreed_terms: true })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.success) {
+      const errText = data.message || 'Could not place bid. Check the amount and try again.';
+      showMsg(errText, false);
+      if (typeof showToast === 'function') showToast(errText, 'warning');
+      return;
+    }
+
+    if (typeof showToast === 'function') {
+      showToast(data.message || 'Bid placed! You are currently the lowest bidder.', 'success');
+    }
+    window.closeDriverAuctionSheet();
+    await renderBiddingList();
+    if (data.instant_win) {
+      if (typeof window.refreshDriverTripsList === 'function') window.refreshDriverTripsList();
+      if (typeof window.refreshDriverPaymentHistory === 'function') window.refreshDriverPaymentHistory();
+    }
+  } catch (err) {
+    console.error('submitDriverSheetBid', err);
+    showMsg('Network error while placing bid. Please try again.', false);
+  } finally {
+    if (btn) btn.disabled = false;
+    if (label) label.textContent = origLabel;
+  }
+};
 
 window.updateConsoleBidPreview = function (auctionId, pickupCity, dropCity) {
   const input = document.getElementById('console-bid-input-' + auctionId);
@@ -4727,14 +5120,23 @@ function openDriverAuctionDetails(auctionId) {
   const list = (state && state.bidding && Array.isArray(state.bidding.availableTrips)) ? state.bidding.availableTrips : [];
   const a = list.find(item => Number(item.id) === Number(auctionId));
   if (!a) return;
+  const { minFloor, effectiveMax } = getAuctionPricingBounds(a);
+  const viewerRole = window.CURRENT_USER ? window.CURRENT_USER.role : null;
+  const canBidNow = state.bidding.canBid !== false && (viewerRole === 'driver' || Boolean(state.bidding.isAdminViewer));
+  const canPlace = canBidNow && Number(a.remaining_bids ?? 0) > 0 && a.is_open !== false;
+  const placeBidBtn = canPlace
+    ? `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openDriverAuctionSheet(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>${Number(a.my_bids || 0) > 0 ? 'Lower Bid' : 'Place Bid'}</span></button>`
+    : '';
   showDriverDetailsScreen('Auction ' + (a.booking_reference || ''), 'gavel', [
     { label: 'Route', value: (a.pickup_city || '—') + ' → ' + (a.drop_city || '—') },
+    { label: 'Trip Class', value: [a.service_type, a.trip_type].filter(Boolean).map(v => String(v).toUpperCase()).join(' • ') || 'Outstation Cab' },
     { label: 'Distance', value: a.distance_km ? a.distance_km + ' KM' : 'On request' },
     { label: 'Departure', value: a.departure_at ? auctionDateTime(a.departure_at) : 'TBD' },
-    { label: 'Start Price', value: auctionMoney(a.start_amount) },
+    { label: 'Max Cap Price', value: auctionMoney(a.start_amount) },
     { label: 'Current Lowest', value: a.current_lowest != null ? auctionMoney(a.current_lowest) : 'No bids yet' },
+    { label: 'Allowed Range', value: `${auctionMoney(minFloor)} – ${auctionMoney(effectiveMax)}` },
     { label: 'Closes', value: auctionTimeLeft(a.closes_at) }
-  ], 'Passenger name, mobile and exact addresses unlock only if you win.');
+  ], 'Privacy Lock: Passenger name, mobile and exact addresses unlock only if you win.', placeBidBtn);
 }
 
 // ==========================================
@@ -9082,6 +9484,11 @@ window.setDriverTripFilter = function (filterKey, btn) {
     if (match) visible += 1;
   });
 
+  const countEl = document.getElementById('driver-trips-visible-count');
+  if (countEl) {
+    countEl.textContent = `${visible} assigned ${visible === 1 ? 'trip' : 'trips'}`;
+  }
+
   const emptyFilterRow = document.getElementById('driver-trips-filter-empty');
   if (emptyFilterRow) {
     emptyFilterRow.style.display = (rows.length > 0 && visible === 0) ? '' : 'none';
@@ -9090,7 +9497,7 @@ window.setDriverTripFilter = function (filterKey, btn) {
 
 window.setDriverTripView = function (mode) {
   const isCards = mode === 'cards';
-  document.querySelectorAll('#driver-trips-status-filters [data-trip-view]').forEach(function (el) {
+  document.querySelectorAll('#tab-driver-trips [data-trip-view]').forEach(function (el) {
     el.classList.toggle('active', el.dataset.tripView === (isCards ? 'cards' : 'table'));
   });
   const wrap = document.getElementById('driver-trips-view-wrap');
@@ -10837,388 +11244,6 @@ function renderCarTypeCropCanvas() {
   drawCarTypeToCanvas(canvas, carTypeCropState.img);
 }
 
-function canvasToBlobPromise(canvas, mime, quality) {
-  return new Promise(resolve => canvas.toBlob(blob => resolve(blob), mime, quality));
-}
-
-async function compressCanvasUnder30Kb() {
-  const sourceCanvas = document.getElementById('car-type-crop-canvas');
-  if (!sourceCanvas || !carTypeCropState.img) return null;
-
-  const scales = [1, 0.85, 0.72, 0.6];
-  const mimes = ['image/webp', 'image/jpeg'];
-  const qualities = [0.85, 0.72, 0.6, 0.48, 0.36, 0.25];
-
-  for (const sc of scales) {
-    const tmp = document.createElement('canvas');
-    tmp.width = Math.max(120, Math.round(sourceCanvas.width * sc));
-    tmp.height = Math.max(80, Math.round(sourceCanvas.height * sc));
-    drawCarTypeToCanvas(tmp, carTypeCropState.img);
-
-    for (const mime of mimes) {
-      for (const q of qualities) {
-        const blob = await canvasToBlobPromise(tmp, mime, q);
-        if (blob && blob.type === mime && blob.size <= CAR_TYPE_MAX_IMAGE_BYTES) {
-          return {
-            blob,
-            ext: mime === 'image/webp' ? 'webp' : 'jpg',
-            width: tmp.width,
-            height: tmp.height,
-          };
-        }
-      }
-    }
-  }
-
-  // Fallback smallest JPEG
-  const fallbackBlob = await canvasToBlobPromise(sourceCanvas, 'image/jpeg', 0.2);
-  return fallbackBlob
-    ? { blob: fallbackBlob, ext: 'jpg', width: sourceCanvas.width, height: sourceCanvas.height }
-    : null;
-}
-
-async function estimateCarTypeCompressedBlob() {
-  const badge = document.getElementById('car-type-crop-size-badge');
-  if (badge) badge.textContent = 'Compressing…';
-  const res = await compressCanvasUnder30Kb();
-  if (!res || !res.blob) return;
-  carTypeCropState.lastBlob = res.blob;
-  carTypeCropState.lastExt = res.ext;
-  const kb = (res.blob.size / 1024).toFixed(1);
-  if (badge) {
-    badge.textContent = `${res.width}×${res.height} · ${kb} KB / 30 KB (${res.ext.toUpperCase()})`;
-    badge.className = `admin-badge ${res.blob.size <= CAR_TYPE_MAX_IMAGE_BYTES ? 'badge-success' : 'badge-warning'}`;
-  }
-}
-
-window.onCarTypeFileSelected = function (input) {
-  const file = input?.files?.[0];
-  if (!file) return;
-  bindCarTypeCanvasDrag();
-
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      carTypeCropState.img = img;
-      carTypeCropState.zoom = 1;
-      carTypeCropState.offsetX = 0;
-      carTypeCropState.offsetY = 0;
-      carTypeCropState.rotation = 0;
-      carTypeCropState.pendingUpload = true;
-      const zoomEl = document.getElementById('car-type-crop-zoom');
-      if (zoomEl) zoomEl.value = '1';
-      const box = document.getElementById('car-type-cropper-box');
-      if (box) box.style.display = 'block';
-      renderCarTypeCropCanvas();
-      estimateCarTypeCompressedBlob();
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
-};
-
-window.updateCarTypeCropZoom = function (val) {
-  carTypeCropState.zoom = parseFloat(val) || 1;
-  renderCarTypeCropCanvas();
-  estimateCarTypeCompressedBlob();
-};
-
-window.setCarTypeCropAspect = function (aspect) {
-  carTypeCropState.aspect = aspect || '16:10';
-  carTypeCropState.offsetX = 0;
-  carTypeCropState.offsetY = 0;
-  renderCarTypeCropCanvas();
-  estimateCarTypeCompressedBlob();
-};
-
-window.rotateCarTypeCrop = function () {
-  carTypeCropState.rotation = (carTypeCropState.rotation + 90) % 360;
-  carTypeCropState.offsetX = 0;
-  carTypeCropState.offsetY = 0;
-  renderCarTypeCropCanvas();
-  estimateCarTypeCompressedBlob();
-};
-
-window.resetCarTypeCropTransform = function () {
-  carTypeCropState.zoom = 1;
-  carTypeCropState.offsetX = 0;
-  carTypeCropState.offsetY = 0;
-  carTypeCropState.rotation = 0;
-  const zoomEl = document.getElementById('car-type-crop-zoom');
-  if (zoomEl) zoomEl.value = '1';
-  renderCarTypeCropCanvas();
-  estimateCarTypeCompressedBlob();
-};
-
-window.cancelCarTypeCropper = function () {
-  const box = document.getElementById('car-type-cropper-box');
-  if (box) box.style.display = 'none';
-  const fileIn = document.getElementById('admin-car-type-file-input');
-  if (fileIn) fileIn.value = '';
-  carTypeCropState.img = null;
-  carTypeCropState.lastBlob = null;
-  carTypeCropState.pendingUpload = false;
-};
-
-window.uploadCroppedCarTypeImage = async function () {
-  if (!carTypeCropState.img) return false;
-  const btn = document.getElementById('car-type-crop-upload-btn');
-  if (btn) btn.disabled = true;
-
-  try {
-    const compressed = await compressCanvasUnder30Kb();
-    if (!compressed || !compressed.blob) {
-      showToast('Could not prepare cropped image.', 'danger');
-      return false;
-    }
-
-    const formData = new FormData();
-    formData.append('image', compressed.blob, `car-type-crop.${compressed.ext}`);
-
-    const res = await fetch('/api/admin/car-types/upload-image', {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-      body: formData,
-    });
-    const data = await res.json();
-    if (res.ok && data.success && data.image_url) {
-      const urlInput = document.getElementById('admin-car-type-image');
-      if (urlInput) urlInput.value = data.image_url;
-      window.syncCarTypeImagePreview(`Uploaded · ${data.size_kb || (compressed.blob.size / 1024).toFixed(1)} KB (≤ 30 KB)`);
-      window.cancelCarTypeCropper();
-      showToast(data.message || 'Image cropped & uploaded under 30 KB!', 'success');
-      return true;
-    }
-    showToast(data.message || 'Image upload failed.', 'danger');
-    return false;
-  } catch (err) {
-    console.error('uploadCroppedCarTypeImage', err);
-    showToast('Network error while uploading image.', 'danger');
-    return false;
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-};
-
-window.openAddCarTypeModal = function () {
-  window.cancelCarTypeCropper();
-  document.getElementById('admin-car-type-modal-title').textContent = 'Add Car Type & Fleet Category';
-  document.getElementById('admin-car-type-id').value = '';
-  document.getElementById('admin-car-type-name').value = '';
-  document.getElementById('admin-car-type-key').value = '';
-  document.getElementById('admin-car-type-key').disabled = false;
-  document.getElementById('admin-car-type-badge').value = 'Popular';
-  document.getElementById('admin-car-type-models').value = '';
-  document.getElementById('admin-car-type-seats').value = '4 Seats';
-  document.getElementById('admin-car-type-luggage').value = '2 Bags';
-  document.getElementById('admin-car-type-rate-km').value = '12.5';
-  document.getElementById('admin-car-type-extra-km').value = '12.5';
-  document.getElementById('admin-car-type-min-fare').value = '800';
-  document.getElementById('admin-car-type-image').value = 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=640&q=80';
-  window.syncCarTypeImagePreview('Max 30 KB after crop');
-  document.getElementById('admin-car-type-order').value = '0';
-  document.getElementById('admin-car-type-active').checked = true;
-
-  const delBtn = document.getElementById('admin-car-type-delete-btn');
-  if (delBtn) delBtn.style.display = 'none';
-
-  const modal = document.getElementById('admin-car-type-modal');
-  if (modal) modal.classList.add('active');
-};
-
-window.openEditCarTypeModal = async function (id) {
-  window.cancelCarTypeCropper();
-  try {
-    const res = await fetch(`/api/admin/car-types/${id}`);
-    const data = await res.json();
-    if (!data.success || !data.car_type) return;
-
-    const ct = data.car_type;
-    document.getElementById('admin-car-type-modal-title').textContent = `Edit Car Type: ${ct.name}`;
-    document.getElementById('admin-car-type-id').value = ct.id;
-    document.getElementById('admin-car-type-name').value = ct.name;
-    document.getElementById('admin-car-type-key').value = ct.category_key;
-    document.getElementById('admin-car-type-badge').value = ct.badge || 'Popular';
-    document.getElementById('admin-car-type-models').value = ct.models;
-    document.getElementById('admin-car-type-seats').value = ct.seats;
-    document.getElementById('admin-car-type-luggage').value = ct.luggage;
-    document.getElementById('admin-car-type-rate-km').value = ct.rate_per_km;
-    document.getElementById('admin-car-type-extra-km').value = ct.extra_km_rate || ct.rate_per_km;
-    document.getElementById('admin-car-type-min-fare').value = ct.base_fare_min || 800;
-    document.getElementById('admin-car-type-image').value = ct.image_url || '';
-    window.syncCarTypeImagePreview('Max 30 KB after crop');
-    document.getElementById('admin-car-type-order').value = ct.order_index || 0;
-    document.getElementById('admin-car-type-active').checked = Boolean(ct.is_active);
-
-    const delBtn = document.getElementById('admin-car-type-delete-btn');
-    if (delBtn) delBtn.style.display = 'inline-flex';
-
-    const modal = document.getElementById('admin-car-type-modal');
-    if (modal) modal.classList.add('active');
-  } catch (err) {
-    console.error('Fetch car type error:', err);
-    showToast('Failed to load car type details.', 'warning');
-  }
-};
-
-window.saveCarType = async function (e) {
-  e.preventDefault();
-  if (carTypeCropState.pendingUpload && carTypeCropState.img) {
-    const uploadedOk = await window.uploadCroppedCarTypeImage();
-    if (!uploadedOk) return;
-  }
-  const id = document.getElementById('admin-car-type-id').value;
-  const isEdit = Boolean(id);
-
-  const payload = {
-    name: document.getElementById('admin-car-type-name').value.trim(),
-    category_key: document.getElementById('admin-car-type-key').value.trim().toLowerCase(),
-    badge: document.getElementById('admin-car-type-badge').value.trim() || 'Popular',
-    models: document.getElementById('admin-car-type-models').value.trim(),
-    seats: document.getElementById('admin-car-type-seats').value.trim(),
-    luggage: document.getElementById('admin-car-type-luggage').value.trim(),
-    rate_per_km: parseFloat(document.getElementById('admin-car-type-rate-km').value),
-    extra_km_rate: parseFloat(document.getElementById('admin-car-type-extra-km').value) || parseFloat(document.getElementById('admin-car-type-rate-km').value),
-    base_fare_min: parseFloat(document.getElementById('admin-car-type-min-fare').value) || 800,
-    image_url: document.getElementById('admin-car-type-image').value.trim(),
-    order_index: parseInt(document.getElementById('admin-car-type-order').value, 10) || 0,
-    is_active: document.getElementById('admin-car-type-active').checked,
-  };
-
-  const url = isEdit ? `/api/admin/car-types/${id}` : '/api/admin/car-types';
-  const method = isEdit ? 'PUT' : 'POST';
-
-  try {
-    const res = await fetch(url, {
-      method: method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message, 'success');
-      closeModal('admin-car-type-modal');
-      const ct = data.car_type;
-      if (ct) {
-        const updateRow = (row, isBt = false) => {
-          if (!row) return;
-          row.dataset.status = ct.is_active ? 'active' : 'inactive';
-          row.dataset.search = `${ct.name} ${ct.category_key} ${ct.models}`.toLowerCase();
-          row.cells[0].innerHTML = `
-              <div style="display:flex; align-items:center; gap:10px;">
-                <img src="${ct.image_url}" alt="${ct.name}" style="width:${isBt ? '48px' : '52px'}; height:${isBt ? '32px' : '34px'}; object-fit:cover; border-radius:6px; border:1px solid #e2e8f0;">
-                <div>
-                  <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
-                    <span>${ct.name}</span>
-                    <span class="rental-category-badge" style="font-size:9.5px; padding:2px 6px;">${ct.badge}</span>
-                  </div>
-                  <span style="font-family:monospace; font-size:11px; color:var(--primary); font-weight:700;">key: ${ct.category_key}</span>
-                </div>
-              </div>
-            `;
-          row.cells[1].innerHTML = `<span style="font-size:12px; color:#334155; font-weight:600;">${ct.models}</span>`;
-          row.cells[2].innerHTML = `<div style="font-size:11.5px; color:#475569;"><span>💺 ${ct.seats}</span> &bull; <span>🧳 ${ct.luggage}</span></div>`;
-          row.cells[3].innerHTML = `<strong style="color:#0f172a; font-size:13px;">₹${Number(ct.rate_per_km).toFixed(2)}</strong><span style="font-size:10.5px; color:#64748b;">/km</span>`;
-          row.cells[4].innerHTML = `<span style="color:#334155; font-size:12px; font-weight:600;">₹${Number(ct.extra_km_rate || ct.rate_per_km).toFixed(2)}<span style="font-size:10.5px; color:#64748b;">/km</span></span>`;
-          row.cells[5].innerHTML = `<span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹${Number(ct.base_fare_min).toLocaleString('en-IN')}</span>`;
-          const badgeId = isBt ? `bt-car-type-status-badge-${ct.id}` : `car-type-status-badge-${ct.id}`;
-          row.cells[6].innerHTML = `<span class="admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleCarTypeStatus(${ct.id})" id="${badgeId}" title="Click to toggle status">${ct.is_active ? 'Active' : 'Inactive'}</span>`;
-        };
-
-        const createRow = (tableId, prefix, isBt = false) => {
-          const tbody = document.getElementById(tableId);
-          if (!tbody) return;
-          const tr = document.createElement('tr');
-          tr.id = `${prefix}-${ct.id}`;
-          tr.dataset.status = ct.is_active ? 'active' : 'inactive';
-          tr.dataset.search = `${ct.name} ${ct.category_key} ${ct.models}`.toLowerCase();
-          tr.innerHTML = `
-              <td>
-                <div style="display:flex; align-items:center; gap:10px;">
-                  <img src="${ct.image_url}" alt="${ct.name}" style="width:${isBt ? '48px' : '52px'}; height:${isBt ? '32px' : '34px'}; object-fit:cover; border-radius:6px; border:1px solid #e2e8f0;">
-                  <div>
-                    <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
-                      <span>${ct.name}</span>
-                      <span class="rental-category-badge" style="font-size:9.5px; padding:2px 6px;">${ct.badge}</span>
-                    </div>
-                    <span style="font-family:monospace; font-size:11px; color:var(--primary); font-weight:700;">key: ${ct.category_key}</span>
-                  </div>
-                </div>
-              </td>
-              <td><span style="font-size:12px; color:#334155; font-weight:600;">${ct.models}</span></td>
-              <td><div style="font-size:11.5px; color:#475569;"><span>💺 ${ct.seats}</span> &bull; <span>🧳 ${ct.luggage}</span></div></td>
-              <td><strong style="color:#0f172a; font-size:13px;">₹${Number(ct.rate_per_km).toFixed(2)}</strong><span style="font-size:10.5px; color:#64748b;">/km</span></td>
-              <td><span style="color:#334155; font-size:12px; font-weight:600;">₹${Number(ct.extra_km_rate || ct.rate_per_km).toFixed(2)}<span style="font-size:10.5px; color:#64748b;">/km</span></span></td>
-              <td><span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹${Number(ct.base_fare_min).toLocaleString('en-IN')}</span></td>
-              <td>
-                <span class="admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleCarTypeStatus(${ct.id})" id="${isBt ? 'bt-' : ''}car-type-status-badge-${ct.id}" title="Click to toggle status">
-                  ${ct.is_active ? 'Active' : 'Inactive'}
-                </span>
-              </td>
-              <td style="text-align:right;">
-                <div class="admin-action-btn-group" style="justify-content:flex-end;">
-                  <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditCarTypeModal(${ct.id})" title="Edit Car Type">
-                    <span class="material-symbols-outlined">edit</span>
-                  </button>
-                  <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteCarType(${ct.id})" title="Delete Car Type">
-                    <span class="material-symbols-outlined">delete</span>
-                  </button>
-                </div>
-              </td>
-            `;
-          tbody.prepend(tr);
-        };
-
-        if (isEdit) {
-          updateRow(document.getElementById(`admin-car-type-row-${ct.id}`), false);
-        } else {
-          createRow('admin-car-types-tbody', 'admin-car-type-row', false);
-        }
-
-        const count = document.querySelectorAll('#admin-car-types-tbody tr[id^="admin-car-type-row-"]').length;
-        const badge1 = document.getElementById('admin-badge-car-types-count');
-        if (badge1) badge1.textContent = `${count} Types`;
-        await window.syncAllCarTypes();
-      }
-    } else {
-      showToast(data.message || 'Validation failed. Please verify car type inputs.', 'warning');
-    }
-  } catch (err) {
-    console.error('Save car type error:', err);
-    showToast('Error saving car type.', 'danger');
-  }
-};
-
-window.toggleCarTypeStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/car-types/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success && data.car_type) {
-      const ct = data.car_type;
-      const b1 = document.getElementById(`car-type-status-badge-${ct.id}`);
-      const b2 = document.getElementById(`bt-car-type-status-badge-${ct.id}`);
-      [b1, b2].forEach(b => {
-        if (b) {
-          b.className = `admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}`;
-          b.textContent = ct.is_active ? 'Active' : 'Inactive';
-        }
-      });
-      const r1 = document.getElementById(`admin-car-type-row-${ct.id}`);
       const r2 = document.getElementById(`admin-bt-car-type-row-${ct.id}`);
       [r1, r2].forEach(r => { if (r) r.dataset.status = ct.is_active ? 'active' : 'inactive'; });
       showToast(data.message, 'success');
@@ -13958,10 +13983,13 @@ window.approveDriverVehicle = async function (id) {
             document.querySelectorAll('.driver-duty-pill-toggle').forEach(el => {
               el.classList.toggle('online', isOnline);
               el.classList.toggle('offline', !isOnline);
+              el.setAttribute('aria-pressed', isOnline ? 'true' : 'false');
             });
             document.querySelectorAll('.driver-duty-dot').forEach(el => {
               el.classList.toggle('bg-success', isOnline);
               el.classList.toggle('bg-secondary', !isOnline);
+              el.classList.toggle('online', isOnline);
+              el.classList.toggle('offline', !isOnline);
             });
             document.querySelectorAll('.driver-duty-text').forEach(el => {
               el.textContent = isOnline ? 'Duty Online' : 'Off Duty';
@@ -16251,7 +16279,7 @@ window.approveDriverVehicle = async function (id) {
 
             const countBadge = document.getElementById('driver-trips-active-count-badge');
             if (countBadge) countBadge.textContent = `${trips.length} Active Rides`;
-            document.querySelectorAll('.nav-tab-btn[data-target="driver-trips"] .nav-tab-badge, .driver-subnav-btn .nav-tab-badge.badge-success').forEach(b => {
+            document.querySelectorAll('.nav-tab-btn[data-target="driver-trips"] .nav-tab-badge, .driver-subnav-btn .nav-tab-badge.badge-success, .mobile-dock-btn[data-target="driver-trips"] .mobile-dock-badge').forEach(b => {
               b.textContent = String(trips.length);
             });
 

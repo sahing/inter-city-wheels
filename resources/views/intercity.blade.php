@@ -1882,61 +1882,111 @@
             <!-- Chauffeur Master Header & Navigation -->
             @include('partials.driver_header', ['activeDriverTab' => 'bidding'])
 
-            <div class="driver-panel-card animate-load stagger-2">
-                <div class="driver-panel-card-header">
-                    <div>
-                        <h3 class="driver-panel-card-title">
-                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:21px;">hail</span>
-                            <span>Available Outstation Trips for Driver Bidding</span>
-                        </h3>
-                        <p class="driver-panel-card-subtitle">Review route, distance &amp; submit a lower bid directly below. Customer contact &amp; exact addresses unlock only if you win the auction.</p>
+            <div class="driver-panel-card driver-bidding-shell animate-load stagger-2">
+                <div class="driver-panel-card-header driver-bidding-header">
+                    <div class="driver-bidding-title-group">
+                        <span class="driver-header-icon-badge" aria-hidden="true">
+                            <span class="material-symbols-outlined">hail</span>
+                        </span>
+                        <div>
+                            <h2 class="driver-panel-card-title">
+                                <span>Available Outstation Trips for Driver Bidding</span>
+                            </h2>
+                            <p class="driver-panel-card-subtitle">Review route, distance &amp; submit a lower bid directly below. Customer contact &amp; exact addresses unlock only if you win the auction.</p>
+                        </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span class="admin-badge badge-success" style="font-size:11px;">Live</span>
-                        <button type="button" class="btn btn-sm btn-outline" onclick="refreshDriverAuctions()" title="Refresh live auctions">
-                            <span class="material-symbols-outlined" style="font-size:15px;">refresh</span>
-                            <span>Refresh</span>
+                    <div class="driver-bidding-live-controls">
+                        <span class="driver-live-pill">
+                            <span class="driver-live-dot" aria-hidden="true"></span>
+                            <span>LIVE</span>
+                        </span>
+                        <button type="button" id="driver-auctions-refresh-btn" class="btn btn-sm btn-outline driver-refresh-btn" onclick="refreshDriverAuctions()" aria-label="Refresh live auctions" title="Refresh live auctions">
+                            <span class="material-symbols-outlined driver-refresh-icon" aria-hidden="true">refresh</span>
+                            <span class="driver-refresh-label">Refresh</span>
                         </button>
                     </div>
                 </div>
-                <div class="driver-panel-card-body">
-                    <div class="bidding-howto-grid">
-                        <div class="bidding-howto-step">
-                            <span class="admin-badge badge-primary" style="font-size:10px; padding:2px 7px; flex-shrink:0;">1</span>
-                            <div><strong>Pick an Open Trip</strong><span class="step-sub">Trips stay open below until a driver is allotted.</span></div>
-                        </div>
-                        <div class="bidding-howto-step">
-                            <span class="admin-badge badge-gold" style="font-size:10px; padding:2px 7px; flex-shrink:0;">2</span>
-                            <div><strong>Bid Lower to Lead</strong><span class="step-sub">Agree to T&amp;C and bid within the allowed floor &amp; cap.</span></div>
-                        </div>
-                        <div class="bidding-howto-step">
-                            <span class="admin-badge badge-success" style="font-size:10px; padding:2px 7px; flex-shrink:0;">3</span>
-                            <div><strong>Win &amp; Unlock</strong><span class="step-sub">Allotted trips move to My Assigned Trips with details.</span></div>
-                        </div>
-                    </div>
 
-                    <div class="admin-trip-type-filters" id="driver-bidding-status-filters" role="group" aria-label="Filter auctions by bid status" style="border:1px solid var(--outline); border-radius:10px; margin-bottom:14px; padding:8px 12px; justify-content:space-between;">
-                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-                            <span class="admin-trip-type-label">Status:</span>
-                            <button type="button" class="admin-trip-type-btn active" data-bid-filter="all" onclick="setDriverAuctionFilter('all', this)">
-                                All <span id="bidding-count-all">(0)</span>
-                            </button>
-                            <button type="button" class="admin-trip-type-btn" data-bid-filter="fresh" onclick="setDriverAuctionFilter('fresh', this)">
-                                Fresh (No Bids) <span id="bidding-count-fresh">(0)</span>
-                            </button>
-                            <button type="button" class="admin-trip-type-btn" data-bid-filter="active_bids" onclick="setDriverAuctionFilter('active_bids', this)">
-                                Bid Placed <span id="bidding-count-active">(0)</span>
-                            </button>
-                            <button type="button" class="admin-trip-type-btn" data-bid-filter="my_bids" onclick="setDriverAuctionFilter('my_bids', this)">
-                                My Bids <span id="bidding-count-mine">(0)</span>
-                            </button>
-                            <button type="button" class="admin-trip-type-btn" data-bid-filter="allotted" onclick="setDriverAuctionFilter('allotted', this)">
-                                Allotted <span id="bidding-count-allotted">(0)</span>
-                            </button>
+                <div class="driver-panel-card-body">
+                    <!-- Collapsible How Bidding Works (Collapsed on mobile, open on desktop) -->
+                    <details class="bidding-howto-disclosure" id="bidding-howto-disclosure">
+                        <summary class="bidding-howto-summary">
+                            <span class="bidding-howto-summary-left">
+                                <span class="bidding-howto-qmark" aria-hidden="true">?</span>
+                                <span class="bidding-howto-summary-title">How Bidding Works &bull; 3 Steps</span>
+                            </span>
+                            <span class="material-symbols-outlined bidding-howto-chevron" aria-hidden="true">expand_more</span>
+                        </summary>
+                        <div class="bidding-howto-grid">
+                            <div class="bidding-howto-step">
+                                <span class="admin-badge badge-primary" style="font-size:10px; padding:2px 7px; flex-shrink:0;">1</span>
+                                <div><strong>Pick an Open Trip</strong><span class="step-sub">Trips stay open below until a driver is allotted.</span></div>
+                            </div>
+                            <div class="bidding-howto-step">
+                                <span class="admin-badge badge-gold" style="font-size:10px; padding:2px 7px; flex-shrink:0;">2</span>
+                                <div><strong>Bid Lower to Lead</strong><span class="step-sub">Agree to T&amp;C and bid within the allowed floor &amp; cap.</span></div>
+                            </div>
+                            <div class="bidding-howto-step">
+                                <span class="admin-badge badge-success" style="font-size:10px; padding:2px 7px; flex-shrink:0;">3</span>
+                                <div><strong>Win &amp; Unlock</strong><span class="step-sub">Allotted trips move to My Assigned Trips with details.</span></div>
+                            </div>
                         </div>
-                        <div style="display:flex; align-items:center; gap:4px;">
-                            <button type="button" class="admin-trip-type-btn active" data-bid-view="table" onclick="setDriverAuctionView('table', this)" title="Compact Table View">Table</button>
-                            <button type="button" class="admin-trip-type-btn" data-bid-view="cards" onclick="setDriverAuctionView('cards', this)" title="Compact Card View">Cards</button>
+                    </details>
+
+                    <!-- Unified Search, Horizontally Scrollable Status Pills & View Switcher -->
+                    <div class="driver-auction-toolbar">
+                        <search class="driver-auction-search-wrap">
+                            <span class="material-symbols-outlined driver-search-icon" aria-hidden="true">search</span>
+                            <input
+                                type="search"
+                                id="driver-auction-search-input"
+                                class="driver-auction-search-input"
+                                placeholder="Search booking ID, city, or route..."
+                                aria-label="Search auctions by booking ID, city, or route"
+                                oninput="setDriverAuctionSearch(this.value)"
+                            >
+                            <button
+                                type="button"
+                                id="driver-auction-search-clear"
+                                class="driver-search-clear-btn"
+                                onclick="clearDriverAuctionSearch()"
+                                aria-label="Clear auction search"
+                                hidden
+                            >
+                                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                            </button>
+                        </search>
+
+                        <div class="admin-trip-type-filters driver-filter-strip" id="driver-bidding-status-filters" role="group" aria-label="Filter auctions by bid status">
+                            <div class="driver-filter-pills-scroll">
+                                <span class="admin-trip-type-label driver-filter-prefix">Status:</span>
+                                <button type="button" class="admin-trip-type-btn active" data-bid-filter="all" onclick="setDriverAuctionFilter('all', this)">
+                                    All <span id="bidding-count-all">(0)</span>
+                                </button>
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="fresh" onclick="setDriverAuctionFilter('fresh', this)">
+                                    Fresh (No Bids) <span id="bidding-count-fresh">(0)</span>
+                                </button>
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="active_bids" onclick="setDriverAuctionFilter('active_bids', this)">
+                                    Bid Placed <span id="bidding-count-active">(0)</span>
+                                </button>
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="my_bids" onclick="setDriverAuctionFilter('my_bids', this)">
+                                    My Bids <span id="bidding-count-mine">(0)</span>
+                                </button>
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="allotted" onclick="setDriverAuctionFilter('allotted', this)">
+                                    Allotted <span id="bidding-count-allotted">(0)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="driver-auction-subbar">
+                            <span id="driver-auctions-visible-count" class="driver-visible-count">Loading live auctions…</span>
+                            <div class="driver-view-segmented" role="group" aria-label="Switch auction display mode">
+                                <button type="button" class="admin-trip-type-btn" data-bid-view="cards" onclick="setDriverAuctionView('cards', this)" title="Card View">Cards</button>
+                                <button type="button" class="admin-trip-type-btn active" data-bid-view="table" onclick="setDriverAuctionView('table', this)" title="Compact Table View">
+                                    <span class="driver-desktop-only-label">Table</span>
+                                    <span class="driver-mobile-only-label">Compact</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -1945,25 +1995,27 @@
             </div>
 
             <!-- Driver Registered Vehicles & Approval Status -->
-            <div class="card driver-panel-card animate-load stagger-3" style="margin-top:16px; margin-bottom:16px; padding:14px 16px; border:1px solid #e2e8f0; background:#ffffff;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">garage</span>
+            <div class="card driver-panel-card driver-fleet-preview-card animate-load stagger-3">
+                <div class="driver-panel-card-header driver-fleet-preview-head">
+                    <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <span class="driver-header-icon-badge" aria-hidden="true">
+                            <span class="material-symbols-outlined">garage</span>
+                        </span>
                         <span style="font-family:var(--font-display); font-weight:800; font-size:14px; color:#0f172a;">My Registered Cars ({{ count($driverMyVehicles) }})</span>
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline" onclick="openDriverListVehicleModal()">
-                        <span class="material-symbols-outlined" style="font-size:14px;">add</span>
+                    <button type="button" class="btn btn-sm btn-outline driver-fleet-add-btn" onclick="openDriverListVehicleModal()">
+                        <span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">add</span>
                         <span>Add Car</span>
                     </button>
                 </div>
 
-                <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:10px;" id="driver-my-vehicles-grid">
+                <div class="driver-fleet-preview-grid" id="driver-my-vehicles-grid">
                     @forelse($driverMyVehicles as $v)
                         <div id="driver-my-veh-card-{{ $v->id }}" class="driver-compact-item-card">
                             <div style="min-width:0; flex:1;">
                                 <div style="font-weight:700; font-size:13px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="driver-veh-title-{{ $v->id }}">{{ $v->vehicle_model }}</div>
-                                <div style="font-size:11.5px; color:#64748b; margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                    <span style="font-family:monospace; font-weight:700; color:#8c5d1e;">{{ $v->vehicle_plate }}</span>
+                                <div style="font-size:11.5px; color:#64748b; margin-top:3px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <span class="driver-plate-pill">{{ $v->vehicle_plate }}</span>
                                     @if($v->status === 'Approved')
                                         <span class="admin-badge badge-success" style="font-size:10px; padding:2px 7px;">Approved</span>
                                     @elseif($v->status === 'Pending')
@@ -2003,12 +2055,16 @@
 
             <div class="driver-panel-card animate-load stagger-2">
                 <div class="driver-panel-card-header">
-                    <div>
-                        <h2 class="driver-panel-card-title">
-                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:21px;">local_taxi</span>
-                            <span>My Assigned Outstation Rides</span>
-                        </h2>
-                        <p class="driver-panel-card-subtitle">Active dispatch queue: verify passenger ride start OTP, track active rides &amp; settle wallet payouts.</p>
+                    <div class="driver-bidding-title-group">
+                        <span class="driver-header-icon-badge" aria-hidden="true">
+                            <span class="material-symbols-outlined">local_taxi</span>
+                        </span>
+                        <div>
+                            <h2 class="driver-panel-card-title">
+                                <span>My Assigned Outstation Rides</span>
+                            </h2>
+                            <p class="driver-panel-card-subtitle">Active dispatch queue: verify passenger ride start OTP, track active rides &amp; settle wallet payouts.</p>
+                        </div>
                     </div>
                     <span id="driver-trips-active-count-badge" class="admin-badge badge-success" style="font-size:11px;">
                         {{ $assignedTripList->count() }} Active Rides
@@ -2017,25 +2073,30 @@
 
                 <div class="driver-panel-card-body">
                     <div id="driver-trips-queue-screen">
-                        <div class="admin-trip-type-filters" id="driver-trips-status-filters" role="group" aria-label="Filter assigned rides by status" style="border:1px solid var(--outline); border-radius:10px; margin-bottom:14px; padding:8px 12px; justify-content:space-between;">
-                            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-                                <span class="admin-trip-type-label">Status:</span>
-                                <button type="button" class="admin-trip-type-btn active" data-trip-filter="all" onclick="setDriverTripFilter('all', this)">
-                                    All ({{ $assignedTripList->count() }})
-                                </button>
-                                <button type="button" class="admin-trip-type-btn" data-trip-filter="assigned" onclick="setDriverTripFilter('assigned', this)">
-                                    Pending Start ({{ $pendingStartCount }})
-                                </button>
-                                <button type="button" class="admin-trip-type-btn" data-trip-filter="started" onclick="setDriverTripFilter('started', this)">
-                                    In Progress ({{ $inProgressCount }})
-                                </button>
-                                <button type="button" class="admin-trip-type-btn" data-trip-filter="completed" onclick="setDriverTripFilter('completed', this)">
-                                    Completed ({{ $completedTripCount }})
-                                </button>
+                        <div class="driver-auction-toolbar" style="margin-bottom:14px;">
+                            <div class="admin-trip-type-filters driver-filter-strip" id="driver-trips-status-filters" role="group" aria-label="Filter assigned rides by status">
+                                <div class="driver-filter-pills-scroll">
+                                    <span class="admin-trip-type-label driver-filter-prefix">Status:</span>
+                                    <button type="button" class="admin-trip-type-btn active" data-trip-filter="all" onclick="setDriverTripFilter('all', this)">
+                                        All ({{ $assignedTripList->count() }})
+                                    </button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-filter="assigned" onclick="setDriverTripFilter('assigned', this)">
+                                        Pending Start ({{ $pendingStartCount }})
+                                    </button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-filter="started" onclick="setDriverTripFilter('started', this)">
+                                        In Progress ({{ $inProgressCount }})
+                                    </button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-filter="completed" onclick="setDriverTripFilter('completed', this)">
+                                        Completed ({{ $completedTripCount }})
+                                    </button>
+                                </div>
                             </div>
-                            <div style="display:flex; align-items:center; gap:4px;">
-                                <button type="button" class="admin-trip-type-btn active" data-trip-view="table" onclick="setDriverTripView('table', this)" title="Compact Table View">Table</button>
-                                <button type="button" class="admin-trip-type-btn" data-trip-view="cards" onclick="setDriverTripView('cards', this)" title="Compact Card View">Cards</button>
+                            <div class="driver-auction-subbar">
+                                <span id="driver-trips-visible-count" class="driver-visible-count">{{ $assignedTripList->count() }} assigned {{ $assignedTripList->count() === 1 ? 'trip' : 'trips' }}</span>
+                                <div class="driver-view-segmented" role="group" aria-label="Switch assigned trips view">
+                                    <button type="button" class="admin-trip-type-btn" data-trip-view="cards" onclick="setDriverTripView('cards', this)" title="Card View">Cards</button>
+                                    <button type="button" class="admin-trip-type-btn active" data-trip-view="table" onclick="setDriverTripView('table', this)" title="Compact Table View">Table</button>
+                                </div>
                             </div>
                         </div>
 
@@ -2194,10 +2255,10 @@
 
                         <!-- Step-wise Dispatch Progress -->
                         <nav aria-label="Trip Dispatch Steps" style="margin-bottom:16px;">
-                            <ol style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; list-style:none; padding:0; margin:0;">
-                                <li id="dispatch-step-1" style="padding:8px 10px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:11.5px; font-weight:700; color:#334155;">1. Pickup &amp; Call Customer</li>
-                                <li id="dispatch-step-2" style="padding:8px 10px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:11.5px; font-weight:700; color:#334155;">2. Verify Start OTP</li>
-                                <li id="dispatch-step-3" style="padding:8px 10px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:11.5px; font-weight:700; color:#334155;">3. Collect &amp; Complete</li>
+                            <ol class="driver-dispatch-steps">
+                                <li id="dispatch-step-1" class="driver-dispatch-step-item">1. Pickup &amp; Call Customer</li>
+                                <li id="dispatch-step-2" class="driver-dispatch-step-item">2. Verify Start OTP</li>
+                                <li id="dispatch-step-3" class="driver-dispatch-step-item">3. Collect &amp; Complete</li>
                             </ol>
                         </nav>
 
@@ -2296,35 +2357,42 @@
 
             <div class="driver-panel-card animate-load stagger-2">
                 <div class="driver-panel-card-header">
-                    <div>
-                        <h2 class="driver-panel-card-title">
-                            <span class="material-symbols-outlined" style="color:var(--primary); font-size:21px;">account_balance_wallet</span>
-                            <span>Chauffeur Wallet &amp; Payment History</span>
-                        </h2>
-                        <p class="driver-panel-card-subtitle">Trip-wise payment parts, winning bid payouts, customer collections &amp; verified ledger settlements.</p>
+                    <div class="driver-bidding-title-group">
+                        <span class="driver-header-icon-badge" aria-hidden="true">
+                            <span class="material-symbols-outlined">account_balance_wallet</span>
+                        </span>
+                        <div>
+                            <h2 class="driver-panel-card-title">
+                                <span>Chauffeur Wallet &amp; Payment History</span>
+                            </h2>
+                            <p class="driver-panel-card-subtitle">Trip-wise payment parts, winning bid payouts, customer collections &amp; verified ledger settlements.</p>
+                        </div>
                     </div>
                     <span class="admin-badge badge-success" style="font-size:11px;">IMPS Active</span>
                 </div>
 
                 <div class="driver-panel-card-body">
-                    <!-- Uniform Metric Cells matching Auction Grid -->
-                    <div class="auction-metrics-grid" style="margin-bottom:14px;">
-                        <div class="auction-metric-cell">
-                            <div class="auction-metric-label">Available Wallet Balance</div>
-                            <div class="auction-metric-value success" id="driver-wallet-bal-display">₹{{ number_format((float) ($paySummary['wallet_balance'] ?? ($driverProfile->wallet_balance ?? 0))) }}</div>
-                            <div class="cell-subtext">Available for instant withdrawal</div>
+                    <!-- Uniform Hero Wallet + Metric Grid -->
+                    <div class="driver-wallet-kpi-grid" style="margin-bottom:16px;">
+                        <div class="driver-wallet-hero-cell">
+                            <div class="driver-wallet-hero-top">
+                                <span class="driver-wallet-hero-label">Available Wallet Balance</span>
+                                <span class="driver-wallet-kyc-chip">KYC VERIFIED</span>
+                            </div>
+                            <div class="driver-wallet-hero-amount text-tabular" id="driver-wallet-bal-display">₹{{ number_format((float) ($paySummary['wallet_balance'] ?? ($driverProfile->wallet_balance ?? 0))) }}</div>
+                            <div class="driver-wallet-hero-sub">Available for instant IMPS / UPI withdrawal</div>
                         </div>
-                        <div class="auction-metric-cell">
+                        <div class="auction-metric-cell driver-wallet-stat-cell">
                             <div class="auction-metric-label">Collected from Customers</div>
                             <div class="auction-metric-value" id="driver-wallet-collected-display" style="color:#0284c7;">₹{{ number_format((float) ($paySummary['total_driver_collected'] ?? 0)) }}</div>
                             <div class="cell-subtext">Cash / UPI received directly</div>
                         </div>
-                        <div class="auction-metric-cell">
+                        <div class="auction-metric-cell driver-wallet-stat-cell">
                             <div class="auction-metric-label">Total Bid / Trip Earnings</div>
                             <div class="auction-metric-value gold" id="driver-wallet-earnings-display">₹{{ number_format((float) ($paySummary['total_driver_earnings'] ?? 0)) }}</div>
                             <div class="cell-subtext">Earned across completed rides</div>
                         </div>
-                        <div class="auction-metric-cell">
+                        <div class="auction-metric-cell driver-wallet-stat-cell">
                             <div class="auction-metric-label">Completed Rides &amp; Rating</div>
                             <div class="auction-metric-value" id="driver-wallet-trips-display">{{ (int) ($paySummary['trips_count'] ?? ($driverProfile->trips_count ?? 0)) }} Trips</div>
                             <div class="cell-subtext">★{{ $paySummary['rating'] ?? ($driverProfile->rating ?? '4.90') }} top-rated partner</div>
@@ -2379,9 +2447,9 @@
                                 </fieldset>
                             </div>
 
-                            <div id="driver-due-upi-box" style="display:{{ $razorpayReadyForDue ? 'none' : 'grid' }}; grid-template-columns:auto 1fr; gap:12px; align-items:center; background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                            <div id="driver-due-upi-box" class="driver-due-upi-box" style="display:{{ $razorpayReadyForDue ? 'none' : 'grid' }};">
                                 <div id="driver-due-upi-qr" style="width:92px; height:92px; display:flex; align-items:center; justify-content:center; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;"></div>
-                                <div style="display:grid; gap:8px;">
+                                <div style="display:grid; gap:8px; min-width:0; width:100%;">
                                     <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                                         <span style="font-size:12px; color:#334155;">Company UPI ID: <strong id="driver-due-company-upi" style="font-family:monospace;">{{ $companyUpiId }}</strong></span>
                                         <a id="driver-due-upi-deep-link" href="upi://pay?pa={{ urlencode($companyUpiId) }}&pn={{ urlencode($companyUpiName) }}&am={{ $companyDueAmt }}&cu=INR" class="btn btn-xs btn-outline" style="min-height:30px; text-decoration:none;">
@@ -2851,7 +2919,7 @@
                         </div>
 
                         <div class="driver-panel-card-body">
-                            <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap:10px;" id="driver-profile-vehicles-grid">
+                            <div class="driver-fleet-preview-grid" id="driver-profile-vehicles-grid">
                                 @forelse($driverMyVehicles as $v)
                                     <div class="driver-compact-item-card">
                                         <div style="min-width:0; flex:1;">
@@ -7230,6 +7298,9 @@
                 <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-trips' ? 'active' : '' }}" data-target="driver-trips">
                     <span class="material-symbols-outlined">local_taxi</span>
                     <span>My Trips</span>
+                    @if(count($driverTrips ?? []) > 0)
+                        <span class="mobile-dock-badge">{{ count($driverTrips ?? []) }}</span>
+                    @endif
                 </button>
                 <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-wallet' ? 'active' : '' }}" data-target="driver-wallet">
                     <span class="material-symbols-outlined">account_balance_wallet</span>
@@ -9523,12 +9594,104 @@
                 <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;" id="driver-details-icon">info</span>
                 <span id="driver-details-title">Details</span>
             </h3>
-            <button type="button" class="modal-close-btn" onclick="closeModal('driver-item-details-modal')">×</button>
+            <button type="button" class="modal-close-btn" onclick="closeModal('driver-item-details-modal')" aria-label="Close details">×</button>
         </div>
         <div class="modal-body" style="padding:16px 20px;" id="driver-details-body">
         </div>
     </div>
 </div>
+
+<!-- ======================================================== -->
+<!-- DIALOG: INTERACTIVE LIVE AUCTION BIDDING BOTTOM SHEET    -->
+<!-- ======================================================== -->
+<dialog id="driver-auction-sheet-dialog" class="driver-auction-sheet-dialog" closedby="any" aria-labelledby="driver-sheet-title">
+    <div class="driver-sheet-surface">
+        <div class="driver-sheet-handle" aria-hidden="true"></div>
+
+        <div class="driver-sheet-header">
+            <div style="min-width:0;">
+                <div class="driver-sheet-badges">
+                    <span id="driver-sheet-booking-ref" class="driver-sheet-ref">ICW-0000</span>
+                    <span class="driver-sheet-mode-pill">REVERSE AUCTION</span>
+                    <span id="driver-sheet-bids-left" class="driver-sheet-left-pill">3 bids left</span>
+                </div>
+                <h1 id="driver-sheet-title" class="driver-sheet-route">Pickup &rarr; Drop</h1>
+                <p id="driver-sheet-schedule" class="driver-sheet-schedule">On req &bull; TBD</p>
+            </div>
+            <button type="button" class="driver-sheet-close-btn" onclick="closeDriverAuctionSheet()" aria-label="Close bid sheet">
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+        </div>
+
+        <div class="driver-sheet-bounds-grid">
+            <div class="driver-sheet-bound-col">
+                <span class="driver-sheet-bound-label">Instant Win Floor</span>
+                <span id="driver-sheet-min-price" class="driver-sheet-bound-val text-tabular">₹0</span>
+            </div>
+            <div class="driver-sheet-bound-col is-mid">
+                <span class="driver-sheet-bound-label">Current Lead</span>
+                <span id="driver-sheet-current-lead" class="driver-sheet-bound-val is-lead text-tabular">₹0</span>
+            </div>
+            <div class="driver-sheet-bound-col is-end">
+                <span class="driver-sheet-bound-label">Max Allowed</span>
+                <span id="driver-sheet-max-price" class="driver-sheet-bound-val text-tabular">₹0</span>
+            </div>
+        </div>
+
+        <div class="driver-sheet-bid-box">
+            <div class="driver-sheet-bid-head">
+                <label for="driver-sheet-bid-input" class="driver-sheet-bid-label">Your Lower Bid Amount (₹)</label>
+                <span id="driver-sheet-savings-badge" class="driver-sheet-savings-pill">₹0 below cap</span>
+            </div>
+
+            <div class="driver-sheet-input-wrap">
+                <span class="driver-sheet-currency" aria-hidden="true">₹</span>
+                <input
+                    id="driver-sheet-bid-input"
+                    type="number"
+                    inputmode="numeric"
+                    step="1"
+                    class="driver-sheet-num-input text-tabular"
+                    oninput="syncDriverSheetBidFromInput(this.value)"
+                    autofocus
+                >
+            </div>
+
+            <div class="driver-sheet-slider-wrap">
+                <input
+                    id="driver-sheet-bid-slider"
+                    type="range"
+                    class="driver-sheet-range"
+                    aria-label="Adjust bid amount"
+                    oninput="syncDriverSheetBidFromSlider(this.value)"
+                >
+                <div class="driver-sheet-slider-labels text-tabular">
+                    <span id="driver-sheet-slider-min">₹0</span>
+                    <span>Slide to adjust bid</span>
+                    <span id="driver-sheet-slider-max">₹0</span>
+                </div>
+            </div>
+
+            <div class="driver-sheet-quick-steps" id="driver-sheet-quick-steps"></div>
+        </div>
+
+        <div id="driver-sheet-statement-preview" class="driver-sheet-preview"></div>
+
+        <label class="driver-sheet-terms-label" for="driver-sheet-terms-checkbox">
+            <input type="checkbox" id="driver-sheet-terms-checkbox">
+            <span>
+                I agree to the <a id="driver-sheet-terms-link" href="/terms-conditions" target="_blank" rel="noopener">Terms &amp; Conditions</a> and confirm I will accept and complete this booking at my quoted price if allotted.
+            </span>
+        </label>
+
+        <div id="driver-sheet-feedback" class="auction-bid-feedback" role="status" aria-live="polite"></div>
+
+        <button type="button" id="driver-sheet-submit-btn" class="driver-sheet-submit-btn" onclick="submitDriverSheetBid()">
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">gavel</span>
+            <span id="driver-sheet-submit-label">Submit Lower Bid</span>
+        </button>
+    </div>
+</dialog>
 @endif
 
 @if($userRole === 'admin')

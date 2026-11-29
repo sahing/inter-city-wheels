@@ -166,6 +166,14 @@ class DriverProfileAndLayoutTest extends TestCase
         $response->assertSee('id="driver-dispatch-otp-input"', false);
         $response->assertSee('Call Customer for Exact Location', false);
         $response->assertSee('Verify OTP &amp; Start Trip', false);
+
+        // Assert Mobile-First Driver Console Components
+        $response->assertSee('driver-banner-primary-bar', false);
+        $response->assertSee('driver-banner-utility-grid', false);
+        $response->assertSee('id="bidding-howto-disclosure"', false);
+        $response->assertSee('id="driver-auction-search-input"', false);
+        $response->assertSee('id="driver-auction-sheet-dialog"', false);
+        $response->assertSee('driver-wallet-hero-cell', false);
     }
 
     public function test_driver_can_configure_upi_and_bank_payout_details_in_profile(): void
