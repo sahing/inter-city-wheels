@@ -5982,6 +5982,8 @@
                                                         {{ $rzpSecretSet ? '(Saved — leave blank to keep)' : '(Required for Razorpay)' }}
                                                     </span>
                                                 </label>
+                                                <input type="password" id="setting-razorpay-key-secret" class="form-control" value="" autocomplete="new-password" placeholder="{{ $rzpSecretSet ? '••••••••••••••••••••' : 'Enter Razorpay Key Secret' }}">
+                                            </div>
                                             <div class="form-group" style="margin-bottom:0;">
                                                 <label class="form-label" for="setting-razorpay-display-name">Checkout Business Name</label>
                                                 <input type="text" id="setting-razorpay-display-name" class="form-control" value="{{ $rzpDisplayName }}" placeholder="Intercity Wheels">
@@ -6334,10 +6336,7 @@
                                 $clerkEnabled = ($clerkCfg['clerk_login_enabled'] ?? '0') === '1';
                                 $clerkPubKey = $clerkCfg['clerk_publishable_key'] ?? '';
                                 $clerkSecretSet = ($clerkCfg['clerk_secret_configured'] ?? '0') === '1';
-    @endphp
-                            </div>
-
-                            <div id="admin-system-panel-auth" class="admin-system-tab-panel" style="display:none;">
+                            @endphp
                             <div class="card" id="admin-clerk-auth-card">
                                 <div class="card-header" style="flex-wrap:wrap; gap:10px;">
                                     <div>
@@ -6647,8 +6646,6 @@
                                 </div>
                             </div>
                         </div>
-
-                            </div>
                         <!-- ======================================================== -->
                         <!-- 5. SERVICE LOCATIONS SETUP (Admin)                       -->
                         <!-- ======================================================== -->

@@ -19,9 +19,11 @@ class AlternateAuthService
     {
         $firebaseConfig = config('services.firebase');
         $clerkConfig = config('services.clerk');
+        $clerkPub = \App\Models\PlatformSetting::get('clerk_publishable_key') ?: ($clerkConfig['publishable_key'] ?? '');
+        $clerkEnabled = (\App\Models\PlatformSetting::get('clerk_login_enabled', '0') ?? '0') === '1';
 
         $isFirebaseConfigured = ! empty($firebaseConfig['api_key']) && ! empty($firebaseConfig['project_id']);
-        $isClerkConfigured = ! empty($clerkConfig['publishable_key']);
+        $isClerkConfigured = ! empty($clerkPub);
 
         return [
             'firebase' => [
@@ -35,7 +37,8 @@ class AlternateAuthService
                 'is_configured' => $isFirebaseConfigured,
             ],
             'clerk' => [
-                'publishableKey' => $clerkConfig['publishable_key'] ?? '',
+                'enabled' => $clerkEnabled,
+                'publishableKey' => $clerkPub,
                 'is_configured' => $isClerkConfigured,
             ],
         ];
@@ -463,7 +466,7 @@ class AlternateAuthService
         $avatar = ! empty($payload['avatar']) ? $payload['avatar'] : ($role === 'driver' ? '👨🏽‍✈️' : '👤');
 
         // Optional Clerk backend verification if secret key is configured
-        $secretKey = config('services.clerk.secret_key');
+        $secretKey = \App\Models\PlatformSetting::get('clerk_secret_key') ?: config('services.clerk.secret_key');
         if (! empty($payload['session_id']) && ! empty($secretKey) && ! app()->environment('testing')) {
             try {
                 $clerkRes = Http::withToken($secretKey)

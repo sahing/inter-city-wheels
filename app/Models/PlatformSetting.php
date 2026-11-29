@@ -597,6 +597,8 @@ class PlatformSetting extends Model
      */
     public static function allAdminSettings(): array
     {
+        $clerkSecretSet = (! empty(static::get('clerk_secret_key')) || ! empty(config('services.clerk.secret_key'))) ? '1' : '0';
+
         return array_merge([
             'privacy_policy_url' => static::get('privacy_policy_url', '/privacy-policy') ?? '/privacy-policy',
             'terms_conditions_url' => static::get('terms_conditions_url', '/terms-conditions') ?? '/terms-conditions',
@@ -605,6 +607,9 @@ class PlatformSetting extends Model
             'default_car_type_roundtrip' => static::get('default_car_type_roundtrip', '') ?? '',
             'default_car_type_local' => static::get('default_car_type_local', '') ?? '',
             'default_car_type_airport' => static::get('default_car_type_airport', '') ?? '',
+            'clerk_login_enabled' => static::get('clerk_login_enabled', '0') ?? '0',
+            'clerk_publishable_key' => static::get('clerk_publishable_key', '') ?? (config('services.clerk.publishable_key') ?? ''),
+            'clerk_secret_configured' => $clerkSecretSet,
         ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings());
     }
 }

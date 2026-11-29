@@ -377,6 +377,7 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/settings/upi-qr', [PlatformSettingAdminController::class, 'uploadUpiQr'])->name('api.admin.settings.upiQr');
     Route::post('/admin/settings/invoice-template', [PlatformSettingAdminController::class, 'updateInvoiceSettings'])->name('api.admin.settings.invoiceTemplate');
     Route::post('/admin/settings/legal-pages', [PlatformSettingAdminController::class, 'updateLegalPages'])->name('api.admin.settings.legalPages');
+    Route::post('/admin/settings/clerk-auth', [PlatformSettingAdminController::class, 'updateClerkAuth'])->name('api.admin.settings.clerkAuth');
     Route::post('/admin/settings/email', [PlatformSettingAdminController::class, 'updateEmailSettings'])->name('api.admin.settings.email');
     Route::post('/admin/settings/email/test', [PlatformSettingAdminController::class, 'sendTestEmail'])->name('api.admin.settings.emailTest');
     Route::get('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'emailLogs'])->name('api.admin.settings.emailLogs');

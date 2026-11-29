@@ -516,6 +516,48 @@ class PlatformSettingAdminController extends Controller
     }
 
     /**
+     * Persist Clerk Authentication configuration settings.
+     */
+    public function updateClerkAuth(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $request->validate([
+            'clerk_login_enabled' => 'nullable|boolean',
+            'clerk_publishable_key' => 'nullable|string|max:255',
+            'clerk_secret_key' => 'nullable|string|max:255',
+        ]);
+
+        $enabled = $request->boolean('clerk_login_enabled') ? '1' : '0';
+        PlatformSetting::set('clerk_login_enabled', $enabled);
+
+        if ($request->has('clerk_publishable_key')) {
+            PlatformSetting::set('clerk_publishable_key', trim((string) $request->input('clerk_publishable_key', '')));
+        }
+
+        if ($request->filled('clerk_secret_key')) {
+            PlatformSetting::set('clerk_secret_key', trim((string) $request->input('clerk_secret_key')));
+        }
+
+        $secretSet = ! empty(PlatformSetting::get('clerk_secret_key')) || ! empty(config('services.clerk.secret_key'));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Clerk Authentication settings saved successfully!',
+            'settings' => array_merge(PlatformSetting::allAdminSettings(), [
+                'clerk_login_enabled' => $enabled,
+                'clerk_publishable_key' => PlatformSetting::get('clerk_publishable_key', '') ?? '',
+                'clerk_secret_configured' => $secretSet ? '1' : '0',
+            ]),
+        ]);
+    }
+
+    /**
      * Save master email switch, per-event checkboxes, and custom Subject/Body templates.
      */
     public function updateEmailSettings(Request $request)

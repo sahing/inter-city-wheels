@@ -277,4 +277,76 @@ class AdminRoutesAndPrivacyTest extends TestCase
             ->assertStatus(422)
             ->assertJson(['success' => false]);
     }
+
+    public function test_admin_system_health_subtabs_render_and_can_be_configured()
+    {
+        $admin = User::where('role', 'admin')->first() ?? User::factory()->create(['role' => 'admin']);
+
+        // 1. Verify all 6 subtabs and panel IDs are in DOM
+        $response = $this->actingAs($admin)->get('/');
+        $response->assertStatus(200);
+        $response->assertSee('id="admin-sec-system"', false);
+        $response->assertSee('id="admin-system-panel-overview"', false);
+        $response->assertSee('id="admin-system-panel-payments"', false);
+        $response->assertSee('id="admin-system-panel-invoice"', false);
+        $response->assertSee('id="admin-system-panel-legal"', false);
+        $response->assertSee('id="admin-system-panel-auth"', false);
+        $response->assertSee('id="admin-system-panel-emails"', false);
+
+        // 2. Configure Invoice Template
+        $invRes = $this->actingAs($admin)->postJson('/api/admin/settings/invoice-template', [
+            'invoice_template_style' => 'executive_dark',
+            'invoice_accent_color' => '#1e293b',
+            'invoice_brand_name' => 'INTERCITY WHEELS TEST',
+            'invoice_company_legal' => 'Test Mobility Pvt Ltd',
+            'invoice_company_address' => '123 Park Street, Kolkata, WB 700016',
+            'invoice_title' => 'TAX INVOICE',
+            'invoice_prefix' => 'TESTINV',
+            'invoice_cgst_pct' => 2.5,
+            'invoice_sgst_pct' => 2.5,
+        ]);
+        $invRes->assertStatus(200)->assertJson(['success' => true]);
+
+        // 3. Configure Legal Pages
+        $legalRes = $this->actingAs($admin)->postJson('/api/admin/settings/legal-pages', [
+            'privacy_policy_title' => 'Updated Privacy Policy',
+            'privacy_policy_updated_at' => 'December 2026',
+            'privacy_policy_body' => "Section 1: Data\nSection 2: Security",
+            'terms_conditions_title' => 'Updated Terms',
+            'terms_conditions_updated_at' => 'December 2026',
+            'terms_conditions_body' => "Section 1: Terms\nSection 2: Payment",
+            'legal_contact_helpline' => '1800-000-111',
+            'legal_contact_email' => 'legal@intercitywheels.com',
+        ]);
+        $legalRes->assertStatus(200)->assertJson(['success' => true]);
+
+        // 4. Configure Clerk Auth
+        $clerkRes = $this->actingAs($admin)->postJson('/api/admin/settings/clerk-auth', [
+            'clerk_login_enabled' => true,
+            'clerk_publishable_key' => 'pk_test_sample_clerk_key_123',
+            'clerk_secret_key' => 'sk_test_sample_clerk_secret_456',
+        ]);
+        $clerkRes->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'settings' => [
+                    'clerk_login_enabled' => '1',
+                    'clerk_publishable_key' => 'pk_test_sample_clerk_key_123',
+                    'clerk_secret_configured' => '1',
+                ],
+            ]);
+
+        // 5. Configure Email settings
+        $emailRes = $this->actingAs($admin)->postJson('/api/admin/settings/email', [
+            'email_notifications_enabled' => true,
+            'events' => [
+                'booking_created' => [
+                    'enabled' => true,
+                    'subject' => 'Your Ride is Booked! — {app_name}',
+                    'body' => "Ride details:\n{details}",
+                ],
+            ],
+        ]);
+        $emailRes->assertStatus(200)->assertJson(['success' => true]);
+    }
 }
