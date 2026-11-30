@@ -1404,7 +1404,7 @@
                         </h2>
                         <p class="card-subtitle">Track upcoming rides, chauffeur contact, ride OTPs &amp; 24/7 support at every stage</p>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div class="customer-bookings-header-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <a href="{{ $custSupportTel }}" class="btn btn-sm btn-outline" style="text-decoration:none;" title="Call 24/7 Support">
                             <span class="material-symbols-outlined" style="font-size:15px;">support_agent</span>
                             <span>Support: {{ $custSupportPhone }}</span>
@@ -1696,9 +1696,9 @@
                     </button>
                 </div>
 
-                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:18px; padding:16px 0 4px;">
+                <div class="customer-profile-grid">
                     <!-- CARD 1: PERSONAL PROFILE & PHONE NUMBER -->
-                    <div style="background:#f8fafc; border:1px solid var(--outline); border-radius:14px; padding:16px;">
+                    <div class="customer-profile-card" style="background:#f8fafc; border:1px solid var(--outline); border-radius:14px; padding:16px;">
                         <h3 style="font-family:var(--font-display); font-size:15px; font-weight:800; color:#0f172a; margin:0 0 4px;">Account &amp; Phone Number</h3>
                         <p style="font-size:12px; color:#64748b; margin:0 0 14px;">Chauffeurs call this number at pickup and ride OTP updates are sent here.</p>
 
@@ -1753,7 +1753,7 @@
                     </div>
 
                     <!-- CARD 2: SAVED TRAVELLER LIST -->
-                    <div id="customer-travellers-card" style="background:#f8fafc; border:1px solid var(--outline); border-radius:14px; padding:16px;">
+                    <div id="customer-travellers-card" class="customer-profile-card" style="background:#f8fafc; border:1px solid var(--outline); border-radius:14px; padding:16px;">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
                             <div>
                                 <h3 style="font-family:var(--font-display); font-size:15px; font-weight:800; color:#0f172a; margin:0 0 2px;">Saved Traveller List</h3>
@@ -1762,11 +1762,11 @@
                             <span class="admin-badge badge-primary" id="cust-travellers-count">{{ count($custTravellers) }} saved</span>
                         </div>
 
-                        <form id="customer-traveller-form" onsubmit="saveCustomerTraveller(event)" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:14px; display:grid; gap:10px;">
+                        <form id="customer-traveller-form" class="customer-traveller-form" onsubmit="saveCustomerTraveller(event)" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:14px; display:grid; gap:10px;">
                             <input type="hidden" id="traveller-edit-id" value="">
                             <fieldset style="border:0; padding:0; margin:0; display:grid; gap:10px;">
                                 <legend id="traveller-form-legend" style="font-size:11.5px; font-weight:800; color:#334155; text-transform:uppercase; padding:0; margin-bottom:2px;">Add New Traveller</legend>
-                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+                                <div class="traveller-contact-fields" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
                                     <div class="form-group" style="margin-bottom:0;">
                                         <label class="form-label" for="traveller-name" style="font-size:11px;">Traveller Name *</label>
                                         <input type="text" id="traveller-name" class="form-control" placeholder="e.g. Riya Sharma" required style="min-height:40px;">
@@ -1776,7 +1776,7 @@
                                         <input type="tel" id="traveller-phone" class="form-control" inputmode="tel" placeholder="+91 98765 43210" required style="min-height:40px;">
                                     </div>
                                 </div>
-                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px;">
+                                <div class="traveller-details-fields" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px;">
                                     <div class="form-group" style="margin-bottom:0;">
                                         <label class="form-label" for="traveller-relation" style="font-size:11px;">Relation</label>
                                         <select id="traveller-relation" class="form-control" style="min-height:40px;">
@@ -1821,7 +1821,7 @@
                             </div>
                         </form>
 
-                        <div id="customer-travellers-list" style="display:grid; gap:10px;">
+                        <div id="customer-travellers-list" class="customer-travellers-list" style="display:grid; gap:10px;">
                             @forelse($custTravellers as $tr)
                                 @php
                                     $trPayload = [
@@ -1835,7 +1835,7 @@
                                         'is_default' => (bool) $tr->is_default,
                                     ];
                                 @endphp
-                                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                                <div class="customer-traveller-item" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                                     <div>
                                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                             <strong style="font-size:13.5px; color:#0f172a;">{{ $tr->name }}</strong>
@@ -1856,7 +1856,7 @@
                                             @endif
                                         </div>
                                     </div>
-                                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <div class="customer-traveller-actions" style="display:flex; gap:6px; flex-wrap:wrap;">
                                         <button type="button" class="btn btn-xs btn-outline" onclick='useTravellerForBooking(@json($trPayload))'>Use for Booking</button>
                                         <button type="button" class="btn btn-xs btn-outline" onclick='editCustomerTraveller(@json($trPayload))'>Edit</button>
                                         <button type="button" class="btn btn-xs btn-outline" style="color:#ef4444; border-color:#fca5a5;" onclick="deleteCustomerTraveller({{ $tr->id }})">Remove</button>

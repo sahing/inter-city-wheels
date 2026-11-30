@@ -18591,7 +18591,7 @@ window.approveDriverVehicle = async function (id) {
                   tr.gender || null,
                 ].filter(Boolean);
                 return `
-            <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div class="customer-traveller-item" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <div>
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <strong style="font-size:13.5px; color:#0f172a;">${custEsc(tr.name)}</strong>
@@ -18604,7 +18604,7 @@ window.approveDriverVehicle = async function (id) {
                   ${tr.email ? ` &bull; ${custEsc(tr.email)}` : ''}
                 </div>
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <div class="customer-traveller-actions" style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-xs btn-outline" onclick='useTravellerForBooking(${payload})'>Use for Booking</button>
                 <button type="button" class="btn btn-xs btn-outline" onclick='editCustomerTraveller(${payload})'>Edit</button>
                 <button type="button" class="btn btn-xs btn-outline" style="color:#ef4444; border-color:#fca5a5;" onclick="deleteCustomerTraveller(${Number(tr.id)})">Remove</button>
