@@ -2774,6 +2774,25 @@ h4,
   color: #ffffff;
 }
 
+.header-auth-btn {
+  box-sizing: border-box;
+  flex: 0 0 100px;
+  width: 100px;
+  height: 38px;
+  min-height: 38px;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.header-auth-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
 .user-profile-menu {
   position: relative;
 }
@@ -3443,6 +3462,20 @@ h4,
 }
 
 @media (max-width: 480px) {
+  .header-container {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .brand-link {
+    gap: 6px;
+  }
+
+  .brand-logo-img {
+    width: 28px;
+    height: 28px;
+  }
+
   .top-notice-bar {
     padding: 5px 8px;
     font-size: 10px;
@@ -3461,12 +3494,27 @@ h4,
     font-size: 10px;
   }
 
+  .header-auth-btn {
+    flex-basis: 92px;
+    width: 92px;
+    height: 36px;
+    min-height: 36px;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 11.5px;
+  }
+
+  .header-auth-btn .material-symbols-outlined {
+    font-size: 15px;
+  }
+
   .brand-name {
-    font-size: 12px;
+    font-size: 10px;
+    letter-spacing: 0.01em;
   }
 
   .brand-tagline {
-    font-size: 7px;
+    font-size: 6.5px;
     letter-spacing: 0.06em;
   }
 
@@ -3494,6 +3542,19 @@ h4,
 @media (max-width: 380px) {
   .notice-right .notice-contact-support {
     display: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .header-container-guest {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .header-container-guest .brand-link,
+  .header-container-guest .header-actions {
+    flex: 1 1 100%;
+    justify-content: center;
   }
 }
 

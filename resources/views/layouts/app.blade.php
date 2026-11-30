@@ -141,7 +141,7 @@
 
     <!-- Main Luxury Brand Header -->
     <header class="main-header">
-        <div class="header-container">
+        <div class="header-container{{ Auth::guest() ? ' header-container-guest' : '' }}">
             <!-- Brand Logo & Tagline -->
             <a href="{{ url('/') }}" class="brand-link" style="cursor:pointer; text-decoration:none;">
                 <img src="{{ asset('assets/logo.jpg') }}" alt="Intercity Wheels Logo" class="brand-logo-img">
@@ -370,13 +370,13 @@
                     @endif
                 @else
                     <!-- Minimal MVP Distraction-Free Sign In & Sign Up for Customers -->
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <button type="button" class="btn-auth-trigger" onclick="openLoginModal('customer', 'signin')">
-                            <span class="material-symbols-outlined" style="font-size:16px;">login</span>
+                    <div class="header-auth-actions" style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="btn-auth-trigger header-auth-btn" onclick="openLoginModal('customer', 'signin')">
+                            <span class="material-symbols-outlined">login</span>
                             <span>Sign In</span>
                         </button>
-                        <button type="button" class="btn btn-sm btn-primary" onclick="openLoginModal('customer', 'signup')" style="font-size:12px; height:34px; padding:0 12px; font-weight:700;">
-                            <span class="material-symbols-outlined" style="font-size:15px;">person_add</span>
+                        <button type="button" class="btn btn-sm btn-primary header-auth-btn" onclick="openLoginModal('customer', 'signup')">
+                            <span class="material-symbols-outlined">person_add</span>
                             <span>Sign Up</span>
                         </button>
                     </div>
@@ -863,9 +863,14 @@
 
         window.installPWA = function() {
             if (!deferredPrompt) {
-                // Fallback: guide user to browser menu
+                var isInstalled = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
                 if (typeof showToast === 'function') {
-                    showToast('To install: tap your browser menu (⋮) → "Add to Home Screen"', 'info');
+                    var message = isInstalled
+                        ? 'Intercity Wheels is already installed on this device.'
+                        : /iphone|ipad|ipod/i.test(navigator.userAgent)
+                            ? 'To install, tap Share, then choose "Add to Home Screen".'
+                            : 'To install, open your browser menu and choose "Install app" or "Add to Home screen".';
+                    showToast(message, 'info');
                 }
                 return;
             }
