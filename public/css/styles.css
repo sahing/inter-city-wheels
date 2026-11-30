@@ -257,6 +257,8 @@ h4,
 /* ================= Top Announcement Bar ================= */
 .top-notice-bar {
   background: linear-gradient(110deg, #0b0f19 0%, #111827 100%);
+  position: relative;
+  z-index: 1000;
   color: var(--text-light);
   font-size: 12px;
   padding: 8px 0;
@@ -424,6 +426,7 @@ h4,
   font-weight: 800;
   color: #f8fafc;
   letter-spacing: 0.04em;
+  white-space: nowrap;
   background: var(--gold-gradient);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -1953,7 +1956,7 @@ h4,
   inset: 0;
   background: rgba(11, 15, 25, 0.65);
   backdrop-filter: blur(4px);
-  z-index: 2400;
+  z-index: 900;
   opacity: 0;
   transition: opacity 0.25s ease;
 }
@@ -1973,7 +1976,7 @@ h4,
   flex-direction: column;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 2500;
+  z-index: 950;
 }
 
 /* Brand Link Area */
@@ -2654,9 +2657,13 @@ h4,
 
 /* Mobile First Responsive Adjustments (<992px) */
 @media (max-width: 991px) {
+  .admin-sidebar-overlay {
+    top: var(--admin-sidebar-top, 0px);
+  }
+
   .admin-sidebar {
     position: fixed;
-    top: 0;
+    top: var(--admin-sidebar-top, 0px);
     left: 0;
     bottom: 0;
     width: 280px;
@@ -11865,10 +11872,11 @@ td[data-booking-part].notif-part-highlight {
   }
 
   .rental-hero-title {
-    max-width: 340px;
+    width: 100%;
+    max-width: 420px;
     margin-bottom: 5px;
-    font-size: clamp(23px, 7vw, 29px);
-    line-height: 1.12;
+    font-size: clamp(20px, 6vw, 28px);
+    line-height: 1.15;
     letter-spacing: 0.15px;
   }
 
@@ -12236,6 +12244,44 @@ td[data-booking-part].notif-part-highlight {
   }
 
   body.role-driver-mode .main-header .header-actions {
+    grid-area: actions;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1240px) {
+  body.role-admin-mode .main-header .header-container {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand actions"
+      "nav nav";
+    gap: 6px 16px;
+    padding: 8px 20px;
+  }
+
+  body.role-admin-mode .main-header .brand-link {
+    grid-area: brand;
+    min-width: max-content;
+  }
+
+  body.role-admin-mode .main-header .main-nav {
+    grid-area: nav;
+    justify-self: center;
+    max-width: 100%;
+    gap: 3px;
+    padding: 3px;
+  }
+
+  body.role-admin-mode .main-header .nav-tab-btn {
+    gap: 6px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+  }
+
+  body.role-admin-mode .main-header .nav-tab-btn .material-symbols-outlined {
+    font-size: 16px;
+  }
+
+  body.role-admin-mode .main-header .header-actions {
     grid-area: actions;
   }
 }

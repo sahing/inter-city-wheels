@@ -5192,6 +5192,23 @@ function openDriverAuctionDetails(auctionId) {
 // ==========================================
 // 4. AdminLTE 3 Module & Dynamic Form Builder
 // ==========================================
+function syncAdminSidebarTopOffset() {
+  const app = document.getElementById('admin-lte-app');
+  if (!app || window.innerWidth >= 992 || !app.classList.contains('sidebar-open')) return;
+
+  const topOffset = ['.top-notice-bar', '.main-header'].reduce((maxBottom, selector) => {
+    const element = document.querySelector(selector);
+    if (!element || element.getClientRects().length === 0) return maxBottom;
+    const bottom = element.getBoundingClientRect().bottom;
+    return bottom > 0 ? Math.max(maxBottom, bottom) : maxBottom;
+  }, 0);
+
+  app.style.setProperty('--admin-sidebar-top', `${Math.ceil(topOffset)}px`);
+}
+
+window.addEventListener('resize', syncAdminSidebarTopOffset);
+window.addEventListener('scroll', syncAdminSidebarTopOffset, { passive: true });
+
 function initAdminModule() {
   const adminApp = document.getElementById('admin-lte-app');
   if (!adminApp) return;
@@ -5213,6 +5230,7 @@ window.toggleAdminSidebar = function (forceState) {
     } else {
       app.classList.toggle('sidebar-open');
     }
+    syncAdminSidebarTopOffset();
   } else {
     if (typeof forceState === 'boolean') {
       app.classList.toggle('sidebar-collapsed', !forceState);
