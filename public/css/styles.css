@@ -254,11 +254,11 @@ h4,
 
 /* ================= Top Announcement Bar ================= */
 .top-notice-bar {
-  background: var(--surface-dark);
+  background: linear-gradient(110deg, #0b0f19 0%, #111827 100%);
   color: var(--text-light);
-  font-size: 11.5px;
-  padding: 6px 20px;
-  border-bottom: 1px solid var(--gold-border);
+  font-size: 12px;
+  padding: 8px 20px;
+  border-bottom: 1px solid rgba(212, 155, 76, 0.3);
   display: flex;
   justify-content: center;
 }
@@ -270,49 +270,100 @@ h4,
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 20px;
 }
 
 .notice-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 14px;
 }
 
 .notice-tag {
-  background: rgba(212, 175, 55, 0.12);
-  color: #f5d061;
+  background: rgba(212, 155, 76, 0.1);
+  color: #f2c77f;
   font-weight: 700;
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
+  padding: 5px 9px;
+  border-radius: 6px;
   text-transform: uppercase;
   font-size: 10px;
-  letter-spacing: 0.06em;
-  border: 1px solid var(--gold-border);
+  letter-spacing: 0.045em;
+  line-height: 1.35;
+  white-space: nowrap;
+  border: 1px solid rgba(212, 155, 76, 0.3);
+}
+
+.notice-message {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  color: #c4cfdf;
+  line-height: 1.4;
+}
+
+.notice-message .material-symbols-outlined {
+  color: #f2b35f;
+  font-size: 16px;
 }
 
 .notice-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
-.notice-right a,
-.notice-right button {
-  color: #cbd5e1;
+.notice-right .notice-contact {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius-full);
+  color: #d7dfeb;
   text-decoration: none;
-  background: none;
-  border: none;
   font-size: 11.5px;
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 4px;
-  transition: color var(--transition-fast);
+  justify-content: center;
+  gap: 6px;
+  line-height: 1;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.04);
+  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
 }
 
-.notice-right a:hover,
-.notice-right button:hover {
-  color: #f5d061;
+.notice-contact .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.notice-right .notice-contact-helpline {
+  color: #f2c77f;
+  border-color: rgba(212, 155, 76, 0.28);
+  background: rgba(212, 155, 76, 0.09);
+}
+
+.notice-right .notice-contact-sos {
+  color: #f1e7e7;
+  border-color: rgba(239, 68, 68, 0.2);
+  background: rgba(239, 68, 68, 0.07);
+}
+
+.notice-contact-sos .material-symbols-outlined {
+  color: #fb7185;
+}
+
+.notice-right .notice-contact:hover {
+  color: #fff;
+  border-color: rgba(212, 155, 76, 0.45);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.notice-right .notice-contact:focus-visible {
+  outline: 2px solid #f2c77f;
+  outline-offset: 2px;
 }
 
 /* ================= Main Luxury Brand Header ================= */
@@ -3227,7 +3278,6 @@ h4,
     padding: 5px 10px;
     font-size: 10.5px;
     max-width: 100%;
-    overflow: hidden;
   }
 
   .notice-container {
@@ -3238,6 +3288,18 @@ h4,
   .notice-left {
     display: none;
     /* Hide secondary banner on small mobile to prevent text clash */
+  }
+
+  .notice-right {
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .notice-right .notice-contact {
+    min-height: 32px;
+    padding: 0 9px;
+    font-size: 10.5px;
   }
 
   .main-header {
@@ -3393,6 +3455,12 @@ h4,
     white-space: nowrap;
   }
 
+  .notice-right .notice-contact {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+
   .brand-name {
     font-size: 12px;
   }
@@ -3420,6 +3488,12 @@ h4,
 
   .header-actions .btn-outline-gold {
     padding: 6px 8px;
+  }
+}
+
+@media (max-width: 380px) {
+  .notice-right .notice-contact-support {
+    display: none;
   }
 }
 

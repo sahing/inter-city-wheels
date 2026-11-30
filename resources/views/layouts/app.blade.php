@@ -117,21 +117,23 @@
         <div class="notice-container">
             <div class="notice-left">
                 <span class="notice-tag">Intercity Wheels Pvt. Ltd.</span>
-                <span>⚡ Verified Outstation Cabs, Luxury Sleeper Berths available</span>
+                <span class="notice-message">
+                    <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
+                    <span>Verified Outstation Cabs, Luxury Sleeper Berths available</span>
+                </span>
             </div>
             <div class="notice-right">
-                <a href="{{ $topSupportTel }}" style="display:inline-flex; align-items:center; gap:4px; font-weight:600; color:#f5d061; text-decoration:none;">
-                    <span class="material-symbols-outlined" style="font-size:15px;">support_agent</span>
+                <a href="{{ $topSupportTel }}" class="notice-contact notice-contact-helpline">
+                    <span class="material-symbols-outlined" aria-hidden="true">support_agent</span>
                     <span>24/7 Helpline: {{ $topSupportPhone }}</span>
                 </a>
-                <span>•</span>
-                <a href="mailto:{{ $topSupportEmail }}" style="display:inline-flex; align-items:center; gap:4px; font-weight:600; color:#e2e8f0; text-decoration:none;">
-                    <span class="material-symbols-outlined" style="font-size:14px;">mail</span>
+                <a href="mailto:{{ $topSupportEmail }}" class="notice-contact notice-contact-support">
+                    <span class="material-symbols-outlined" aria-hidden="true">mail</span>
                     <span>Support</span>
                 </a>
-                <span>•</span>
-                <button type="button" onclick="showToast('Emergency SOS dispatch ready for active rides. Helpline: {{ $topSupportPhone }}', 'warning')">
-                    <span class="material-symbols-outlined" style="font-size:15px; color:#ef4444;">shield</span> SOS Safety
+                <button type="button" class="notice-contact notice-contact-sos" onclick="showToast('Emergency SOS dispatch ready for active rides. Helpline: {{ $topSupportPhone }}', 'warning')">
+                    <span class="material-symbols-outlined" aria-hidden="true">shield</span>
+                    <span>SOS Safety</span>
                 </button>
             </div>
         </div>
