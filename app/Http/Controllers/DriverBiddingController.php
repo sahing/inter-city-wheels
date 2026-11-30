@@ -263,7 +263,7 @@ class DriverBiddingController extends Controller
         $validated = $request->validate([
             'collected_by_driver' => 'nullable|boolean',
             'collected_amount' => 'nullable|numeric|min:0',
-            'actual_distance_km' => 'nullable|integer|min:0|max:50000',
+            'actual_distance_km' => 'nullable|numeric|min:0|max:50000',
         ]);
 
         $booking = Booking::findOrFail($id);
@@ -282,7 +282,7 @@ class DriverBiddingController extends Controller
                 $fareDelta = 0.0;
 
                 if ($request->filled('actual_distance_km') && $validated['actual_distance_km'] !== null) {
-                    $actualKm = max(0, (int) $validated['actual_distance_km']);
+                    $actualKm = max(0, (int) round((float) $validated['actual_distance_km']));
                     $breakdown = is_array($locked->fare_breakdown) ? $locked->fare_breakdown : [];
                     $bookedKm = (int) ($locked->booked_distance_km ?: ($breakdown['booked_distance_km'] ?? 0));
                     $extraKmRate = (float) ($locked->extra_km_rate ?: ($breakdown['extra_km_rate'] ?? 0));

@@ -8994,14 +8994,15 @@ window.openDriverTripScreen = function (dt) {
     const actualKmBox = document.getElementById('dispatch-actual-km-box');
     if (actualKmInput && actualKmBox) {
       const bookedKm = Number(dt.booked_distance_km || (dt.fare_breakdown && dt.fare_breakdown.booked_distance_km) || 0);
-      const curActual = Number(dt.actual_distance_km || bookedKm || 0);
-      actualKmBox.style.display = bookedKm > 0 ? 'block' : 'none';
-      actualKmInput.value = curActual > 0 ? String(curActual) : '';
+      const recordedActual = Number(dt.actual_distance_km || 0);
+      actualKmBox.style.display = 'block';
+      actualKmInput.value = recordedActual > 0 ? String(recordedActual) : '';
+      actualKmInput.placeholder = bookedKm > 0 ? `Enter actual KM (Booked: ${bookedKm} km)` : 'Enter actual total trip KM';
       window.updateDispatchActualKmPreview();
     } else {
       setTxt('dispatch-active-collect-note', due > 0
         ? `Collect ₹${due.toLocaleString('en-IN')} from ${dt.customer_name || 'passenger'} before marking this trip completed.`
-        : 'This ride is prepaid. Tap below once drop-off is complete to credit your wallet.');
+        : 'Prepaid ride — enter actual KM run before completing. If actual KM exceeds booked KM, extra KM fare will be collected from passenger.');
     }
     const compBtn = document.getElementById('dispatch-complete-trip-btn');
     const compLbl = document.getElementById('dispatch-complete-trip-label');
@@ -9140,13 +9141,34 @@ window.updateDispatchActualKmPreview = function () {
   const extraRate = Number(dt.extra_km_rate || (dt.fare_breakdown && dt.fare_breakdown.extra_km_rate) || 0);
   const oldExtraFare = Number(dt.extra_km_fare || 0);
   const baseDue = Number(window._dispatchBaseDue || 0);
-  const rawActual = document.getElementById('dispatch-actual-km-input')?.value;
-  const actualKm = rawActual !== '' && rawActual !== undefined ? Math.max(0, parseInt(rawActual, 10) || 0) : bookedKm;
+
+  const dispatchInput = document.getElementById('dispatch-actual-km-input');
+  const modalInput = document.getElementById('driver-complete-km-input');
+
+  let rawActual = '';
+  if (document.activeElement === modalInput && modalInput && modalInput.value !== '') {
+    rawActual = modalInput.value;
+    if (dispatchInput && dispatchInput.value !== rawActual) dispatchInput.value = rawActual;
+  } else if (dispatchInput && dispatchInput.value !== '') {
+    rawActual = dispatchInput.value;
+    if (modalInput && modalInput.value !== rawActual) modalInput.value = rawActual;
+  } else if (modalInput && modalInput.value !== '') {
+    rawActual = modalInput.value;
+    if (dispatchInput && dispatchInput.value !== rawActual) dispatchInput.value = rawActual;
+  }
+
+  const hasEntered = rawActual !== '' && rawActual !== undefined && !isNaN(Number(rawActual));
+  const actualKm = hasEntered ? Math.max(0, parseInt(rawActual, 10) || 0) : bookedKm;
   const extraKm = bookedKm > 0 ? Math.max(0, actualKm - bookedKm) : 0;
   const newExtraFare = Math.round(extraKm * extraRate);
   const delta = newExtraFare - oldExtraFare;
   const effectiveDue = Math.max(0, Math.round(baseDue + delta));
   window._dispatchEffectiveDue = effectiveDue;
+
+  if (window._pendingCompleteTripPayload) {
+    window._pendingCompleteTripPayload.actualDistanceKm = hasEntered ? actualKm : null;
+    window._pendingCompleteTripPayload.due = effectiveDue;
+  }
 
   const prevEl = document.getElementById('dispatch-actual-km-preview');
   if (prevEl) {
@@ -9154,15 +9176,60 @@ window.updateDispatchActualKmPreview = function () {
       ? `Booked: ${bookedKm} km &bull; <strong style="color:#b45309;">+${extraKm} extra km × ₹${extraRate}/km = ₹${newExtraFare.toLocaleString('en-IN')}</strong>`
       : `Booked: ${bookedKm} km (₹${extraRate}/km after)`;
   }
+
+  const modalPrevEl = document.getElementById('driver-complete-km-preview');
+  if (modalPrevEl) {
+    modalPrevEl.innerHTML = extraKm > 0
+      ? `Booked: ${bookedKm} km &bull; <strong style="color:#b45309;">+${extraKm} extra km = +₹${newExtraFare.toLocaleString('en-IN')}</strong>`
+      : `Booked: ${bookedKm} km (₹${extraRate}/km after)`;
+    modalPrevEl.style.display = 'block';
+  }
+
   const noteEl = document.getElementById('dispatch-active-collect-note');
   if (noteEl) {
     noteEl.textContent = effectiveDue > 0
       ? `Collect ₹${effectiveDue.toLocaleString('en-IN')} from ${dt.customer_name || 'passenger'} before marking this trip completed.`
-      : 'This ride is prepaid. Tap below once drop-off is complete to credit your wallet.';
+      : 'Prepaid ride — enter actual KM run. If actual KM exceeds booked KM, extra KM fare will be collected from passenger.';
   }
+
   const compLbl = document.getElementById('dispatch-complete-trip-label');
   if (compLbl) {
     compLbl.textContent = effectiveDue > 0 ? `Collect ₹${effectiveDue.toLocaleString('en-IN')} & Complete Trip` : 'Complete Trip & Settle';
+  }
+
+  const modalDutyTitle = document.getElementById('driver-complete-duty-title');
+  if (modalDutyTitle) {
+    modalDutyTitle.textContent = effectiveDue > 0 ? `Collection Duty: ₹${effectiveDue.toLocaleString('en-IN')}` : 'Prepaid Ride • Collect ₹0';
+  }
+
+  const box = document.getElementById('driver-complete-summary-box');
+  if (box) box.classList.toggle('is-prepaid', effectiveDue <= 0);
+
+  const modalDutyMsg = document.getElementById('driver-complete-duty-msg');
+  if (modalDutyMsg) {
+    const payStatus = dt.payment_status || '';
+    if (effectiveDue > 0) {
+      modalDutyMsg.textContent = (payStatus === 'pending_upi_verification' || payStatus === 'awaiting_upi_utr')
+        ? `Admin has NOT confirmed the customer's UPI UTR yet. Confirm you have collected ₹${effectiveDue.toLocaleString('en-IN')} from the passenger (Cash/UPI) before completing.`
+        : `Confirm you have collected ₹${effectiveDue.toLocaleString('en-IN')} from the passenger before marking this ride completed.`;
+    } else {
+      modalDutyMsg.textContent = 'Enter actual KM driven below. If the trip ran within booked KM, no extra collection is needed; if it ran extra KM, the extra fare will be added for collection.';
+    }
+  }
+
+  const modalConfirmLbl = document.getElementById('driver-complete-confirm-label');
+  if (modalConfirmLbl) {
+    modalConfirmLbl.textContent = effectiveDue > 0 ? `Collected ₹${effectiveDue.toLocaleString('en-IN')} & Complete` : 'Confirm & Complete Trip';
+  }
+
+  const kmNoteEl = document.getElementById('driver-complete-km-note');
+  if (kmNoteEl) {
+    if (hasEntered) {
+      kmNoteEl.textContent = `Odometer Total KM: ${actualKm} km`;
+      kmNoteEl.style.display = 'block';
+    } else {
+      kmNoteEl.style.display = 'none';
+    }
   }
 };
 
@@ -9173,18 +9240,70 @@ window.closeDriverCompleteDialog = function () {
 
 window.confirmDriverTripCompletionSheet = async function () {
   const payload = window._pendingCompleteTripPayload;
-  if (!payload) return;
+  const targetBookingId = payload?.bookingId || window._activeDispatchTrip?.id;
+  if (!targetBookingId || targetBookingId === 'undefined') {
+    showToast('Missing trip ID. Please reopen the trip from My Trips.', 'warning');
+    return;
+  }
+
+  const fb = document.getElementById('driver-complete-feedback');
+  if (fb) {
+    fb.textContent = '';
+    fb.className = 'auction-bid-feedback';
+  }
+
+  const modalKmInput = document.getElementById('driver-complete-km-input');
+  const dispatchKmInput = document.getElementById('dispatch-actual-km-input');
+  let chosenKm = payload?.actualDistanceKm;
+  if (modalKmInput && modalKmInput.value.trim() !== '' && !isNaN(Number(modalKmInput.value))) {
+    chosenKm = Math.max(0, parseInt(modalKmInput.value, 10));
+  } else if (modalKmInput && modalKmInput.value.trim() === '') {
+    chosenKm = null;
+  } else if ((chosenKm === null || chosenKm === undefined) && dispatchKmInput && dispatchKmInput.value.trim() !== '' && !isNaN(Number(dispatchKmInput.value))) {
+    chosenKm = Math.max(0, parseInt(dispatchKmInput.value, 10));
+  }
+
+  if (chosenKm === null || chosenKm === undefined || isNaN(chosenKm)) {
+    const dt = window._activeDispatchTrip;
+    const bookedKm = Number(dt?.booked_distance_km || (dt?.fare_breakdown && dt.fare_breakdown.booked_distance_km) || 0);
+    const errText = bookedKm > 0
+      ? `Please enter the actual KM driven (Booked: ${bookedKm} km) before completing this trip.`
+      : 'Please enter the actual total KM driven before completing this trip.';
+    if (fb) {
+      fb.textContent = errText;
+      fb.className = 'auction-bid-feedback is-error';
+    }
+    showToast(errText, 'warning');
+    if (modalKmInput) modalKmInput.focus();
+    return;
+  }
+
+  if (typeof window.updateDispatchActualKmPreview === 'function') {
+    window.updateDispatchActualKmPreview();
+  }
+
+  const due = (window._dispatchEffectiveDue !== undefined && window._dispatchEffectiveDue !== null)
+    ? window._dispatchEffectiveDue
+    : ((payload?.due !== undefined && payload?.due !== null) ? payload.due : 0);
+
   const confirmBtn = document.getElementById('driver-complete-confirm-btn');
   if (confirmBtn) confirmBtn.disabled = true;
   try {
-    await executeCompleteDriverTrip(payload.bookingId, payload.due, payload.actualDistanceKm);
-    window.closeDriverCompleteDialog();
+    const ok = await executeCompleteDriverTrip(targetBookingId, due, chosenKm);
+    if (ok) {
+      window.closeDriverCompleteDialog();
+    }
   } finally {
     if (confirmBtn) confirmBtn.disabled = false;
   }
 };
 
 window.completeDriverTrip = async function (bookingId, collectDue = 0, paymentStatus = '', actualDistanceKm = null) {
+  const targetBookingId = bookingId || window._activeDispatchTrip?.id;
+  if (!targetBookingId || targetBookingId === 'undefined') {
+    showToast('Trip ID is missing. Please reopen the trip from My Trips.', 'warning');
+    return;
+  }
   const due = Number(collectDue || 0);
   const dialog = document.getElementById('driver-trip-complete-dialog');
   const dutyMsg = due > 0
@@ -9197,46 +9316,107 @@ window.completeDriverTrip = async function (bookingId, collectDue = 0, paymentSt
     initDriverCompleteDialog();
     const dt = window._activeDispatchTrip;
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt('driver-complete-ref', dt?.booking_reference || `#${bookingId}`);
+    setTxt('driver-complete-ref', dt?.booking_reference || `#${targetBookingId}`);
     setTxt('driver-complete-route', dt?.route_summary || 'Assigned Outstation Ride');
     setTxt('driver-complete-duty-title', due > 0 ? `Collection Duty: ₹${due.toLocaleString('en-IN')}` : 'Prepaid Ride • Collect ₹0');
     setTxt('driver-complete-duty-msg', dutyMsg);
 
+    const fb = document.getElementById('driver-complete-feedback');
+    if (fb) {
+      fb.textContent = '';
+      fb.className = 'auction-bid-feedback';
+    }
+
     const box = document.getElementById('driver-complete-summary-box');
     if (box) box.classList.toggle('is-prepaid', due <= 0);
 
+    const bookedKm = Number(dt?.booked_distance_km || (dt?.fare_breakdown && dt.fare_breakdown.booked_distance_km) || 0);
+    const kmGroup = document.getElementById('driver-complete-km-group');
+    if (kmGroup) kmGroup.style.display = 'block';
+
+    const kmVal = (actualDistanceKm !== null && actualDistanceKm !== '' && !isNaN(Number(actualDistanceKm)))
+      ? parseInt(actualDistanceKm, 10)
+      : (document.getElementById('dispatch-actual-km-input')?.value ? parseInt(document.getElementById('dispatch-actual-km-input').value, 10) : null);
+
     const kmNoteEl = document.getElementById('driver-complete-km-note');
     if (kmNoteEl) {
-      if (actualDistanceKm !== null && actualDistanceKm !== '' && !isNaN(Number(actualDistanceKm))) {
-        kmNoteEl.textContent = `Odometer Total KM: ${parseInt(actualDistanceKm, 10)} km`;
+      if (kmVal !== null && !isNaN(kmVal)) {
+        kmNoteEl.textContent = `Odometer Total KM: ${kmVal} km`;
         kmNoteEl.style.display = 'block';
       } else {
         kmNoteEl.style.display = 'none';
       }
     }
+
+    const modalKmInput = document.getElementById('driver-complete-km-input');
+    if (modalKmInput) {
+      modalKmInput.value = kmVal !== null && !isNaN(kmVal) ? String(kmVal) : '';
+      modalKmInput.placeholder = bookedKm > 0 ? `Enter actual KM (Booked: ${bookedKm} km)` : 'e.g. 320';
+    }
+
     setTxt('driver-complete-confirm-label', due > 0 ? `Collected ₹${due.toLocaleString('en-IN')} & Complete` : 'Confirm & Complete Trip');
-    window._pendingCompleteTripPayload = { bookingId, due, actualDistanceKm };
+    window._pendingCompleteTripPayload = { bookingId: targetBookingId, due, actualDistanceKm: kmVal };
+    if (typeof window.updateDispatchActualKmPreview === 'function') {
+      window.updateDispatchActualKmPreview();
+    }
     dialog.showModal();
+    if (modalKmInput && modalKmInput.value.trim() === '') {
+      window.setTimeout(() => modalKmInput.focus(), 60);
+    }
     return;
   }
 
   if (!confirm(dutyMsg)) return;
-  await executeCompleteDriverTrip(bookingId, due, actualDistanceKm);
+  await executeCompleteDriverTrip(targetBookingId, due, actualDistanceKm);
 };
 
-async function executeCompleteDriverTrip(bookingId, due = 0, actualDistanceKm = null) {
+window.executeCompleteDriverTrip = async function executeCompleteDriverTrip(bookingId, due = 0, actualDistanceKm = null) {
+  const payload = window._pendingCompleteTripPayload;
+  const targetBookingId = bookingId || payload?.bookingId || window._activeDispatchTrip?.id;
+
+  if (!targetBookingId || targetBookingId === 'undefined') {
+    showToast('Missing trip ID. Please select the trip again.', 'warning');
+    return false;
+  }
+
+  const effectiveDue = (due !== undefined && due !== null)
+    ? Number(due)
+    : Number(payload?.due ?? window._dispatchEffectiveDue ?? 0);
+
+  let effectiveKm = actualDistanceKm;
+  if (effectiveKm === null || effectiveKm === undefined || effectiveKm === '') {
+    effectiveKm = payload?.actualDistanceKm;
+  }
+  if (effectiveKm === null || effectiveKm === undefined || effectiveKm === '') {
+    const modalKm = document.getElementById('driver-complete-km-input')?.value;
+    const dispatchKm = document.getElementById('dispatch-actual-km-input')?.value;
+    if (modalKm !== undefined && modalKm !== '' && !isNaN(Number(modalKm))) {
+      effectiveKm = parseInt(modalKm, 10);
+    } else if (dispatchKm !== undefined && dispatchKm !== '' && !isNaN(Number(dispatchKm))) {
+      effectiveKm = parseInt(dispatchKm, 10);
+    }
+  }
+
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 
   const reqBody = {
-    collected_by_driver: due > 0,
-    collected_amount: due > 0 ? due : 0,
+    collected_by_driver: effectiveDue > 0,
+    collected_amount: effectiveDue > 0 ? effectiveDue : 0,
   };
-  if (actualDistanceKm !== null && actualDistanceKm !== '' && !isNaN(Number(actualDistanceKm))) {
-    reqBody.actual_distance_km = parseInt(actualDistanceKm, 10);
+  if (effectiveKm !== null && effectiveKm !== '' && !isNaN(Number(effectiveKm))) {
+    reqBody.actual_distance_km = parseInt(effectiveKm, 10);
   }
 
+  const setDialogFeedback = (msg) => {
+    const fb = document.getElementById('driver-complete-feedback');
+    if (fb) {
+      fb.textContent = msg;
+      fb.className = 'auction-bid-feedback is-error';
+    }
+  };
+
   try {
-    const res = await fetch(`/api/driver/trips/${bookingId}/complete`, {
+    const res = await fetch(`/api/driver/trips/${targetBookingId}/complete`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -9249,10 +9429,10 @@ async function executeCompleteDriverTrip(bookingId, due = 0, actualDistanceKm = 
     const data = await res.json();
     if (res.ok && data.success) {
       showToast(data.message || 'Trip completed! Payout settled.', 'success');
-      if (data.booking && window._activeDispatchTrip && Number(window._activeDispatchTrip.id) === Number(bookingId)) {
+      if (data.booking && window._activeDispatchTrip && Number(window._activeDispatchTrip.id) === Number(targetBookingId)) {
         window.openDriverTripScreen(data.booking);
       }
-      const badge = document.getElementById(`driver-trip-status-badge-${bookingId}`);
+      const badge = document.getElementById(`driver-trip-status-badge-${targetBookingId}`);
       if (badge) {
         badge.className = 'admin-badge badge-primary';
         badge.textContent = 'Completed';
@@ -9282,12 +9462,19 @@ async function executeCompleteDriverTrip(bookingId, due = 0, actualDistanceKm = 
       if (typeof window.refreshDriverTripsList === 'function') {
         window.refreshDriverTripsList();
       }
+      return true;
     } else {
-      showToast(data.message || 'Failed to complete trip.', 'warning');
+      const errMsg = data.message || 'Failed to complete trip.';
+      setDialogFeedback(errMsg);
+      showToast(errMsg, 'warning');
+      return false;
     }
   } catch (err) {
     console.error('Complete trip error:', err);
-    showToast('Network error while completing trip.', 'warning');
+    const netMsg = 'Network error while completing trip.';
+    setDialogFeedback(netMsg);
+    showToast(netMsg, 'warning');
+    return false;
   }
 }
 
@@ -9641,15 +9828,35 @@ window.applyDriverTripFilters = function () {
   if (clearBtn) clearBtn.hidden = query.length === 0;
 
   const rows = document.querySelectorAll('#driver-trips-table-body tr.driver-trip-row');
+  const counts = { all: 0, assigned: 0, started: 0, completed: 0 };
   let visible = 0;
   rows.forEach(function (row) {
-    const bucket = row.dataset.tripBucket || '';
+    const bucket = row.dataset.tripBucket || 'assigned';
+    counts.all += 1;
+    if (Object.prototype.hasOwnProperty.call(counts, bucket)) {
+      counts[bucket] += 1;
+    }
     const searchHay = (row.dataset.search || row.textContent || '').toLowerCase();
     const matchBucket = (key === 'all') || (bucket === key);
     const matchQuery = !query || searchHay.includes(query);
     const match = matchBucket && matchQuery;
+    row.classList.toggle('is-filtered-out', !match);
+    row.hidden = !match;
     row.style.display = match ? '' : 'none';
     if (match) visible += 1;
+  });
+
+  const labelMap = {
+    all: 'All',
+    assigned: 'Pending Start',
+    started: 'In Progress',
+    completed: 'Completed'
+  };
+  document.querySelectorAll('#driver-trips-status-filters [data-trip-filter]').forEach(function (btn) {
+    const filterKey = btn.dataset.tripFilter;
+    if (filterKey && labelMap[filterKey] !== undefined) {
+      btn.textContent = `${labelMap[filterKey]} (${counts[filterKey] || 0})`;
+    }
   });
 
   const countEl = document.getElementById('driver-trips-visible-count');
@@ -16996,7 +17203,7 @@ window.approveDriverVehicle = async function (id) {
               </tr>`;
             }).join('');
 
-            tbody.innerHTML = rowsHtml + `<tr id="driver-trips-filter-empty" style="display:none;"><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">No rides match this status filter.</td></tr>`;
+            tbody.innerHTML = rowsHtml + `<tr id="driver-trips-filter-empty" style="display:none;"><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">No assigned rides match your current search or filter.<button type="button" class="btn btn-sm btn-outline" style="margin-left:8px;" onclick="resetDriverTripFilters()">Reset Filters</button></td></tr>`;
 
             if (typeof window.applyDriverTripFilters === 'function') {
               window.applyDriverTripFilters();

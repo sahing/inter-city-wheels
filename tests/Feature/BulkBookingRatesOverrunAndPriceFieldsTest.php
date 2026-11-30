@@ -157,6 +157,114 @@ class BulkBookingRatesOverrunAndPriceFieldsTest extends TestCase
         $this->assertEquals(3120.0, (float) $inv['total_amount']);
     }
 
+    public function test_driver_trip_completion_accepts_decimal_actual_distance_km(): void
+    {
+        $driverUser = User::where('role', 'driver')->firstOrFail();
+        $driver = Driver::where('phone', $driverUser->phone)->firstOrFail();
+
+        $booking = Booking::create([
+            'booking_reference' => 'ICW-DEC-KM-'.uniqid(),
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'route_summary' => 'City A → City B',
+            'pickup_location' => 'City A',
+            'drop_location' => 'City B',
+            'customer_name' => 'Decimal KM Tester',
+            'customer_phone' => '9876543210',
+            'customer_email' => 'decimal@example.com',
+            'selected_units' => ['sedan'],
+            'base_fare' => 1500.0,
+            'toll_fare' => 0.0,
+            'addon_fare' => 0.0,
+            'discount_fare' => 0.0,
+            'status' => 'Started',
+            'start_otp' => '9999',
+            'assigned_driver_id' => $driver->id,
+            'total_amount' => 1500.0,
+            'booked_distance_km' => 100,
+            'extra_km_rate' => 15.0,
+            'payment_status' => 'paid',
+            'payment_mode' => 'online',
+        ]);
+
+        $res = $this->actingAs($driverUser)->postJson("/api/driver/trips/{$booking->id}/complete", [
+            'actual_distance_km' => 105.4,
+            'collected_by_driver' => true,
+        ])->assertOk();
+
+        $this->assertEquals('Completed', $res->json('booking.status'));
+        $this->assertEquals(105, (int) $res->json('booking.actual_distance_km'));
+        $this->assertEquals(5, (int) $res->json('booking.extra_km'));
+        $this->assertEquals(75.0, (float) $res->json('booking.extra_km_fare'));
+    }
+
+    public function test_prepaid_trip_with_extra_km_demands_and_records_collection_of_extra_fare_cleanly(): void
+    {
+        $driverUser = User::where('role', 'driver')->firstOrFail();
+        $driver = $driverUser->driverProfile() ?? Driver::firstOrFail();
+        $initialWallet = (float) $driver->wallet_balance;
+
+        // Fully prepaid booking (100% paid online upfront)
+        $booking = Booking::create([
+            'booking_reference' => 'ICW-PREPAID-EXTRA-'.uniqid(),
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'route_summary' => 'City A → City B',
+            'pickup_location' => 'City A',
+            'drop_location' => 'City B',
+            'customer_name' => 'Prepaid Customer',
+            'customer_phone' => '9876543210',
+            'customer_email' => 'prepaid@example.com',
+            'selected_units' => ['sedan'],
+            'base_fare' => 2000.0,
+            'toll_fare' => 0.0,
+            'addon_fare' => 0.0,
+            'discount_fare' => 0.0,
+            'total_amount' => 2000.0,
+            'advance_amount' => 2000.0,
+            'balance_amount' => 0.0,
+            'status' => 'Started',
+            'start_otp' => '1122',
+            'assigned_driver_id' => $driver->id,
+            'driver_payout_amount' => 1800.0,
+            'booked_distance_km' => 100,
+            'extra_km_rate' => 15.0,
+            'payment_status' => 'paid',
+            'payment_mode' => 'online',
+        ]);
+
+        // Car runs 120 km -> 20 extra km * ₹15 = ₹300 extra km fare.
+        // Attempting to complete without collecting ₹300 is rejected with 422!
+        $this->actingAs($driverUser)->postJson("/api/driver/trips/{$booking->id}/complete", [
+            'actual_distance_km' => 120,
+            'collected_by_driver' => false,
+        ])->assertStatus(422)
+          ->assertJsonValidationErrors(['collected_by_driver']);
+
+        // When driver confirms collection of ₹300:
+        $res = $this->actingAs($driverUser)->postJson("/api/driver/trips/{$booking->id}/complete", [
+            'actual_distance_km' => 120,
+            'collected_by_driver' => true,
+        ])->assertOk();
+
+        $completedBooking = $res->json('booking');
+        $this->assertEquals('Completed', $completedBooking['status']);
+        $this->assertEquals(120, (int) $completedBooking['actual_distance_km']);
+        $this->assertEquals(20, (int) $completedBooking['extra_km']);
+        $this->assertEquals(300.0, (float) $completedBooking['extra_km_fare']);
+        $this->assertEquals(2300.0, (float) $completedBooking['total_amount']);
+
+        // Driver collected amount is recorded as ₹300:
+        $this->assertEquals(300.0, (float) $res->json('driver_collected_amount'));
+        $this->assertEquals(300.0, (float) $completedBooking['driver_collected_amount']);
+        $this->assertEquals('driver', $completedBooking['payment_collection_by']);
+
+        // Total driver payout on ₹2,300 is ₹2,070 (1800 + 270).
+        // Since driver collected ₹300 in cash, net wallet credit is ₹2,070 - ₹300 = ₹1,770.
+        $this->assertEquals(2070.0, (float) $completedBooking['driver_payout_amount']);
+        $this->assertEquals(round($initialWallet + 1770.0, 2), round((float) $res->json('wallet_balance'), 2));
+    }
+
     public function test_bulk_rate_management_across_all_booking_types(): void
     {
         // Non-admin blocked from new endpoints

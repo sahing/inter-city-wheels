@@ -2113,6 +2113,7 @@
                                     placeholder="Search booking ID, city, or passenger..."
                                     aria-label="Search assigned rides by booking ID, city, or passenger"
                                     oninput="setDriverTripSearch(this.value)"
+                                    onsearch="setDriverTripSearch(this.value)"
                                 >
                                 <button
                                     type="button"
@@ -2320,7 +2321,7 @@
                         <div class="driver-dispatch-nav-row">
                             <button type="button" class="btn btn-sm btn-secondary" onclick="closeDriverTripScreen()" style="min-height:38px;">
                                 <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">arrow_back</span>
-                                <span>Back to All Trips</span>
+                                <span id="back-to-all-trips" >Back to All Trips</span>
                             </button>
                             <span id="dispatch-trip-status-badge" class="admin-badge badge-gold">Driver Assigned</span>
                         </div>
@@ -10022,18 +10023,28 @@
             <h2 id="driver-complete-dialog-title" class="driver-complete-sheet-title">Confirm Trip Completion</h2>
         </div>
 
-        <div id="driver-complete-summary" class="driver-complete-summary-block" aria-live="polite"></div>
+        <div id="driver-complete-summary-box" class="driver-complete-summary-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span id="driver-complete-ref" style="font-weight:800; font-size:13px; color:#0f172a;">#---</span>
+                <span id="driver-complete-route" style="font-size:12px; color:#475569;">Assigned Ride</span>
+            </div>
+            <div id="driver-complete-duty-title" class="driver-complete-duty-title">Collection Duty</div>
+            <p id="driver-complete-duty-msg" class="driver-complete-duty-msg"></p>
+            <div id="driver-complete-km-note" class="driver-complete-km-note" style="display:none;"></div>
+        </div>
 
         <div class="driver-complete-fields">
             <div class="form-group" id="driver-complete-km-group">
-                <label for="driver-complete-km-input" class="form-label">Actual KM Driven</label>
+                <label for="driver-complete-km-input" class="form-label">Actual KM Driven (Odometer / Total) <span style="color:#dc2626;" aria-hidden="true">*</span></label>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <input
                         id="driver-complete-km-input"
                         type="number"
-                        inputmode="decimal"
+                        inputmode="numeric"
                         min="0"
-                        step="0.1"
+                        step="1"
+                        required
+                        aria-required="true"
                         class="form-input"
                         placeholder="e.g. 320"
                         oninput="updateDispatchActualKmPreview()"
@@ -10041,7 +10052,7 @@
                     >
                     <span style="color:var(--text-muted); font-size:13px; white-space:nowrap;">km</span>
                 </div>
-                <p id="driver-complete-km-preview" class="driver-inline-field-error" style="color:var(--text-secondary); border-left-color:var(--border);" aria-live="polite"></p>
+                <p id="driver-complete-km-preview" class="driver-complete-km-preview" aria-live="polite"></p>
             </div>
         </div>
 
@@ -10051,9 +10062,9 @@
             <button type="button" class="btn btn-outline driver-complete-cancel-btn" onclick="closeDriverCompleteDialog()">
                 Cancel
             </button>
-            <button type="button" id="driver-complete-confirm-btn" class="btn btn-success driver-complete-confirm-btn" onclick="executeCompleteDriverTrip()">
+            <button type="button" id="driver-complete-confirm-btn" class="btn btn-success driver-complete-confirm-btn" onclick="confirmDriverTripCompletionSheet()">
                 <span class="material-symbols-outlined" aria-hidden="true" style="font-size:17px;">check</span>
-                <span>Complete Trip</span>
+                <span id="driver-complete-confirm-label">Confirm &amp; Complete Trip</span>
             </button>
         </div>
     </div>
