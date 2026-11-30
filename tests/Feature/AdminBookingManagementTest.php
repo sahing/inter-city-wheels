@@ -227,13 +227,26 @@ class AdminBookingManagementTest extends TestCase
     public function test_admin_dashboard_and_bookings_tables_render_pagination_bars(): void
     {
         $pageRes = $this->get('/');
+        $bookings = Booking::all();
+        $tripTypeCounts = ['all' => $bookings->count()];
+        foreach (['oneway', 'roundtrip', 'local', 'airport'] as $tripType) {
+            $tripTypeCounts[$tripType] = $bookings->filter(
+                fn (Booking $booking) => strtolower($booking->trip_type ?? 'oneway') === $tripType
+            )->count();
+        }
+
         $pageRes->assertStatus(200)
             ->assertSee('id="admin-dashboard-fleet-tbody"', false)
             ->assertSee('id="pag-bar-dashboard-fleet"', false)
             ->assertSee('id="admin-recent-bookings-tbody"', false)
             ->assertSee('id="pag-bar-dashboard-bookings"', false)
             ->assertSee('id="admin-bookings-table-tbody"', false)
-            ->assertSee('id="pag-bar-admin-bookings"', false);
+            ->assertSee('id="pag-bar-admin-bookings"', false)
+            ->assertSee('id="admin-badge-bookings-count">'.$bookings->whereNull('assigned_driver_id')->count().'</span>', false);
+
+        foreach ($tripTypeCounts as $tripType => $count) {
+            $pageRes->assertSee('data-trip-type-count="'.$tripType.'">'.$count.'</span>', false);
+        }
     }
 
     public function test_customer_sees_allotted_driver_contact_and_customer_and_driver_can_reach_support(): void

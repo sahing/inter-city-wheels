@@ -3933,6 +3933,27 @@ h4,
   transition: all 0.15s ease;
 }
 
+.admin-trip-type-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-trip-type-btn.active .admin-trip-type-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
 .admin-trip-type-btn:hover {
   border-color: #94a3b8;
   background: #f1f5f9;

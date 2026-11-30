@@ -3258,7 +3258,7 @@
                                         <a href="javascript:void(0)" class="admin-nav-link admin-nav-sublink" data-section="bookings" onclick="switchAdminSection('bookings')" style="padding:6px 10px; font-size:12px;">
                                             <span class="material-symbols-outlined admin-nav-icon" style="font-size:16px;">receipt_long</span>
                                             <span class="admin-nav-text">Bookings Management</span>
-                                            <span class="admin-nav-badge badge-primary" id="admin-badge-bookings-count">{{ count($recentBookings) }}</span>
+                                            <span class="admin-nav-badge badge-primary" id="admin-badge-bookings-count">{{ $recentBookings->whereNull('assigned_driver_id')->count() }}</span>
                                         </a>
                                     </li>
                                     <li>
@@ -3851,13 +3851,22 @@
                                 </div>
 
                                 <!-- Compact Booking Type Filter Pills -->
+                                @php
+                                    $adminFilterBookings = $dispatchBookings ?? $recentBookings;
+                                    $adminTripTypeCounts = ['all' => $adminFilterBookings->count()];
+                                    foreach (['oneway', 'roundtrip', 'local', 'airport'] as $adminTripType) {
+                                        $adminTripTypeCounts[$adminTripType] = $adminFilterBookings->filter(
+                                            fn ($booking) => strtolower($booking->trip_type ?? 'oneway') === $adminTripType
+                                        )->count();
+                                    }
+                                @endphp
                                 <div class="admin-trip-type-filters" id="admin-booking-trip-type-filters" role="group" aria-label="Filter bookings by trip type">
                                     <span class="admin-trip-type-label">Booking Type:</span>
-                                    <button type="button" class="admin-trip-type-btn active" data-trip-type="all" onclick="setBookingTripTypeFilter('all', this)">All</button>
-                                    <button type="button" class="admin-trip-type-btn" data-trip-type="oneway" onclick="setBookingTripTypeFilter('oneway', this)">One-Way</button>
-                                    <button type="button" class="admin-trip-type-btn" data-trip-type="roundtrip" onclick="setBookingTripTypeFilter('roundtrip', this)">Round-Trip</button>
-                                    <button type="button" class="admin-trip-type-btn" data-trip-type="local" onclick="setBookingTripTypeFilter('local', this)">Local</button>
-                                    <button type="button" class="admin-trip-type-btn" data-trip-type="airport" onclick="setBookingTripTypeFilter('airport', this)">Airport</button>
+                                    <button type="button" class="admin-trip-type-btn active" data-trip-type="all" onclick="setBookingTripTypeFilter('all', this)">All <span class="admin-trip-type-count" data-trip-type-count="all">{{ $adminTripTypeCounts['all'] }}</span></button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-type="oneway" onclick="setBookingTripTypeFilter('oneway', this)">One-Way <span class="admin-trip-type-count" data-trip-type-count="oneway">{{ $adminTripTypeCounts['oneway'] }}</span></button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-type="roundtrip" onclick="setBookingTripTypeFilter('roundtrip', this)">Round-Trip <span class="admin-trip-type-count" data-trip-type-count="roundtrip">{{ $adminTripTypeCounts['roundtrip'] }}</span></button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-type="local" onclick="setBookingTripTypeFilter('local', this)">Local <span class="admin-trip-type-count" data-trip-type-count="local">{{ $adminTripTypeCounts['local'] }}</span></button>
+                                    <button type="button" class="admin-trip-type-btn" data-trip-type="airport" onclick="setBookingTripTypeFilter('airport', this)">Airport <span class="admin-trip-type-count" data-trip-type-count="airport">{{ $adminTripTypeCounts['airport'] }}</span></button>
                                 </div>
 
                                 <div class="admin-table-responsive admin-bookings-table-wrap">
@@ -3889,7 +3898,7 @@
                                                 };
                                                 $bCreatedTs = $b->created_at ? $b->created_at->timestamp : (int) $b->id;
                                             @endphp
-                                            <tr id="booking-row-{{ $b->id }}" data-id="{{ $b->id }}" data-ref="{{ $b->booking_reference }}" data-status="{{ $b->status }}" data-status-rank="{{ $bStatusSortRank }}" data-created-ts="{{ $bCreatedTs }}" data-amount="{{ (float) $b->total_amount }}" data-service="{{ $b->service_type }}" data-trip-type="{{ strtolower($b->trip_type ?? 'oneway') }}" data-search="{{ strtolower($b->booking_reference . ' ' . $b->customer_name . ' ' . $b->customer_phone . ' ' . $b->route_summary . ' ' . $b->pickup_location . ' ' . $b->drop_location . ' ' . ($b->cab_type ?? '')) }}">
+                                            <tr id="booking-row-{{ $b->id }}" data-id="{{ $b->id }}" data-ref="{{ $b->booking_reference }}" data-status="{{ $b->status }}" data-status-rank="{{ $bStatusSortRank }}" data-created-ts="{{ $bCreatedTs }}" data-amount="{{ (float) $b->total_amount }}" data-service="{{ $b->service_type }}" data-trip-type="{{ strtolower($b->trip_type ?? 'oneway') }}" data-unassigned="{{ $b->assigned_driver_id === null ? 'true' : 'false' }}" data-search="{{ strtolower($b->booking_reference . ' ' . $b->customer_name . ' ' . $b->customer_phone . ' ' . $b->route_summary . ' ' . $b->pickup_location . ' ' . $b->drop_location . ' ' . ($b->cab_type ?? '')) }}">
                                                 <td data-sort-value="{{ $bCreatedTs }}">
                                                     <a href="javascript:void(0)" onclick="openViewBookingModal({{ $b->id }})" class="booking-ref-link" title="Click to inspect booking">
                                                         {{ $b->booking_reference }}

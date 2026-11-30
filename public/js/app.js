@@ -7647,6 +7647,8 @@ window.handleBookingFilterChange = function () {
 
   const rows = document.querySelectorAll('#admin-bookings-table-tbody tr[data-search]');
   let visibleCount = 0;
+  let unassignedCount = 0;
+  const tripTypeCounts = { all: 0, oneway: 0, roundtrip: 0, local: 0, airport: 0 };
 
   rows.forEach(row => {
     const searchData = row.dataset.search || '';
@@ -7662,6 +7664,17 @@ window.handleBookingFilterChange = function () {
         : rowStatusLower === statusFilter.toLowerCase());
     const matchService = (serviceFilter === 'all') || (rowService.toLowerCase() === serviceFilter.toLowerCase());
     const matchTripType = (tripTypeFilter === 'all') || (rowTripType === tripTypeFilter);
+    const matchesOtherFilters = matchQuery && matchStatus && matchService;
+
+    if (row.dataset.unassigned === 'true') {
+      unassignedCount++;
+    }
+    if (matchesOtherFilters) {
+      tripTypeCounts.all++;
+      if (Object.prototype.hasOwnProperty.call(tripTypeCounts, rowTripType)) {
+        tripTypeCounts[rowTripType]++;
+      }
+    }
 
     if (matchQuery && matchStatus && matchService && matchTripType) {
       row.style.display = '';
@@ -7677,6 +7690,16 @@ window.handleBookingFilterChange = function () {
   if (countBadge) {
     countBadge.textContent = `${visibleCount} Bookings`;
   }
+  const unassignedBadge = document.getElementById('admin-badge-bookings-count');
+  if (unassignedBadge) {
+    unassignedBadge.textContent = unassignedCount;
+  }
+  Object.entries(tripTypeCounts).forEach(([tripType, count]) => {
+    const badge = document.querySelector(`[data-trip-type-count="${tripType}"]`);
+    if (badge) {
+      badge.textContent = count;
+    }
+  });
 
   const emptyRow = document.getElementById('admin-bookings-empty-row');
   if (emptyRow) {
@@ -7845,6 +7868,7 @@ function renderAdminBookingsTable(bookings) {
         </td>
       </tr>
     `;
+    handleBookingFilterChange();
     return;
   }
 
@@ -7903,7 +7927,7 @@ function renderAdminBookingsTable(bookings) {
     const searchStr = `${b.booking_reference} ${b.customer_name} ${b.customer_phone} ${b.route_summary} ${b.pickup_location} ${b.drop_location} ${cabType}`.toLowerCase();
 
     return `
-      <tr id="booking-row-${b.id}" data-id="${b.id}" data-ref="${b.booking_reference}" data-status="${b.status}" data-status-rank="${statusRank}" data-created-ts="${createdTs}" data-amount="${Number(b.total_amount || 0)}" data-service="${b.service_type}" data-trip-type="${(b.trip_type || 'oneway').toLowerCase()}" data-search="${searchStr}">
+      <tr id="booking-row-${b.id}" data-id="${b.id}" data-ref="${b.booking_reference}" data-status="${b.status}" data-status-rank="${statusRank}" data-created-ts="${createdTs}" data-amount="${Number(b.total_amount || 0)}" data-service="${b.service_type}" data-trip-type="${(b.trip_type || 'oneway').toLowerCase()}" data-unassigned="${b.assigned_driver_id == null ? 'true' : 'false'}" data-search="${searchStr}">
         <td data-sort-value="${createdTs}">
           <a href="javascript:void(0)" onclick="openViewBookingModal(${b.id})" class="booking-ref-link" title="Click to inspect booking">
             ${b.booking_reference}
