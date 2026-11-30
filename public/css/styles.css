@@ -58,6 +58,8 @@
   --radius-xl: 26px;
   --radius-full: 9999px;
 
+  --layout-content-width: 1320px;
+
   /* Elevation Shadows */
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-sm: 0 2px 6px -1px rgba(15, 23, 42, 0.08), 0 1px 4px -1px rgba(15, 23, 42, 0.04);
@@ -257,16 +259,17 @@ h4,
   background: linear-gradient(110deg, #0b0f19 0%, #111827 100%);
   color: var(--text-light);
   font-size: 12px;
-  padding: 8px 20px;
+  padding: 8px 0;
   border-bottom: 1px solid rgba(212, 155, 76, 0.3);
   display: flex;
   justify-content: center;
 }
 
 .notice-container {
-  max-width: 1320px;
+  max-width: var(--layout-content-width);
   width: 100%;
   margin: 0 auto;
+  padding: 0 24px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -378,12 +381,12 @@ h4,
 }
 
 .header-container {
-  max-width: 1320px;
+  max-width: var(--layout-content-width);
   margin: 0 auto;
   padding: 10px 24px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
 }
 
@@ -391,6 +394,7 @@ h4,
 .brand-link {
   display: flex;
   align-items: center;
+  justify-self: start;
   gap: 12px;
   text-decoration: none;
   cursor: pointer;
@@ -440,6 +444,7 @@ h4,
 .main-nav {
   display: flex;
   align-items: center;
+  justify-self: center;
   gap: 4px;
   background: rgba(255, 255, 255, 0.05);
   padding: 4px;
@@ -490,6 +495,7 @@ h4,
 .header-actions {
   display: flex;
   align-items: center;
+  justify-self: end;
   gap: 10px;
 }
 
@@ -3302,6 +3308,7 @@ h4,
   .notice-container {
     justify-content: center;
     max-width: 100%;
+    padding: 0;
   }
 
   .notice-left {
@@ -3330,6 +3337,7 @@ h4,
     padding: 8px 12px;
     gap: 8px;
     max-width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .brand-link {
@@ -3547,14 +3555,13 @@ h4,
 
 @media (max-width: 340px) {
   .header-container-guest {
-    flex-wrap: wrap;
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .header-container-guest .brand-link,
   .header-container-guest .header-actions {
-    flex: 1 1 100%;
-    justify-content: center;
+    grid-column: 1;
+    justify-self: center;
   }
 }
 
@@ -7646,7 +7653,7 @@ dialog.driver-auction-sheet-dialog::backdrop {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 44px 20px 80px 20px;
+  padding: 44px 0 80px;
   box-sizing: border-box;
 }
 
@@ -7679,8 +7686,8 @@ dialog.driver-auction-sheet-dialog::backdrop {
   border-radius: 20px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
   width: 100%;
-  max-width: 1380px;
-  padding: 22px 28px 24px 28px;
+  max-width: var(--layout-content-width);
+  padding: 22px 24px 24px;
   position: relative;
   margin: 0 auto;
   box-sizing: border-box;
@@ -8187,9 +8194,9 @@ dialog.driver-auction-sheet-dialog::backdrop {
 
 /* Promotional Cards Section */
 .rental-promo-section {
-  max-width: 1380px;
+  max-width: var(--layout-content-width);
   margin: 32px auto 20px auto;
-  padding: 0 20px;
+  padding: 0 24px;
   box-sizing: border-box;
 }
 
@@ -8286,9 +8293,9 @@ dialog.driver-auction-sheet-dialog::backdrop {
 
 /* Vehicle Search Results Section */
 .rental-results-section {
-  max-width: 1380px;
+  max-width: var(--layout-content-width);
   margin: 28px auto;
-  padding: 0 20px;
+  padding: 0 24px;
   box-sizing: border-box;
 }
 
