@@ -215,9 +215,9 @@
 
                     <!-- TAB A: ONE WAY -->
                     <div id="rental-form-oneway" class="rental-tab-panel" style="display:{{ $initialRentalType === 'oneway' ? 'block' : 'none' }};">
-                        <div class="rental-form-grid">
+                        <div class="rental-form-grid rental-oneway-grid">
                             <!-- FROM -->
-                            <div class="rental-field-box">
+                            <div class="rental-field-box rental-route-field rental-route-origin">
                                 <label class="rental-field-label" for="rental-from-city">FROM</label>
                                 <div class="rental-input-wrap">
                                     <span class="material-symbols-outlined rental-input-icon">search</span>
@@ -238,7 +238,7 @@
                             </button>
 
                             <!-- TO -->
-                            <div class="rental-field-box">
+                            <div class="rental-field-box rental-route-field rental-route-destination">
                                 <label class="rental-field-label" for="rental-to-city">TO</label>
                                 <div class="rental-input-wrap">
                                     <span class="material-symbols-outlined rental-input-icon">search</span>
@@ -254,7 +254,7 @@
                             </div>
 
                             <!-- PICK UP DATE -->
-                            <div class="rental-field-box" style="max-width:220px;">
+                            <div class="rental-field-box rental-schedule-field" style="max-width:220px;">
                                 <label class="rental-field-label" for="rental-pickup-date">PICK UP DATE</label>
                                 <div class="rental-input-wrap">
                                     <input type="date" id="rental-pickup-date" class="rental-input" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="syncRentalDate(this.value)">
@@ -263,7 +263,7 @@
                             </div>
 
                             <!-- PICK UP TIME -->
-                            <div class="rental-field-box" style="max-width:200px;">
+                            <div class="rental-field-box rental-schedule-field" style="max-width:200px;">
                                 <label class="rental-field-label" for="rental-pickup-time">PICK UP TIME</label>
                                 <div class="rental-input-wrap">
                                     <select id="rental-pickup-time" class="rental-select" onchange="syncRentalTime(this.value)">
@@ -483,14 +483,20 @@
                     <input type="hidden" id="cab-return-time" value="17:00">
 
                     <!-- Instant Highway Route Insight Strip (Required by Automated Tests) -->
-                    <div class="cab-route-insight-strip" style="margin-top:14px; background:#0f172a; border-radius:8px; padding:10px 16px; color:#ffffff; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <span class="material-symbols-outlined" style="color:#20A9D2; font-size:18px;">alt_route</span>
+                    <div class="cab-route-insight-strip">
+                        <div class="cab-route-overview">
+                            <span class="material-symbols-outlined">alt_route</span>
                             <span><strong id="step1-route-name">{{ ($queryPickup !== '' && $queryDrop !== '') ? ($queryPickup . ' → ' . $queryDrop) : ($queryPickup !== '' ? ($queryPickup . ' → Select Destination') : 'Enter pickup & destination cities above') }}</strong></span>
                         </div>
-                        <div style="display:flex; align-items:center; gap:16px; font-size:12px;">
-                            <span><strong id="step1-dist" style="color:#f8fafc;">{{ ($queryPickup !== '' && $queryDrop !== '') ? 'Measuring...' : '-- km' }}</strong> (<span id="step1-time">{{ ($queryPickup !== '' && $queryDrop !== '') ? 'Calculating' : 'Select route' }}</span>)</span>
-                            <span>Highway Tolls: <strong id="step1-toll" style="color:#20A9D2;">Calculated on route</strong></span>
+                        <div class="cab-route-metrics">
+                            <span class="cab-route-stat">
+                                <span class="cab-route-stat-label">Distance &amp; time</span>
+                                <strong><span id="step1-dist">{{ ($queryPickup !== '' && $queryDrop !== '') ? 'Measuring...' : '-- km' }}</span> <span class="cab-route-stat-detail">(<span id="step1-time">{{ ($queryPickup !== '' && $queryDrop !== '') ? 'Calculating' : 'Select route' }}</span>)</span></strong>
+                            </span>
+                            <span class="cab-route-stat">
+                                <span class="cab-route-stat-label">Highway tolls</span>
+                                <strong id="step1-toll">Calculated on route</strong>
+                            </span>
                         </div>
                     </div>
 
@@ -709,17 +715,17 @@
             <div id="cab-step-3" class="rental-results-section cab-step-content" style="display:none;">
                 <div class="rental-checkout-grid">
                     <!-- LEFT COLUMN: Passenger & Trip Details Form -->
-                    <div class="card" style="padding:24px; background:#ffffff; border:1px solid #e2e8f0; border-radius:14px;">
-                        <div style="font-family:'Plus Jakarta Sans',sans-serif; font-size:18px; font-weight:800; color:#0f172a; margin-bottom:16px; display:flex; align-items:center; gap:8px;">
+                    <div class="card cab-checkout-card cab-passenger-card">
+                        <div class="cab-checkout-card-title">
                             <span class="material-symbols-outlined" style="color:#20A9D2;">badge</span>
                             <span>Passenger & Pickup Coordinates</span>
                         </div>
 
                         @if($userRole === 'customer')
                         @php $savedTravellersList = $customerTravellers ?? collect(); @endphp
-                        <div id="cab-saved-travellers-bar" style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid #e2e8f0;">
-                            <span style="font-size:11px; font-weight:800; color:#475569; text-transform:uppercase;">Quick-fill Passenger:</span>
-                            <button type="button" id="cab-use-my-profile-btn" class="btn btn-xs btn-outline-primary" style="min-height:30px; font-size:11.5px;" onclick="useMyProfileForBooking()">
+                        <div id="cab-saved-travellers-bar" class="cab-saved-travellers-bar">
+                            <span class="cab-saved-travellers-label">Quick-fill passenger</span>
+                            <button type="button" id="cab-use-my-profile-btn" class="btn btn-xs btn-outline-primary cab-passenger-chip" onclick="useMyProfileForBooking()">
                                 <span>Use My Profile</span>
                             </button>
                             <div id="cab-saved-travellers-chips" style="display:flex; flex-wrap:wrap; gap:6px;">
@@ -727,7 +733,7 @@
                                     @php
                                         $stPayload = ['name' => $st->name, 'phone' => $st->phone, 'email' => $st->email];
                                     @endphp
-                                    <button type="button" class="btn btn-xs btn-outline" style="min-height:30px; font-size:11.5px;" onclick='useTravellerForBooking(@json($stPayload))'>
+                                    <button type="button" class="btn btn-xs btn-outline cab-passenger-chip" onclick='useTravellerForBooking(@json($stPayload))'>
                                         <span>{{ $st->name }}</span>
                                         @if($st->relation)
                                             <span style="color:#64748b;">({{ $st->relation }})</span>
@@ -824,7 +830,7 @@
                         </div>
 
                         @if($userRole === 'customer' || !Auth::check())
-                        <div id="cab-save-rider-options" style="margin-top:12px; padding:10px 12px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div id="cab-save-rider-options" class="cab-save-rider-options">
                             <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
                                 <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#0f172a; cursor:pointer; margin:0;">
                                     <input type="checkbox" id="cab-save-to-profile" style="accent-color:#0284c7;">
@@ -844,13 +850,13 @@
                         @endif
 
                         <!-- Special Instructions -->
-                        <div class="form-group" style="margin-top:12px;">
+                        <div class="form-group cab-special-instructions">
                             <label class="rental-field-label">Special Chauffeur Instructions / Flight No.</label>
                             <input type="text" id="cab-special-instructions" class="form-control" placeholder="e.g. Please carry booster seat, flight arriving at Gate 3">
                         </div>
 
                         <!-- Expected Total KM Run (Extra KM Overrun Calculator Preview) -->
-                        <div class="form-group" id="cab-actual-km-group" style="margin-top:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+                        <div class="form-group cab-km-preview" id="cab-actual-km-group">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                                 <label class="rental-field-label" for="cab-actual-km-input" style="margin-bottom:0;">Expected Total KM Run (Optional Overrun Preview)</label>
                                 <span id="cab-actual-km-hint" style="font-size:11px; color:#64748b; font-weight:600;">Leave blank to bill standard booked KM</span>
@@ -859,7 +865,7 @@
                         </div>
 
                         <!-- Add-ons -->
-                        <div style="margin-top:16px; padding-top:14px; border-top:1px solid #f1f5f9;">
+                        <div class="cab-addons-section">
                             <label class="rental-field-label" style="margin-bottom:8px;">Trip Preferences & Add-ons</label>
                             <div class="addons-group">
                                 <label class="addon-item">
@@ -921,8 +927,8 @@
                     </div>
 
                     <!-- RIGHT COLUMN: Sticky Booking Summary -->
-                    <div class="card" style="padding:22px; background:#ffffff; border:1px solid #e2e8f0; border-radius:14px; position:sticky; top:80px; box-shadow:0 4px 18px rgba(0,0,0,0.06);">
-                        <div style="font-family:'Plus Jakarta Sans',sans-serif; font-size:16px; font-weight:800; color:#0f172a; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                    <div class="card cab-checkout-card cab-checkout-summary">
+                        <div class="cab-checkout-summary-header">
                             <span>Booking Summary</span>
                             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                 <button type="button" id="btn-step3-change-location" class="btn btn-sm btn-outline-primary" onclick="unlockCabRouteForEdit('pickup')" style="font-size:11px; padding:3px 8px;">Change Route</button>
@@ -931,7 +937,7 @@
                         </div>
 
                         <!-- Selected Vehicle Snapshot -->
-                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:14px; display:flex; align-items:center; gap:12px;">
+                        <div class="cab-summary-vehicle">
                             <img id="summary-vehicle-img" src="https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=400&q=80" alt="Selected Cab" style="width:70px; height:45px; object-fit:cover; border-radius:6px;">
                             <div style="flex:1; min-width:0;">
                                 <div style="font-weight:800; font-size:14px; color:#0f172a;" id="recap-fleet-title">Executive SUV (Innova Crysta)</div>
@@ -940,7 +946,7 @@
                         </div>
 
                         <!-- Fare Breakdown Table -->
-                        <div style="display:flex; flex-direction:column; gap:8px; font-size:13px; color:#475569;">
+                        <div class="cab-fare-breakdown">
                             <div style="display:flex; justify-content:space-between;">
                                 <span>Base Route Fare</span>
                                 <span id="fare-base" style="font-weight:700; color:#0f172a;" class="text-tabular">₹0</span>
@@ -971,7 +977,7 @@
                             </div>
 
                             <!-- Coupon Code Input & Conditional Promo Suggestions -->
-                            <div style="margin-top:6px; margin-bottom:6px;">
+                            <div class="cab-coupon-entry">
                                 <div id="cab-checkout-offers-box" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:8px 10px; margin-bottom:8px; font-size:11.5px;"></div>
                                 <div style="display:flex; gap:6px;">
                                     <input type="text" id="cab-coupon-input" class="form-control" placeholder="COUPON (e.g. FIRSTWHEELS)" style="text-transform:uppercase; font-size:12px; height:36px;" value="">
@@ -981,7 +987,7 @@
                                 <div id="coupon-msg" style="font-size:11px; font-weight:600; color:#16a34a; margin-top:3px; display:none;"></div>
                             </div>
 
-                            <div style="border-top:1px dashed #cbd5e1; padding-top:10px; margin-top:4px; display:flex; justify-content:space-between; align-items:baseline;">
+                            <div class="cab-total-payable">
                                 <div>
                                     <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">Total Payable</div>
                                     <div style="font-size:10.5px; color:#16a34a;">GST, Tolls & Driver Included</div>
@@ -1008,12 +1014,12 @@
                             $isManualUpiActive = $showFullUpi || (! $isRazorpayActive && ! $showCash) || (! $isRazorpayActive && $showFullOnline);
                         @endphp
                         <!-- First Screen: Simple Two-Option Payment Selection (Full Payment vs Partial Payment) -->
-                        <div id="checkout-payment-modes-box" style="margin-top:14px; background:#f8fafc; border-radius:8px; padding:12px; border:1px solid #e2e8f0; color-scheme:light; accent-color:#0f172a;">
+                        <div id="checkout-payment-modes-box" class="cab-payment-options">
                             <fieldset style="border:0; padding:0; margin:0;">
                                 <legend style="font-size:11.5px; font-weight:700; color:#334155; text-transform:uppercase; margin-bottom:8px; padding:0;">Select Payment Option</legend>
                                 <div id="checkout-payment-options-list" style="display:flex; flex-direction:column; gap:8px;">
                                     @if($showFullOnline)
-                                    <label class="checkout-pay-opt" data-mode="full_online" for="rental-pay-mode-full" style="display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; font-size:13px; cursor:pointer;">
+                                    <label class="checkout-pay-opt" data-mode="full_online" for="rental-pay-mode-full">
                                         <span style="display:flex; align-items:center; gap:8px;">
                                             <input type="radio" id="rental-pay-mode-full" name="rental_pay_mode" value="full_online" {{ $defaultPayMode === 'full_online' ? 'checked' : '' }} onchange="onCheckoutPayModeChange(this.value)" style="width:18px; height:18px; flex-shrink:0;">
                                             <span>Full Payment (100% Trip Fare)</span>
@@ -1022,7 +1028,7 @@
                                     </label>
                                     @endif
                                     @if($showPartPay)
-                                    <label class="checkout-pay-opt" data-mode="part_pay" for="rental-pay-mode-part" style="display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; font-size:13px; cursor:pointer;">
+                                    <label class="checkout-pay-opt" data-mode="part_pay" for="rental-pay-mode-part">
                                         <span style="display:flex; align-items:center; gap:8px;">
                                             <input type="radio" id="rental-pay-mode-part" name="rental_pay_mode" value="part_pay" {{ $defaultPayMode === 'part_pay' ? 'checked' : '' }} onchange="onCheckoutPayModeChange(this.value)" style="width:18px; height:18px; flex-shrink:0;">
                                             <span>Partial Payment ({{ $payAdvLabel }}% Advance, Balance to Driver)</span>
@@ -1051,14 +1057,14 @@
                                 </label>
                             </div>
 
-                            <div id="checkout-payable-now-bar" style="margin-top:10px; padding-top:8px; border-top:1px dashed #cbd5e1; display:flex; justify-content:space-between; gap:8px; font-size:12px; color:#334155;">
+                            <div id="checkout-payable-now-bar" class="cab-payable-now">
                                 <span>Payable Now to Confirm:</span>
                                 <strong id="checkout-payable-now-amount" style="color:#0f172a; text-align:right;">₹2,550</strong>
                             </div>
                         </div>
 
                         <!-- Terms & Conditions Checkbox -->
-                        <div style="margin-top:12px; font-size:11.5px; color:#475569; display:flex; align-items:flex-start; gap:6px; accent-color:#0f172a;">
+                        <div class="cab-checkout-terms">
                             <input type="checkbox" id="rental-terms-agree" checked style="margin-top:2px;">
                             <label for="rental-terms-agree">
                                 By proceeding, you agree to <a href="/legal/privacy" target="_blank" style="color:#0284c7; text-decoration:underline;">Privacy Policy</a> and <a href="/legal/terms" target="_blank" style="color:#0284c7; text-decoration:underline;">T&Cs</a>.
@@ -1071,8 +1077,8 @@
                         </div>
 
                         <!-- Confirm & Book Button -->
-                        <div style="margin-top:16px;">
-                            <button type="button" id="book-cab-confirm-btn" class="btn-explore-cabs" style="width:100%; justify-content:center; padding:14px 20px; font-size:15px;">
+                        <div class="cab-confirm-book-wrap">
+                            <button type="button" id="book-cab-confirm-btn" class="btn-explore-cabs">
                                 <span class="material-symbols-outlined" style="font-size:20px;">verified_user</span>
                                 <span id="book-cab-confirm-btn-label">CONFIRM & BOOK CAB</span>
                             </button>

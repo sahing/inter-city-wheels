@@ -17738,7 +17738,7 @@ window.approveDriverVehicle = async function (id) {
           ? 'part_pay'
           : opts[0].mode;
         listEl.innerHTML = opts.map(o => `
-    <label class="checkout-pay-opt" data-mode="${o.mode}" for="${o.id}" style="display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; font-size:13px; cursor:pointer;">
+    <label class="checkout-pay-opt" data-mode="${o.mode}" for="${o.id}">
       <span style="display:flex; align-items:center; gap:8px;">
         <input type="radio" id="${o.id}" name="rental_pay_mode" value="${o.mode}" ${o.mode === def ? 'checked' : ''} onchange="onCheckoutPayModeChange(this.value)" style="width:18px; height:18px; flex-shrink:0;">
         <span>${o.label}</span>

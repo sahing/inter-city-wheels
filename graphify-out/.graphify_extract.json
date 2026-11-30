@@ -1,0 +1,343 @@
+{
+  "nodes": [
+    {
+      "id": "js_app",
+      "label": "app.js",
+      "file_type": "code",
+      "source_file": "js/app.js",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "js_bootstrap",
+      "label": "bootstrap.js",
+      "file_type": "code",
+      "source_file": "js/bootstrap.js",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "views_auth_portal_blade",
+      "label": "portal.blade.php",
+      "file_type": "code",
+      "source_file": "views/auth/portal.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_auth_portal_blade_php_layouts_app",
+      "label": "layouts.app",
+      "file_type": "code",
+      "source_file": "views/auth/portal.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_bidding_blade",
+      "label": "bidding.blade.php",
+      "file_type": "code",
+      "source_file": "views/bidding.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_bidding_blade_php_layouts_app",
+      "label": "layouts.app",
+      "file_type": "code",
+      "source_file": "views/bidding.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_intercity_blade",
+      "label": "intercity.blade.php",
+      "file_type": "code",
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_intercity_blade_php_layouts_app",
+      "label": "layouts.app",
+      "file_type": "code",
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "partials_driver_header",
+      "label": "partials.driver_header",
+      "file_type": "code",
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_intercity_blade_php_partials_avatar",
+      "label": "partials.avatar",
+      "file_type": "code",
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_layouts_app_blade",
+      "label": "app.blade.php",
+      "file_type": "code",
+      "source_file": "views/layouts/app.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_layouts_app_blade_php_partials_avatar",
+      "label": "partials.avatar",
+      "file_type": "code",
+      "source_file": "views/layouts/app.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_legal_blade",
+      "label": "legal.blade.php",
+      "file_type": "code",
+      "source_file": "views/legal.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_legal_blade_php_layouts_app",
+      "label": "layouts.app",
+      "file_type": "code",
+      "source_file": "views/legal.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_partials_avatar_blade",
+      "label": "avatar.blade.php",
+      "file_type": "code",
+      "source_file": "views/partials/avatar.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_partials_driver_header_blade",
+      "label": "driver_header.blade.php",
+      "file_type": "code",
+      "source_file": "views/partials/driver_header.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_partials_driver_header_blade_php_partials_avatar",
+      "label": "partials.avatar",
+      "file_type": "code",
+      "source_file": "views/partials/driver_header.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    },
+    {
+      "id": "views_welcome_blade",
+      "label": "welcome.blade.php",
+      "file_type": "code",
+      "source_file": "views/welcome.blade.php",
+      "source_location": null,
+      "_origin": "ast"
+    }
+  ],
+  "edges": [
+    {
+      "source": "js_app",
+      "target": "js_bootstrap",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "js/app.js",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "js_bootstrap",
+      "target": "ref_axios",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "js/bootstrap.js",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_auth_portal_blade",
+      "target": "views_auth_portal_blade_php_layouts_app",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/auth/portal.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_bidding_blade",
+      "target": "views_bidding_blade_php_layouts_app",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/bidding.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "views_intercity_blade_php_layouts_app",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "partials_driver_header",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "partials_driver_header",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "partials_driver_header",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "partials_driver_header",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "views_intercity_blade_php_partials_avatar",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "views_intercity_blade_php_partials_avatar",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "views_intercity_blade_php_partials_avatar",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_intercity_blade",
+      "target": "views_intercity_blade_php_partials_avatar",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/intercity.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_layouts_app_blade",
+      "target": "views_layouts_app_blade_php_partials_avatar",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/layouts/app.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_legal_blade",
+      "target": "views_legal_blade_php_layouts_app",
+      "relation": "extends",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/legal.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "views_partials_driver_header_blade",
+      "target": "views_partials_driver_header_blade_php_partials_avatar",
+      "relation": "includes",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "views/partials/driver_header.blade.php",
+      "source_location": null,
+      "weight": 1.0,
+      "_origin": "ast"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "failed_sources": [],
+  "skipped_sources": [],
+  "extracted_sources": [
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\js\\app.js",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\js\\bootstrap.js",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\auth\\portal.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\bidding.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\intercity.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\layouts\\app.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\legal.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\partials\\avatar.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\partials\\driver_header.blade.php",
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\welcome.blade.php"
+  ],
+  "hyperedges": []
+}

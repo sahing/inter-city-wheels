@@ -1,0 +1,85 @@
+{
+  "communities": {
+    "0": [
+      "partials_driver_header",
+      "views_intercity_blade",
+      "views_intercity_blade_php_layouts_app",
+      "views_intercity_blade_php_partials_avatar"
+    ],
+    "1": [
+      "js_app",
+      "js_bootstrap",
+      "ref_axios"
+    ],
+    "2": [
+      "views_auth_portal_blade",
+      "views_auth_portal_blade_php_layouts_app"
+    ],
+    "3": [
+      "views_bidding_blade",
+      "views_bidding_blade_php_layouts_app"
+    ],
+    "4": [
+      "views_layouts_app_blade",
+      "views_layouts_app_blade_php_partials_avatar"
+    ],
+    "5": [
+      "views_legal_blade",
+      "views_legal_blade_php_layouts_app"
+    ],
+    "6": [
+      "views_partials_driver_header_blade",
+      "views_partials_driver_header_blade_php_partials_avatar"
+    ],
+    "7": [
+      "views_partials_avatar_blade"
+    ],
+    "8": [
+      "views_welcome_blade"
+    ]
+  },
+  "cohesion": {},
+  "god_nodes": [
+    {
+      "id": "views_auth_portal_blade_php_layouts_app",
+      "label": "layouts.app",
+      "degree": 1
+    },
+    {
+      "id": "views_bidding_blade_php_layouts_app",
+      "label": "layouts.app",
+      "degree": 1
+    },
+    {
+      "id": "views_intercity_blade_php_layouts_app",
+      "label": "layouts.app",
+      "degree": 1
+    },
+    {
+      "id": "partials_driver_header",
+      "label": "partials.driver_header",
+      "degree": 1
+    },
+    {
+      "id": "views_intercity_blade_php_partials_avatar",
+      "label": "partials.avatar",
+      "degree": 1
+    },
+    {
+      "id": "views_layouts_app_blade_php_partials_avatar",
+      "label": "partials.avatar",
+      "degree": 1
+    },
+    {
+      "id": "views_legal_blade_php_layouts_app",
+      "label": "layouts.app",
+      "degree": 1
+    },
+    {
+      "id": "views_partials_driver_header_blade_php_partials_avatar",
+      "label": "partials.avatar",
+      "degree": 1
+    }
+  ],
+  "surprises": []
+}

@@ -1,0 +1,37 @@
+{
+  "files": {
+    "code": [
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\js\\app.js",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\js\\bootstrap.js",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\auth\\portal.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\bidding.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\intercity.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\layouts\\app.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\legal.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\partials\\avatar.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\partials\\driver_header.blade.php",
+      "F:\\antigravityprojects\\inter-city-wheels\\resources\\views\\welcome.blade.php"
+    ],
+    "document": [],
+    "paper": [],
+    "image": [],
+    "video": []
+  },
+  "total_files": 10,
+  "total_words": 54496,
+  "needs_graph": true,
+  "warning": null,
+  "unclassified_warning": null,
+  "skipped_sensitive": [],
+  "unclassified": [
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\css\\app.css"
+  ],
+  "walk_errors": [],
+  "ignored": [],
+  "pruned_noise_dirs": [
+    "F:\\antigravityprojects\\inter-city-wheels\\resources\\graphify-out\\"
+  ],
+  "resolution_inputs": [],
+  "graphifyignore_patterns": 24,
+  "scan_root": "F:\\antigravityprojects\\inter-city-wheels\\resources"
+}

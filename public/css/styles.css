@@ -10753,3 +10753,795 @@ td[data-booking-part].notif-part-highlight {
     white-space: normal;
   }
 }
+
+/* Cab checkout form and summary */
+#cab-step-3 .rental-checkout-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 390px);
+  gap: 20px;
+}
+
+#cab-step-3 {
+  scroll-margin-top: 112px;
+}
+
+.cab-checkout-card {
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid #d5dee9;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.cab-checkout-card-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 18px;
+  color: #172b45;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.cab-saved-travellers-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 12px;
+  border: 1px solid #d6e2ee;
+  border-radius: 12px;
+  background: #f5f8fc;
+}
+
+.cab-saved-travellers-label {
+  margin-right: 2px;
+  color: #52657b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+
+.cab-passenger-chip {
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+#cab-step-3 .rental-field-label {
+  color: #394b60;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+  line-height: 1.4;
+}
+
+#cab-step-3 .form-row {
+  gap: 14px;
+}
+
+#cab-step-3 .form-control {
+  min-width: 0;
+  height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #bdcbd9;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #172b45;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.035);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+#cab-step-3 .form-control::placeholder {
+  color: #8a98a9;
+  opacity: 1;
+}
+
+#cab-step-3 .form-control:focus {
+  border-color: #1688b6;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(22, 136, 182, 0.15);
+}
+
+#cab-step-3 .input-with-icon .form-control {
+  padding-left: 40px;
+}
+
+#cab-step-3 .input-with-icon .material-symbols-outlined {
+  color: #718197;
+}
+
+#cab-step-3 .input-with-icon:focus-within .material-symbols-outlined {
+  color: #1688b6;
+}
+
+.cab-save-rider-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #c9dced;
+  border-radius: 11px;
+  background: #f1f8fd;
+}
+
+.cab-save-rider-options input[type="checkbox"],
+.cab-checkout-terms input[type="checkbox"],
+#cab-step-3 .addon-item input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #1688b6;
+}
+
+.cab-special-instructions {
+  margin-top: 14px;
+}
+
+.cab-km-preview {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #d5dee9;
+  border-radius: 11px;
+  background: #f6f8fb;
+}
+
+#cab-actual-km-hint {
+  color: #63758a !important;
+}
+
+.cab-addons-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #dce4ed;
+}
+
+.cab-addons-section > .rental-field-label {
+  margin-bottom: 10px !important;
+  color: #253b54;
+  font-size: 11px;
+}
+
+#cab-step-3 .addons-group {
+  gap: 9px;
+  margin: 10px 0;
+}
+
+#cab-step-3 .addon-item {
+  min-height: 48px;
+  gap: 8px;
+  padding: 10px 12px;
+  border-color: #d3dde8;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+#cab-step-3 .addon-item:hover {
+  border-color: #95bbd1;
+  background: #f5faff;
+}
+
+#cab-step-3 .addon-label {
+  color: #344a61;
+  line-height: 1.4;
+}
+
+#cab-fare-conditions-note {
+  border-color: #d3dde8 !important;
+  background: #f6f8fb !important;
+}
+
+.cab-checkout-summary {
+  position: sticky;
+  top: 104px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.075);
+}
+
+.cab-checkout-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: #172b45;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.cab-checkout-summary-header > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cab-checkout-summary-header .btn {
+  min-height: 32px;
+  padding: 5px 9px !important;
+  border-radius: 7px;
+  font-size: 11px !important;
+  font-weight: 700;
+}
+
+.cab-summary-vehicle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid #d7e1eb;
+  border-radius: 11px;
+  background: #f5f8fc;
+}
+
+.cab-summary-vehicle img {
+  width: 76px !important;
+  height: 52px !important;
+  border-radius: 8px !important;
+}
+
+.cab-summary-vehicle > div {
+  flex: 1;
+  min-width: 0;
+}
+
+#recap-fleet-title {
+  color: #203751 !important;
+  line-height: 1.4;
+}
+
+#recap-route-mini {
+  margin-top: 3px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cab-fare-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: #52657b;
+  font-size: 12.5px;
+}
+
+.cab-coupon-entry {
+  margin: 7px 0;
+  padding: 11px;
+  border: 1px solid #dce4ed;
+  border-radius: 10px;
+  background: #f7f9fc;
+}
+
+.cab-coupon-entry > div:last-child {
+  display: flex;
+  gap: 7px;
+}
+
+#cab-coupon-input {
+  height: 40px !important;
+  background: #ffffff !important;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+}
+
+#apply-coupon-btn,
+#clear-coupon-btn {
+  min-height: 40px;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+.cab-total-payable {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 5px;
+  padding: 13px 12px;
+  border: 1px solid #cddbe8;
+  border-radius: 11px;
+  background: #f1f6fb;
+}
+
+#fare-grand-total {
+  color: #17314d !important;
+  font-size: 26px !important;
+  white-space: nowrap;
+}
+
+.cab-payment-options {
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid #d4dee9;
+  border-radius: 11px;
+  background: #f5f8fc;
+  color-scheme: light;
+  accent-color: #1688b6;
+}
+
+.cab-payment-options legend {
+  margin-bottom: 9px !important;
+  color: #344a61 !important;
+  font-size: 10.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.055em;
+}
+
+#checkout-payment-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#checkout-payment-options-list .checkout-pay-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 11px;
+  border: 1px solid #cbd7e3;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #344a61;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#checkout-payment-options-list .checkout-pay-opt:has(input:checked) {
+  border-color: #1688b6;
+  background: #f0f8fc;
+  box-shadow: 0 0 0 2px rgba(22, 136, 182, 0.1);
+}
+
+#checkout-payment-options-list .checkout-pay-opt > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+#checkout-payment-options-list .checkout-pay-opt input[type="radio"] {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  accent-color: #1688b6;
+}
+
+.cab-payable-now {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid #d5dee9;
+  color: #394d63;
+  font-size: 12px;
+}
+
+.cab-checkout-terms {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 13px;
+  color: #52657b;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.cab-checkout-terms input {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.cab-checkout-terms a {
+  color: #087ba8 !important;
+  font-weight: 700;
+}
+
+.cab-confirm-book-wrap {
+  margin-top: 16px;
+}
+
+#book-cab-confirm-btn {
+  width: 100%;
+  min-height: 52px;
+  justify-content: center;
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: #e96824;
+  box-shadow: 0 5px 14px rgba(233, 104, 36, 0.24);
+  font-size: 14px;
+}
+
+#book-cab-confirm-btn:hover {
+  background: #d95718;
+  box-shadow: 0 7px 18px rgba(217, 87, 24, 0.3);
+}
+
+#book-cab-confirm-btn:focus-visible,
+#cab-step-3 .btn:focus-visible,
+#cab-step-3 .rental-geo-pill:focus-visible {
+  outline: 3px solid rgba(22, 136, 182, 0.35);
+  outline-offset: 2px;
+}
+
+@media (max-width: 992px) {
+  #cab-step-3 .rental-checkout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cab-checkout-summary {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .cab-checkout-card {
+    padding: 17px;
+    border-radius: 14px;
+  }
+
+  .cab-checkout-card-title {
+    font-size: 16px;
+  }
+
+  .cab-saved-travellers-bar {
+    align-items: flex-start;
+  }
+
+  .cab-saved-travellers-label {
+    flex-basis: 100%;
+  }
+
+  #cab-step-3 .addons-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cab-checkout-summary-header > div {
+    width: 100%;
+  }
+
+  .cab-checkout-summary-header .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .cab-checkout-card {
+    padding: 14px;
+  }
+
+  .cab-save-rider-options {
+    align-items: flex-start;
+  }
+
+  #cab-save-rider-now-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cab-coupon-entry > div:last-child {
+    flex-wrap: wrap;
+  }
+
+  #cab-coupon-input {
+    flex-basis: 100%;
+  }
+}
+
+/* Mobile cab search */
+.cab-route-insight-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(140px, 0.75fr));
+  align-items: stretch;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid #d5e2ed;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #f8fbfe, #edf5fb);
+  color: #233b55;
+  font-size: 12px;
+}
+
+.cab-route-overview {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.cab-route-overview > .material-symbols-outlined {
+  flex: 0 0 auto;
+  color: #1688b6;
+  font-size: 19px;
+}
+
+#step1-route-name {
+  color: #233b55;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cab-route-metrics {
+  display: contents;
+}
+
+.cab-route-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-left: 1px solid #d5e2ed;
+}
+
+.cab-route-stat-label {
+  color: #738399;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cab-route-stat > strong {
+  color: #233b55;
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cab-route-stat-detail {
+  color: #718197;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .rental-hero-container {
+    min-height: auto;
+    padding: 24px 12px 72px;
+  }
+
+  .rental-hero-title {
+    max-width: 340px;
+    margin-bottom: 5px;
+    font-size: clamp(23px, 7vw, 29px);
+    line-height: 1.12;
+    letter-spacing: 0.15px;
+  }
+
+  .rental-hero-subtitle {
+    max-width: 340px;
+    margin-bottom: 16px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .rental-booking-card {
+    width: 100%;
+    padding: 15px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 17px;
+    box-shadow: 0 14px 34px rgba(2, 8, 23, 0.25);
+  }
+
+  .rental-tabs-wrapper {
+    margin-bottom: 12px;
+  }
+
+  .rental-type-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    border-color: #d7e0e9;
+    border-radius: 11px;
+    box-shadow: none;
+  }
+
+  .rental-type-tab {
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 6px;
+    border-right: 1px solid #e1e7ee;
+    color: #344a61;
+    font-size: 10.5px;
+  }
+
+  .rental-type-tab:nth-child(odd) {
+    border-right: 1px solid #e1e7ee;
+  }
+
+  .rental-type-tab:nth-child(-n+2) {
+    border-bottom: 1px solid #e1e7ee;
+  }
+
+  .rental-type-tab:nth-child(even) {
+    border-right: 0;
+  }
+
+  .rental-type-tab.active {
+    background: #e96824 !important;
+  }
+
+  .rental-geo-bar {
+    display: grid;
+    justify-items: center;
+    gap: 7px;
+    margin-bottom: 12px;
+    padding: 9px 10px;
+    border: 1px solid #e0e8f0;
+    border-radius: 11px;
+    background: #f7f9fc;
+  }
+
+  .rental-geo-label {
+    color: #52657b;
+    font-size: 10.5px;
+  }
+
+  .rental-geo-actions {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .rental-geo-pill {
+    min-height: 32px;
+    justify-content: center;
+    padding: 5px 10px;
+    border-color: #d2dde8;
+    background: #ffffff;
+    font-size: 10.5px;
+  }
+
+  #rental-form-oneway .rental-oneway-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px 10px;
+  }
+
+  #rental-form-oneway .rental-route-origin {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  #rental-form-oneway #cab-swap-cities-btn {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    width: 30px;
+    height: 30px;
+    margin: -2px 0;
+    border-color: #d6e2ec;
+    background: #f2f7fb;
+    transform: rotate(90deg);
+  }
+
+  #rental-form-oneway .rental-route-destination {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  #rental-form-oneway .rental-schedule-field {
+    min-width: 0;
+    max-width: none !important;
+  }
+
+  #rental-form-oneway .rental-field-label {
+    margin-bottom: 4px;
+    color: #506177;
+    font-size: 9.5px;
+    letter-spacing: 0.055em;
+  }
+
+  #rental-form-oneway .rental-input-wrap {
+    min-width: 0;
+    min-height: 46px;
+    padding: 0 8px;
+    border: 1px solid #d1dce7;
+    border-radius: 10px;
+    background: #f8fafc;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.035);
+  }
+
+  #rental-form-oneway .rental-input-wrap:focus-within {
+    border-color: #1688b6;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(22, 136, 182, 0.12);
+  }
+
+  #rental-form-oneway .rental-input-icon {
+    flex: 0 0 auto;
+    margin-right: 6px;
+    color: #718197;
+    font-size: 17px;
+  }
+
+  #rental-form-oneway .rental-input {
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  #rental-form-oneway .rental-select,
+  #rental-form-oneway input[type="date"] {
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  #rental-form-oneway .rental-locate-btn,
+  #rental-form-oneway .rental-dropdown-toggle-btn,
+  #rental-form-oneway .rental-add-stop-btn {
+    min-width: 28px;
+    min-height: 32px;
+    justify-content: center;
+    border-radius: 7px;
+  }
+
+  .cab-route-insight-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+    padding: 10px;
+    border-radius: 11px;
+  }
+
+  .cab-route-overview {
+    grid-column: 1 / -1;
+    padding: 1px 2px 7px;
+    border-bottom: 1px solid #d5e2ed;
+  }
+
+  .cab-route-stat {
+    padding: 4px 2px 2px;
+    border-left: 0;
+  }
+
+  .cab-route-stat-label {
+    font-size: 8.5px;
+  }
+
+  .cab-route-stat > strong {
+    font-size: 10.5px;
+  }
+
+  .rental-cta-container {
+    width: 100%;
+    margin-top: 12px;
+  }
+
+  #cab-step-1 #btn-explore-cabs {
+    width: 100%;
+    min-height: 50px;
+    justify-content: center;
+    padding: 11px 16px;
+    border-radius: 11px;
+    background: #e96824;
+    box-shadow: 0 5px 14px rgba(233, 104, 36, 0.28);
+    font-size: 13px;
+  }
+
+  #cab-step-1 #btn-explore-cabs:hover {
+    background: #d95718;
+  }
+}
+
+@media (max-width: 360px) {
+  .rental-booking-card {
+    padding: 13px;
+  }
+}
