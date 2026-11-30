@@ -275,6 +275,7 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/drivers/{id}/profile', [UserAdminController::class, 'driverProfile'])->name('api.admin.drivers.profile');
     Route::put('/admin/users/{id}', [UserAdminController::class, 'update'])->name('api.admin.users.update');
     Route::patch('/admin/users/{id}/role', [UserAdminController::class, 'updateRole'])->name('api.admin.users.updateRole');
+    Route::patch('/admin/users/bulk-role', [UserAdminController::class, 'bulkUpdateRole'])->name('api.admin.users.bulkUpdateRole');
     Route::delete('/admin/users/{id}', [UserAdminController::class, 'destroy'])->name('api.admin.users.destroy');
 
     // Dynamic Form & Additional Price Fields Builder

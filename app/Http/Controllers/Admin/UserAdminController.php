@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Driver;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class UserAdminController extends Controller
@@ -320,6 +321,50 @@ class UserAdminController extends Controller
             'message' => "{$user->name} now has {$roleLabel} access.",
             'user' => $user,
             'driver' => $driver,
+        ]);
+    }
+
+    /**
+     * Change the access level for a selected group of accounts.
+     */
+    public function bulkUpdateRole(Request $request)
+    {
+        $validated = $request->validate([
+            'user_ids' => 'required|array|min:1|max:100',
+            'user_ids.*' => 'required|integer|distinct|exists:users,id',
+            'role' => 'required|in:customer,driver,admin',
+        ]);
+
+        if (
+            in_array((int) auth()->id(), array_map('intval', $validated['user_ids']), true)
+            && $validated['role'] !== 'admin'
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot remove admin permission from your own active administrator account.',
+            ], 422);
+        }
+
+        $users = User::whereIn('id', $validated['user_ids'])->get();
+
+        DB::transaction(function () use ($users, $validated) {
+            foreach ($users as $user) {
+                $updates = ['role' => $validated['role']];
+                if (! $user->avatar || in_array($user->avatar, ['👤', '👨🏽‍✈️', '🛡️'], true)) {
+                    $updates['avatar'] = $this->defaultAvatarForRole($validated['role']);
+                }
+
+                $user->update($updates);
+                if ($validated['role'] === 'driver') {
+                    $this->ensureVerifiedDriverProfile($user->fresh());
+                }
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'updated' => $users->count(),
+            'message' => 'Access level updated for '.$users->count().' account(s).',
         ]);
     }
 

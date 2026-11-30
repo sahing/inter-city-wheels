@@ -5654,24 +5654,37 @@ window.toggleDynamicFieldStatus = async function (idx) {
   }
 };
 
-window.deleteAdminField = function (idx) {
+window.deleteAdminField = async function (idx) {
   const field = state.admin.customFields[idx];
-  state.admin.customFields.splice(idx, 1);
-  renderFormBuilderFields();
-  showToast('Dynamic field removed.', 'info');
+  if (!field) return;
+  if (!window.confirm(`Remove "${field.label}"? This action cannot be undone.`)) return;
 
   if (field && field.dbId) {
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-    fetch(`/api/admin/dynamic-fields/${field.dbId}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': csrfToken || ''
+    try {
+      const res = await fetch(`/api/admin/dynamic-fields/${field.dbId}`, {
+        method: 'DELETE',
+        headers: {
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken || ''
+        }
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not remove dynamic field.', 'warning');
+        return;
       }
-    }).then(() => {
-      if (typeof refreshCabQuote === 'function') refreshCabQuote();
-    }).catch(() => { });
+    } catch (err) {
+      console.error('deleteAdminField', err);
+      showToast('Network error while removing dynamic field.', 'warning');
+      return;
+    }
   }
+
+  state.admin.customFields.splice(idx, 1);
+  renderFormBuilderFields();
+  showToast('Dynamic field removed.', 'info');
+  if (typeof refreshCabQuote === 'function') refreshCabQuote();
 };
 
 function renderWorkflowStages() {
@@ -9966,6 +9979,76 @@ window.handleUserFilterChange = function () {
   if (typeof window.renderAdminTablePagination === 'function') {
     window.renderAdminTablePagination('admin-users', true);
   }
+  window.updateAdminUserBulkSelection();
+};
+
+window.updateAdminUserBulkSelection = function () {
+  const checkboxes = Array.from(document.querySelectorAll('#admin-users-table-tbody .admin-user-bulk-select'));
+  const selectedCount = checkboxes.filter(checkbox => checkbox.checked).length;
+  const count = document.getElementById('admin-users-bulk-selected-count');
+  const applyButton = document.getElementById('admin-users-bulk-apply');
+  const roleSelect = document.getElementById('admin-users-bulk-role');
+  const selectVisible = document.getElementById('admin-users-select-visible');
+  const visibleCheckboxes = checkboxes.filter(checkbox => checkbox.closest('tr')?.style.display !== 'none' && !checkbox.disabled);
+  const selectedVisible = visibleCheckboxes.filter(checkbox => checkbox.checked).length;
+
+  if (count) count.textContent = `${selectedCount} selected`;
+  if (applyButton) applyButton.disabled = selectedCount === 0 || !roleSelect?.value;
+  if (selectVisible) {
+    selectVisible.checked = visibleCheckboxes.length > 0 && selectedVisible === visibleCheckboxes.length;
+    selectVisible.indeterminate = selectedVisible > 0 && selectedVisible < visibleCheckboxes.length;
+  }
+};
+
+window.selectVisibleAdminUsers = function (checked) {
+  document.querySelectorAll('#admin-users-table-tbody .admin-user-bulk-select').forEach(checkbox => {
+    if (!checkbox.disabled && checkbox.closest('tr')?.style.display !== 'none') {
+      checkbox.checked = checked;
+    }
+  });
+  window.updateAdminUserBulkSelection();
+};
+
+window.applyBulkUserRoleChange = async function () {
+  const userIds = Array.from(document.querySelectorAll('#admin-users-table-tbody .admin-user-bulk-select:checked'))
+    .map(checkbox => Number(checkbox.value));
+  const roleSelect = document.getElementById('admin-users-bulk-role');
+  const role = roleSelect?.value || '';
+  if (!userIds.length || !role) return;
+
+  const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
+  if (!window.confirm(`Change the access level of ${userIds.length} selected account(s) to ${roleLabel}?`)) return;
+
+  const applyButton = document.getElementById('admin-users-bulk-apply');
+  if (applyButton) applyButton.disabled = true;
+  try {
+    const res = await fetch('/api/admin/users/bulk-role', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+      },
+      body: JSON.stringify({ user_ids: userIds, role })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.message || 'Could not update selected accounts.', 'warning');
+      return;
+    }
+
+    const refreshed = await window.reloadAdminUsers(false);
+    if (!refreshed) {
+      showToast('Access levels were updated, but the users list could not be refreshed.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Selected accounts updated.', 'success');
+  } catch (err) {
+    console.error('Bulk update user roles error:', err);
+    showToast('Network error while updating selected accounts.', 'warning');
+  } finally {
+    window.updateAdminUserBulkSelection();
+  }
 };
 
 window.handleAdminFleetFilterChange = function () {
@@ -10005,17 +10088,25 @@ window.handleAdminFleetFilterChange = function () {
 };
 
 // Reload all users via API
-window.reloadAdminUsers = async function () {
+window.reloadAdminUsers = async function (showMessage = true) {
   try {
     const res = await fetch('/api/admin/users');
+    if (!res.ok) {
+      if (showMessage) showToast('Failed to refresh users directory.', 'warning');
+      return false;
+    }
     const data = await res.json();
     if (data.success && Array.isArray(data.users)) {
       renderAdminUsersTable(data.users);
-      showToast(`Updated ${data.users.length} registered accounts.`, 'info');
+      if (showMessage) showToast(`Updated ${data.users.length} registered accounts.`, 'info');
+      return true;
     }
+    if (showMessage) showToast('Failed to refresh users directory.', 'warning');
+    return false;
   } catch (err) {
     console.error('Failed to reload users:', err);
-    showToast('Failed to refresh users directory.', 'warning');
+    if (showMessage) showToast('Failed to refresh users directory.', 'warning');
+    return false;
   }
 };
 
@@ -10032,12 +10123,13 @@ function renderAdminUsersTable(users) {
   if (users.length === 0) {
     tbody.innerHTML = `
       <tr id="admin-users-empty-row">
-        <td colspan="7" style="text-align:center; padding:35px 20px; color:#94a3b8;">
+        <td colspan="8" style="text-align:center; padding:35px 20px; color:#94a3b8;">
           <span class="material-symbols-outlined" style="font-size:32px; color:#cbd5e1; display:block; margin-bottom:6px;">group</span>
           <span>No registered users found. Click "New User / Driver" to register an account.</span>
         </td>
       </tr>
     `;
+    window.updateAdminUserBulkSelection();
     return;
   }
 
@@ -10061,6 +10153,7 @@ function renderAdminUsersTable(users) {
 
     return `
       <tr id="user-row-${u.id}" data-id="${u.id}" data-role="${u.role}" data-search="${auctionEscape(searchStr)}">
+        <td><input type="checkbox" class="admin-user-bulk-select" value="${Number(u.id)}" aria-label="Select ${auctionEscape(u.name)}" onchange="updateAdminUserBulkSelection()" ${isSelfAdmin ? 'disabled title="Your active administrator account cannot be changed in bulk"' : ''}></td>
         <td>
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:20px; width:30px; height:30px; border-radius:50%; background:#f1f5f9; display:inline-flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
@@ -10120,6 +10213,7 @@ function renderAdminUsersTable(users) {
       </tr>
     `;
   }).join('');
+  window.updateAdminUserBulkSelection();
 }
 
 // 1b. QUICK ROLE / PERMISSION SWITCHER
@@ -10767,6 +10861,7 @@ window.approveDiscoveredLocation = async function (id, btn) {
 };
 
 window.dismissDiscoveredLocation = async function (id, btn) {
+  if (!window.confirm('Remove this discovered location from the map cache? This action cannot be undone.')) return;
   if (btn) btn.disabled = true;
   try {
     const res = await fetch(`/api/admin/discovered-locations/${id}/dismiss`, {
@@ -18744,6 +18839,7 @@ window.approveDriverVehicle = async function (id) {
 
         window.deleteCustomerTraveller = async function (id) {
           if (!id) return;
+          if (!window.confirm('Remove this saved traveller? This action cannot be undone.')) return;
           const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
           try {
             const res = await fetch(`/api/customer/travellers/${encodeURIComponent(id)}`, {

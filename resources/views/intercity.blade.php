@@ -4062,10 +4062,25 @@
                                     </div>
                                 </div>
 
+                                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; border-bottom:1px solid #e2e8f0; background:#f8fafc;">
+                                    <strong style="font-size:12px;">Bulk edit selected accounts:</strong>
+                                    <select id="admin-users-bulk-role" class="form-control" style="width:auto; min-width:150px; height:34px;" onchange="updateAdminUserBulkSelection()">
+                                        <option value="">Choose access level</option>
+                                        <option value="customer">Customer</option>
+                                        <option value="driver">Driver</option>
+                                        <option value="admin">Admin</option>
+                                    </select>
+                                    <button type="button" id="admin-users-bulk-apply" class="btn btn-sm btn-primary" onclick="applyBulkUserRoleChange()" disabled>
+                                        Apply to selected
+                                    </button>
+                                    <span id="admin-users-bulk-selected-count" class="cell-subtext">0 selected</span>
+                                </div>
+
                                 <div class="admin-table-responsive">
                                     <table class="admin-data-table admin-table-compact" id="admin-users-table">
                                         <thead>
                                             <tr>
+                                                <th><input type="checkbox" id="admin-users-select-visible" aria-label="Select visible accounts" onchange="selectVisibleAdminUsers(this.checked)"></th>
                                                 <th>USER & IDENTITY</th>
                                                 <th>ROLE &amp; ACCESS LEVEL</th>
                                                 <th>CONTACT DETAILS</th>
@@ -4088,6 +4103,7 @@
                                                 $isSelfAdmin = Auth::id() === $u->id && $u->role === 'admin';
                     @endphp
                                             <tr id="user-row-{{ $u->id }}" data-id="{{ $u->id }}" data-role="{{ $u->role }}" data-search="{{ strtolower($u->name . ' ' . $u->email . ' ' . $u->phone . ' ' . $u->role . ' ' . ($driver ? $driver->vehicle_plate . ' ' . $driver->vehicle_model : '')) }}">
+                                                <td><input type="checkbox" class="admin-user-bulk-select" value="{{ $u->id }}" aria-label="Select {{ $u->name }}" onchange="updateAdminUserBulkSelection()" @if($isSelfAdmin) disabled title="Your active administrator account cannot be changed in bulk" @endif></td>
                                                 <td>
                                                     <div style="display:flex; align-items:center; gap:8px;">
                                                         <span style="font-size:20px; width:30px; height:30px; border-radius:50%; background:#f1f5f9; display:inline-flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
@@ -4179,7 +4195,7 @@
                                             </tr>
                                             @empty
                                             <tr id="admin-users-empty-row">
-                                                <td colspan="7" style="text-align:center; padding:35px 20px; color:#94a3b8;">
+                                                <td colspan="8" style="text-align:center; padding:35px 20px; color:#94a3b8;">
                                                     <span class="material-symbols-outlined" style="font-size:32px; color:#cbd5e1; display:block; margin-bottom:6px;">group</span>
                                                     <span>No registered users found. Click "New User / Driver" to register an account.</span>
                                                 </td>

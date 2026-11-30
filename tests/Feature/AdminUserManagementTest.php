@@ -136,6 +136,49 @@ class AdminUserManagementTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_bulk_update_selected_user_roles(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $users = collect([
+            ['name' => 'Bulk Customer One', 'email' => 'bulk-one@example.com', 'phone' => '+91 90000 11111'],
+            ['name' => 'Bulk Customer Two', 'email' => 'bulk-two@example.com', 'phone' => '+91 90000 22222'],
+        ])->map(fn (array $attributes) => User::create($attributes + [
+            'role' => 'customer',
+            'password' => bcrypt('password'),
+        ]));
+
+        $response = $this->actingAs($admin)->patchJson('/api/admin/users/bulk-role', [
+            'user_ids' => $users->pluck('id')->all(),
+            'role' => 'driver',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('updated', 2);
+
+        foreach ($users as $user) {
+            $this->assertDatabaseHas('users', ['id' => $user->id, 'role' => 'driver']);
+            $this->assertNotNull($user->fresh()->driverProfile());
+        }
+    }
+
+    public function test_bulk_role_update_cannot_demote_the_active_admin(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $customer = User::where('role', 'customer')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->patchJson('/api/admin/users/bulk-role', [
+                'user_ids' => [$admin->id, $customer->id],
+                'role' => 'customer',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('success', false);
+
+        $this->assertDatabaseHas('users', ['id' => $admin->id, 'role' => 'admin']);
+        $this->assertDatabaseHas('users', ['id' => $customer->id, 'role' => 'customer']);
+    }
+
     public function test_admin_panel_renders_users_and_drivers_link_and_section(): void
     {
         $admin = User::where('role', 'admin')->first();
@@ -155,6 +198,8 @@ class AdminUserManagementTest extends TestCase
         $response->assertSee('admin-edit-user-modal', false);
         $response->assertSee('admin-view-user-modal', false);
         $response->assertSee('changeUserRole(', false);
+        $response->assertSee('admin-users-bulk-role', false);
+        $response->assertSee('admin-users-select-visible', false);
     }
 
     public function test_admin_can_grant_driver_customer_or_admin_permission_to_any_user(): void
