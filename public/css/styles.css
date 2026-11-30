@@ -4925,6 +4925,7 @@ h4,
   appearance: none;
   display: none;
 }
+
 .driver-auction-search-input:focus {
   background: #ffffff;
   border-color: #d49b4c;
@@ -6328,7 +6329,7 @@ tr.auction-bid-drawer-row td {
   margin: -2px 0 10px;
 }
 
-:is(.driver-dispatch-otp-input:user-invalid, .driver-dispatch-otp-input.user-invalid-fallback) ~ .driver-inline-field-error,
+:is(.driver-dispatch-otp-input:user-invalid, .driver-dispatch-otp-input.user-invalid-fallback)~.driver-inline-field-error,
 .driver-inline-field-error.is-visible {
   display: block;
 }
@@ -7364,6 +7365,7 @@ dialog.driver-auction-sheet-dialog::backdrop {
   .driver-bidding-live-controls {
     margin-left: auto;
   }
+
   .driver-panel-card-header.driver-fleet-preview-head {
     padding: 0 0 12px 0;
   }
@@ -7590,7 +7592,7 @@ dialog.driver-auction-sheet-dialog::backdrop {
 }
 
 .rental-type-tab.active {
-  background: #20A9D2 !important;
+  background: #f36b21 !important;
   color: #ffffff !important;
 }
 

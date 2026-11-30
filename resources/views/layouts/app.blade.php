@@ -7,6 +7,20 @@
     <title>{{ config('app.name', 'Intercity Wheels') }} | Connecting Cities, Anytime</title>
     <meta name="description" content="Laravel-powered premium intercity cab bookings, luxury sleeper bus berths, and real-time driver bidding marketplace across India.">
 
+    <!-- PWA Meta Tags -->
+    <link rel="manifest" href="{{ asset('manifest.json') }}">
+    <meta name="theme-color" content="#d49b4c">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Intercity Wheels">
+    <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ asset('icons/icon-192x192.png') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('icons/icon-96x96.png') }}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="Intercity Wheels">
+    <meta name="msapplication-TileColor" content="#0b1120">
+    <meta name="msapplication-TileImage" content="{{ asset('icons/icon-144x144.png') }}">
+
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -809,5 +823,104 @@
     <script src="{{ asset('js/qrcode.js') }}?v={{ @filemtime(public_path('js/qrcode.js')) ?: 1 }}"></script>
     <!-- Application Logic -->
     <script src="{{ asset('js/app.js') }}?v={{ @filemtime(public_path('js/app.js')) ?: 1 }}"></script>
+
+    <!-- PWA: Service Worker Registration & Install Prompt -->
+    <script>
+    (function() {
+        // ─── Service Worker Registration ──────────────────────
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function() {
+                navigator.serviceWorker.register('/sw.js', { scope: '/' })
+                    .then(function(reg) {
+                        console.log('[PWA] Service Worker registered (scope: ' + reg.scope + ')');
+                        // Check for updates periodically
+                        setInterval(function() { reg.update(); }, 60 * 60 * 1000);
+                    })
+                    .catch(function(err) {
+                        console.warn('[PWA] SW registration failed:', err);
+                    });
+            });
+        }
+
+        // ─── PWA Install Prompt ───────────────────────────────
+        var deferredPrompt = null;
+
+        window.addEventListener('beforeinstallprompt', function(e) {
+            e.preventDefault();
+            deferredPrompt = e;
+            // Show install buttons across the page
+            var installBtns = document.querySelectorAll('#footer-pwa-install-btn, #pwa-install-banner-btn');
+            installBtns.forEach(function(btn) {
+                btn.style.display = 'inline-flex';
+            });
+            // Show a subtle install banner on mobile if not dismissed before
+            if (window.innerWidth < 768 && !sessionStorage.getItem('pwa-banner-dismissed')) {
+                showPWAInstallBanner();
+            }
+        });
+
+        window.installPWA = function() {
+            if (!deferredPrompt) {
+                // Fallback: guide user to browser menu
+                if (typeof showToast === 'function') {
+                    showToast('To install: tap your browser menu (⋮) → "Add to Home Screen"', 'info');
+                }
+                return;
+            }
+            deferredPrompt.prompt();
+            deferredPrompt.userChoice.then(function(result) {
+                if (result.outcome === 'accepted') {
+                    console.log('[PWA] User accepted install');
+                    if (typeof showToast === 'function') {
+                        showToast('🎉 Intercity Wheels added to your home screen!', 'success');
+                    }
+                }
+                deferredPrompt = null;
+                var installBtns = document.querySelectorAll('#footer-pwa-install-btn, #pwa-install-banner-btn');
+                installBtns.forEach(function(btn) { btn.style.display = 'none'; });
+                dismissPWABanner();
+            });
+        };
+
+        window.addEventListener('appinstalled', function() {
+            console.log('[PWA] App installed');
+            deferredPrompt = null;
+            var installBtns = document.querySelectorAll('#footer-pwa-install-btn, #pwa-install-banner-btn');
+            installBtns.forEach(function(btn) { btn.style.display = 'none'; });
+            dismissPWABanner();
+        });
+
+        // ─── Mobile Install Banner ────────────────────────────
+        function showPWAInstallBanner() {
+            if (document.getElementById('pwa-install-banner')) return;
+            var banner = document.createElement('div');
+            banner.id = 'pwa-install-banner';
+            banner.style.cssText = 'position:fixed;bottom:70px;left:12px;right:12px;z-index:9999;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);border:1px solid #d49b4c;border-radius:14px;padding:14px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 8px 32px rgba(0,0,0,0.5);animation:slideUp 0.4s ease-out;';
+            banner.innerHTML = ''
+                + '<div style="flex-shrink:0;width:44px;height:44px;background:linear-gradient(135deg,#d49b4c,#b8860b);border-radius:10px;display:flex;align-items:center;justify-content:center;">'
+                + '  <span class="material-symbols-outlined" style="font-size:24px;color:#0b1120;">install_mobile</span>'
+                + '</div>'
+                + '<div style="flex:1;min-width:0;">'
+                + '  <div style="font-weight:700;font-size:13px;color:#fff;margin-bottom:2px;">Install Intercity Wheels</div>'
+                + '  <div style="font-size:11px;color:#94a3b8;line-height:1.3;">Add to home screen for instant access &amp; offline support</div>'
+                + '</div>'
+                + '<button id="pwa-install-banner-btn" onclick="installPWA()" style="flex-shrink:0;background:linear-gradient(135deg,#d49b4c,#b8860b);color:#0b1120;border:none;border-radius:8px;padding:8px 16px;font-weight:800;font-size:12px;cursor:pointer;font-family:inherit;">Install</button>'
+                + '<button onclick="dismissPWABanner()" style="flex-shrink:0;background:none;border:none;color:#64748b;font-size:20px;cursor:pointer;padding:4px;line-height:1;">&times;</button>';
+            document.body.appendChild(banner);
+        }
+
+        window.dismissPWABanner = function() {
+            var b = document.getElementById('pwa-install-banner');
+            if (b) b.remove();
+            sessionStorage.setItem('pwa-banner-dismissed', '1');
+        };
+    })();
+    </script>
+    <style>
+        @keyframes slideUp {
+            from { transform: translateY(100px); opacity: 0; }
+            to   { transform: translateY(0); opacity: 1; }
+        }
+    </style>
 </body>
 </html>

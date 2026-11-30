@@ -7568,8 +7568,57 @@
                 </div>
             </div>
 
+            <!-- Download App & Install PWA Section -->
+            <div style="max-width:1200px; margin:32px auto 0; padding-top:24px; border-top:1px solid #1e293b;">
+                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;">
+                    <div>
+                        <div style="font-weight:700; color:#ffffff; font-size:14px; margin-bottom:6px; display:flex; align-items:center; gap:8px;">
+                            <span class="material-symbols-outlined" style="font-size:20px; color:var(--primary);">smartphone</span>
+                            Get Intercity Wheels App
+                        </div>
+                        <p style="color:#94a3b8; font-size:12px; margin:0; line-height:1.5;">
+                            Download our app for the best experience — instant bookings, live tracking &amp; exclusive offers.
+                        </p>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <!-- Google Play Store Badge -->
+                        <a href="https://play.google.com/store/apps/details?id=com.intercitywheels.app"
+                           target="_blank" rel="noopener noreferrer"
+                           id="footer-playstore-btn"
+                           style="display:inline-flex; align-items:center; gap:10px; background:#000000; color:#ffffff; padding:8px 20px 8px 14px; border-radius:10px; text-decoration:none; border:1px solid #334155; transition:all 0.2s ease; min-height:48px;"
+                           onmouseover="this.style.borderColor='#d49b4c'; this.style.boxShadow='0 4px 16px rgba(212,155,76,0.2)';"
+                           onmouseout="this.style.borderColor='#334155'; this.style.boxShadow='none';">
+                            <svg width="24" height="24" viewBox="0 0 24 24" style="flex-shrink:0;">
+                                <path fill="#4285F4" d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594z"/>
+                                <path fill="#34A853" d="M5.233 1.421L14.584 12.023 11.165 15.44 1.735 3.246a1.527 1.527 0 0 1 .379-1.902 1.465 1.465 0 0 1 1.63-.176z"/>
+                                <path fill="#FBBC04" d="M1.339 3.775L11.165 15.44l-5.932 5.896L1.126 20.57a1.49 1.49 0 0 1-.774-1.317V4.747c0-.36.07-.7.192-1.008z"/>
+                                <path fill="#EA4335" d="M14.584 12.023L5.233 22.625a1.465 1.465 0 0 1-1.63-.176 1.527 1.527 0 0 1-.379-1.902l7.941-8.524z"/>
+                            </svg>
+                            <div style="display:flex; flex-direction:column; line-height:1.2;">
+                                <span style="font-size:9px; font-weight:500; text-transform:uppercase; letter-spacing:0.08em; color:#cbd5e1;">Get it on</span>
+                                <span style="font-size:16px; font-weight:700; letter-spacing:-0.01em;">Google Play</span>
+                            </div>
+                        </a>
+
+                        <!-- Install PWA Button (shown only when installable) -->
+                        <button type="button"
+                                id="footer-pwa-install-btn"
+                                style="display:none; align-items:center; gap:10px; background:linear-gradient(135deg,#d49b4c 0%,#b8860b 100%); color:#0b1120; padding:8px 20px 8px 14px; border-radius:10px; border:none; cursor:pointer; font-family:inherit; min-height:48px; transition:all 0.2s ease;"
+                                onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 24px rgba(212,155,76,0.4)';"
+                                onmouseout="this.style.transform=''; this.style.boxShadow='';"
+                                onclick="installPWA()">
+                            <span class="material-symbols-outlined" style="font-size:22px;">install_mobile</span>
+                            <div style="display:flex; flex-direction:column; line-height:1.2; text-align:left;">
+                                <span style="font-size:9px; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; opacity:0.8;">Install App</span>
+                                <span style="font-size:14px; font-weight:800;">Add to Home</span>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <!-- Bottom Copyright & Compliance Line -->
-            <div style="max-width:1200px; margin:32px auto 0; padding-top:20px; border-top:1px solid #1e293b; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:12px; color:#64748b;">
+            <div style="max-width:1200px; margin:20px auto 0; padding-top:20px; border-top:1px solid #1e293b; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; font-size:12px; color:#64748b;">
                 <div>
                     &copy; {{ date('Y') }} IntercityWheels Mobility Services Pvt. Ltd. All rights reserved.
                 </div>
