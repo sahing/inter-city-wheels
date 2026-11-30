@@ -121,7 +121,7 @@
                         <input type="text" name="name" id="portal-signup-name" class="form-control" placeholder="{{ $portalRole === 'driver' ? 'e.g. Rajesh Chauffeur' : 'e.g. Rahul Sharma' }}" required>
                     </div>
 
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div class="portal-contact-grid">
                         <div class="form-group" style="margin-bottom:0;">
                             <label class="form-label" for="portal-signup-phone">Mobile Number *</label>
                             <input type="tel" name="phone" id="portal-signup-phone" class="form-control" placeholder="9876543210" maxlength="20" required>
@@ -143,7 +143,7 @@
                             <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">local_taxi</span>
                             <span>Chauffeur Vehicle Details</span>
                         </div>
-                        <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:8px;">
+                        <div class="portal-vehicle-grid">
                             <div>
                                 <label class="form-label" style="font-size:10.5px;">Vehicle Model</label>
                                 <input type="text" name="vehicle_model" class="form-control" placeholder="e.g. Innova Crysta / Ertiga">

@@ -13381,10 +13381,10 @@ window.submitDriverNewVehicle = async function (e) {
                     <span class="material-symbols-outlined" style="font-size:13px;">close</span>
                     <span>Reject</span>
                   </button>
-                  <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal(${v.id})" title="Edit Vehicle">
+                  <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal(${v.id})" title="Edit Vehicle" aria-label="Edit vehicle" data-mobile-label="Edit">
                     <span class="material-symbols-outlined">edit</span>
                   </button>
-                  <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle(${v.id})" title="Delete Vehicle">
+                  <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle(${v.id})" title="Delete Vehicle" aria-label="Delete vehicle" data-mobile-label="Delete">
                     <span class="material-symbols-outlined">delete</span>
                   </button>
                 </div>
@@ -13403,9 +13403,13 @@ window.submitDriverNewVehicle = async function (e) {
 };
 
 window.filterAdminVehicles = function (status) {
+  const statusFilter = status || document.getElementById('admin-vehicle-filter-status')?.value || 'all';
+  const searchQuery = (document.getElementById('admin-vehicle-search-mobile')?.value || '').trim().toLowerCase();
   const rows = document.querySelectorAll('.admin-veh-row');
   rows.forEach(r => {
-    if (status === 'all' || r.dataset.status === status) {
+    const matchesStatus = statusFilter === 'all' || r.dataset.status === statusFilter;
+    const matchesSearch = !searchQuery || r.textContent.toLowerCase().includes(searchQuery);
+    if (matchesStatus && matchesSearch) {
       r.style.display = '';
     } else {
       r.style.display = 'none';

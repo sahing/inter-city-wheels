@@ -3860,8 +3860,8 @@
                                     <button type="button" class="admin-trip-type-btn" data-trip-type="airport" onclick="setBookingTripTypeFilter('airport', this)">Airport</button>
                                 </div>
 
-                                <div class="admin-table-responsive">
-                                    <table class="admin-data-table admin-table-compact" id="admin-bookings-table">
+                                <div class="admin-table-responsive admin-bookings-table-wrap">
+                                    <table class="admin-data-table admin-table-compact admin-mobile-card-table" id="admin-bookings-table">
                                         <thead>
                                             <tr>
                                                 <th>REF & DATE</th>
@@ -7366,6 +7366,9 @@
                                 </div>
 
                                 <div class="admin-bookings-toolbar">
+                                    <div class="admin-vehicle-mobile-search">
+                                        <input type="search" id="admin-vehicle-search-mobile" aria-label="Search driver, vehicle, plate, or RC number" placeholder="Search driver, vehicle, plate, or RC..." oninput="filterAdminVehicles(document.getElementById('admin-vehicle-filter-status').value)">
+                                    </div>
                                     <div class="admin-toolbar-filters">
                                         <div class="admin-filter-item">
                                             <label>Filter Status:</label>
@@ -7379,8 +7382,8 @@
                                     </div>
                                 </div>
 
-                                <div class="table-responsive">
-                                    <table class="admin-table-compact" id="admin-vehicles-table">
+                                <div class="admin-table-responsive admin-vehicles-table-wrap" role="region" aria-label="Driver vehicles" tabindex="0">
+                                    <table class="admin-table-compact admin-mobile-card-table" id="admin-vehicles-table">
                                         <thead>
                                             <tr>
                                                 <th>Driver Details</th>
@@ -7454,17 +7457,17 @@
                                                             <span>Reject</span>
                                                         </button>
                                                         @endif
-                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal({{ $veh->id }})" title="Edit Vehicle">
+                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal({{ $veh->id }})" title="Edit Vehicle" aria-label="Edit vehicle" data-mobile-label="Edit">
                                                             <span class="material-symbols-outlined">edit</span>
                                                         </button>
-                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle({{ $veh->id }})" title="Delete Vehicle">
+                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle({{ $veh->id }})" title="Delete Vehicle" aria-label="Delete vehicle" data-mobile-label="Delete">
                                                             <span class="material-symbols-outlined">delete</span>
                                                         </button>
                                                     </div>
                                                 </td>
                                             </tr>
                                             @empty
-                                            <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No driver vehicles listed yet.</td></tr>
+                                            <tr><td colspan="9" style="text-align:center; padding:20px; color:#94a3b8;">No driver vehicles listed yet.</td></tr>
                                             @endforelse
                                         </tbody>
                                     </table>
