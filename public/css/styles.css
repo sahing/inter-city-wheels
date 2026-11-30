@@ -8724,6 +8724,251 @@ dialog.driver-auction-sheet-dialog::backdrop {
   padding: 18px 20px 16px !important;
 }
 
+#login-modal .auth-modal-dialog {
+  width: 100% !important;
+  max-width: 460px !important;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px !important;
+  box-shadow: 0 28px 80px rgba(7, 18, 35, 0.38) !important;
+}
+
+#login-modal .auth-modal-header {
+  flex-shrink: 0;
+  padding: 22px 24px !important;
+  background: linear-gradient(125deg, #101923 0%, #1b2b3b 72%, #26384a 100%);
+  border-bottom: 2px solid rgba(217, 157, 72, 0.72) !important;
+}
+
+#login-modal .auth-header-brand {
+  min-width: 0;
+  gap: 14px;
+}
+
+#login-modal .auth-logo-img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+}
+
+#login-modal .auth-modal-header .modal-title {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+#login-modal .auth-header-subtitle {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #b6c3d1;
+}
+
+#login-modal .modal-close-btn {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+
+#login-modal .modal-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: rotate(90deg);
+}
+
+#login-modal .auth-modal-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 28px 22px !important;
+  max-height: none !important;
+}
+
+#login-modal .auth-mode-nav {
+  margin-bottom: 20px !important;
+  padding: 4px !important;
+  border-radius: 12px !important;
+  background: #f3f6f9 !important;
+}
+
+#login-modal .auth-mode-btn {
+  min-height: 42px;
+  padding: 10px 12px !important;
+  border: 1px solid transparent !important;
+  border-radius: 9px !important;
+  font-size: 14px !important;
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+#login-modal .auth-mode-btn.active {
+  background: #ffffff !important;
+  border-color: #e7edf3 !important;
+  color: #172433 !important;
+  box-shadow: 0 2px 6px rgba(22, 38, 55, 0.1) !important;
+}
+
+#login-modal .auth-mode-btn:focus-visible,
+#login-modal .btn-alternate-auth:focus-visible,
+#login-modal .modal-close-btn:focus-visible,
+#login-modal .auth-switch-prompt a:focus-visible {
+  outline: 3px solid rgba(217, 157, 72, 0.45);
+  outline-offset: 2px;
+}
+
+#login-modal .alternate-auth-buttons {
+  gap: 10px;
+}
+
+#login-modal .btn-alternate-auth {
+  min-height: 48px;
+  padding: 10px 12px !important;
+  border-color: #d7e0e8;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+#login-modal .auth-divider {
+  margin: 16px 0 14px !important;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+#login-modal .auth-modal-body .form-label {
+  margin-bottom: 6px !important;
+  color: #344256;
+  font-size: 12px !important;
+}
+
+#login-modal .auth-modal-body .form-control {
+  height: 48px;
+  border-color: #d8e1e9;
+  border-radius: 10px;
+  background: #fbfcfe;
+  font-size: 14px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+#login-modal .auth-modal-body .form-control:focus {
+  border-color: var(--primary);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(217, 157, 72, 0.15);
+}
+
+#login-modal .input-with-icon .material-symbols-outlined {
+  color: #7b8a9b;
+}
+
+#login-modal .auth-form-options {
+  margin-bottom: 16px !important;
+  font-size: 12px !important;
+}
+
+#login-modal #login-remember {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+#login-modal #login-submit-btn,
+#login-modal #signup-submit-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 50px !important;
+  border-radius: 11px;
+  font-size: 14px !important;
+  font-weight: 700;
+  box-shadow: 0 7px 16px rgba(191, 111, 32, 0.2);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+#login-modal #login-submit-btn:hover,
+#login-modal #signup-submit-btn:hover {
+  filter: brightness(1.03);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px rgba(191, 111, 32, 0.25);
+}
+
+#login-modal .auth-signup-contact-grid {
+  gap: 12px !important;
+}
+
+#login-modal .auth-switch-prompt {
+  margin-top: 18px !important;
+  padding-top: 14px !important;
+  border-top-style: solid !important;
+  border-color: #e8edf2 !important;
+  font-size: 13px !important;
+  line-height: 1.55;
+}
+
+#login-modal .auth-switch-prompt a {
+  color: #a45b16 !important;
+}
+
+#login-modal .auth-portal-links {
+  margin-top: 14px !important;
+  font-size: 12px !important;
+  line-height: 1.6;
+}
+
+#login-modal .login-terms-notice {
+  margin-top: 12px !important;
+  font-size: 11.5px !important;
+  line-height: 1.6 !important;
+}
+
+@media (max-width: 480px) {
+  #login-modal .auth-modal-header {
+    padding: 18px 18px !important;
+  }
+
+  #login-modal .auth-modal-body {
+    padding: 20px 20px 18px !important;
+  }
+
+  #login-modal .alternate-auth-buttons,
+  #login-modal .auth-signup-contact-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 360px) {
+  #login-modal .auth-modal-header {
+    padding: 16px !important;
+  }
+
+  #login-modal .auth-modal-body {
+    padding: 18px 16px 16px !important;
+  }
+
+  #login-modal .auth-header-brand {
+    gap: 10px;
+  }
+
+  #login-modal .auth-logo-img {
+    width: 42px;
+    height: 42px;
+  }
+
+  #login-modal .auth-modal-header .modal-title {
+    font-size: 18px;
+  }
+}
+
 .simple-role-pills {
   display: flex !important;
   grid-template-columns: none !important;

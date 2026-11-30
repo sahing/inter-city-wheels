@@ -503,7 +503,7 @@
                                 </div>
                             </div>
 
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:11.5px;">
+                            <div class="auth-form-options" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:11.5px;">
                                 <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#475569;">
                                     <input type="checkbox" name="remember" id="login-remember" value="1" checked>
                                     <span>Remember session</span>
@@ -527,7 +527,7 @@
                     @endif
 
                     <!-- Toggle to Sign Up -->
-                    <div style="text-align:center; font-size:12px; color:#475569; margin-top:12px; padding-top:10px; border-top:1px dashed #e2e8f0;">
+                    <div class="auth-switch-prompt" style="text-align:center; font-size:12px; color:#475569; margin-top:12px; padding-top:10px; border-top:1px dashed #e2e8f0;">
                         Don't have an account yet? 
                         <a href="javascript:void(0)" onclick="switchAuthMode('signup')" style="color:var(--primary); font-weight:700; text-decoration:none;">Create Account (Sign Up)</a>
                     </div>
@@ -572,7 +572,7 @@
                             </div>
                         </div>
 
-                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                        <div class="auth-signup-contact-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
                             <div class="form-group" style="margin-bottom:0;">
                                 <label class="form-label" for="signup-phone">Mobile Number *</label>
                                 <div class="input-with-icon">
@@ -604,13 +604,13 @@
                     </form>
 
                     <!-- Toggle to Sign In -->
-                    <div style="text-align:center; font-size:12px; color:#475569; margin-top:14px; padding-top:12px; border-top:1px dashed #e2e8f0;">
+                    <div class="auth-switch-prompt" style="text-align:center; font-size:12px; color:#475569; margin-top:14px; padding-top:12px; border-top:1px dashed #e2e8f0;">
                         Already registered? 
                         <a href="javascript:void(0)" onclick="switchAuthMode('signin')" style="color:var(--primary); font-weight:700; text-decoration:none;">Sign In to Your Account</a>
                     </div>
                 </div>
 
-                <div style="text-align:center; font-size:11px; color:#64748b; margin-top:10px;">
+                <div class="auth-portal-links" style="text-align:center; font-size:11px; color:#64748b; margin-top:10px;">
                     <a href="{{ route('driver.portal') }}" style="color:#475569; font-weight:600; text-decoration:none;">Driver Partner Portal</a>
                     &nbsp;&middot;&nbsp;
                     <a href="{{ route('admin.portal') }}" style="color:#475569; font-weight:600; text-decoration:none;">Admin Sign In</a>
