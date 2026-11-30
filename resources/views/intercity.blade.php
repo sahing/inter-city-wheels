@@ -1966,19 +1966,19 @@
                         <div class="admin-trip-type-filters driver-filter-strip" id="driver-bidding-status-filters" role="group" aria-label="Filter auctions by bid status">
                             <div class="driver-filter-pills-scroll">
                                 <span class="admin-trip-type-label driver-filter-prefix">Status:</span>
-                                <button type="button" class="admin-trip-type-btn active" data-bid-filter="all" onclick="setDriverAuctionFilter('all', this)">
+                                <button type="button" class="admin-trip-type-btn active" data-bid-filter="all" aria-pressed="true" onclick="setDriverAuctionFilter('all', this)">
                                     All <span id="bidding-count-all">(0)</span>
                                 </button>
-                                <button type="button" class="admin-trip-type-btn" data-bid-filter="fresh" onclick="setDriverAuctionFilter('fresh', this)">
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="fresh" aria-pressed="false" onclick="setDriverAuctionFilter('fresh', this)">
                                     Fresh (No Bids) <span id="bidding-count-fresh">(0)</span>
                                 </button>
-                                <button type="button" class="admin-trip-type-btn" data-bid-filter="active_bids" onclick="setDriverAuctionFilter('active_bids', this)">
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="active_bids" aria-pressed="false" onclick="setDriverAuctionFilter('active_bids', this)">
                                     Bid Placed <span id="bidding-count-active">(0)</span>
                                 </button>
-                                <button type="button" class="admin-trip-type-btn" data-bid-filter="my_bids" onclick="setDriverAuctionFilter('my_bids', this)">
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="my_bids" aria-pressed="false" onclick="setDriverAuctionFilter('my_bids', this)">
                                     My Bids <span id="bidding-count-mine">(0)</span>
                                 </button>
-                                <button type="button" class="admin-trip-type-btn" data-bid-filter="allotted" onclick="setDriverAuctionFilter('allotted', this)">
+                                <button type="button" class="admin-trip-type-btn" data-bid-filter="allotted" aria-pressed="false" onclick="setDriverAuctionFilter('allotted', this)">
                                     Allotted <span id="bidding-count-allotted">(0)</span>
                                 </button>
                             </div>
@@ -1987,8 +1987,8 @@
                         <div class="driver-auction-subbar">
                             <span id="driver-auctions-visible-count" class="driver-visible-count">Loading live auctions…</span>
                             <div class="driver-view-segmented" role="group" aria-label="Switch auction display mode">
-                                <button type="button" class="admin-trip-type-btn" data-bid-view="cards" onclick="setDriverAuctionView('cards', this)" title="Card View">Cards</button>
-                                <button type="button" class="admin-trip-type-btn active" data-bid-view="table" onclick="setDriverAuctionView('table', this)" title="Compact Table View">
+                                <button type="button" class="admin-trip-type-btn" data-bid-view="cards" aria-pressed="false" onclick="setDriverAuctionView('cards', this)" title="Card View">Cards</button>
+                                <button type="button" class="admin-trip-type-btn active" data-bid-view="table" aria-pressed="true" onclick="setDriverAuctionView('table', this)" title="Compact Table View">
                                     <span class="driver-desktop-only-label">Table</span>
                                     <span class="driver-mobile-only-label">Compact</span>
                                 </button>
@@ -7645,22 +7645,22 @@
                     </button>
                 @endauth
             @elseif($userRole === 'driver')
-                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding">
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding" aria-current="{{ $defaultTab === 'bidding' ? 'page' : 'false' }}">
                     <span class="material-symbols-outlined">local_offer</span>
                     <span>Auctions</span>
                 </button>
-                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-trips' ? 'active' : '' }}" data-target="driver-trips">
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-trips' ? 'active' : '' }}" data-target="driver-trips" aria-current="{{ $defaultTab === 'driver-trips' ? 'page' : 'false' }}">
                     <span class="material-symbols-outlined">local_taxi</span>
                     <span>My Trips</span>
                     @if(count($driverTrips ?? []) > 0)
                         <span class="mobile-dock-badge">{{ count($driverTrips ?? []) }}</span>
                     @endif
                 </button>
-                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-wallet' ? 'active' : '' }}" data-target="driver-wallet">
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-wallet' ? 'active' : '' }}" data-target="driver-wallet" aria-current="{{ $defaultTab === 'driver-wallet' ? 'page' : 'false' }}">
                     <span class="material-symbols-outlined">account_balance_wallet</span>
                     <span>Wallet</span>
                 </button>
-                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-profile' ? 'active' : '' }}" data-target="driver-profile">
+                <button type="button" class="mobile-dock-btn {{ $defaultTab === 'driver-profile' ? 'active' : '' }}" data-target="driver-profile" aria-current="{{ $defaultTab === 'driver-profile' ? 'page' : 'false' }}">
                     <span class="material-symbols-outlined">badge</span>
                     <span>Profile</span>
                 </button>

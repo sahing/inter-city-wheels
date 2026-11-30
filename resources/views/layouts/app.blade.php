@@ -182,20 +182,20 @@
                     @endauth
                 @elseif($userRole === 'driver')
                     {{-- DRIVER / CHAUFFEUR PARTNER VIEW --}}
-                    <button class="nav-tab-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding">
+                    <button class="nav-tab-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding" aria-current="{{ $defaultTab === 'bidding' ? 'page' : 'false' }}">
                         <span class="material-symbols-outlined">local_offer</span>
                         <span>Live Bids & Auctions</span>
                     </button>
-                    <button class="nav-tab-btn {{ $defaultTab === 'driver-trips' ? 'active' : '' }}" data-target="driver-trips">
+                    <button class="nav-tab-btn {{ $defaultTab === 'driver-trips' ? 'active' : '' }}" data-target="driver-trips" aria-current="{{ $defaultTab === 'driver-trips' ? 'page' : 'false' }}">
                         <span class="material-symbols-outlined">local_taxi</span>
                         <span>My Assigned Trips</span>
                         <span class="nav-tab-badge badge-success">{{ count($driverTrips ?? []) }}</span>
                     </button>
-                    <button class="nav-tab-btn {{ $defaultTab === 'driver-wallet' ? 'active' : '' }}" data-target="driver-wallet">
+                    <button class="nav-tab-btn {{ $defaultTab === 'driver-wallet' ? 'active' : '' }}" data-target="driver-wallet" aria-current="{{ $defaultTab === 'driver-wallet' ? 'page' : 'false' }}">
                         <span class="material-symbols-outlined">account_balance_wallet</span>
                         <span>Driver Wallet</span>
                     </button>
-                    <button class="nav-tab-btn {{ $defaultTab === 'driver-profile' ? 'active' : '' }}" data-target="driver-profile">
+                    <button class="nav-tab-btn {{ $defaultTab === 'driver-profile' ? 'active' : '' }}" data-target="driver-profile" aria-current="{{ $defaultTab === 'driver-profile' ? 'page' : 'false' }}">
                         <span class="material-symbols-outlined">badge</span>
                         <span>Driver Profile & Fleet</span>
                     </button>

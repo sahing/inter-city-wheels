@@ -80,20 +80,20 @@
 
 <!-- Standardized Uniform Sub-Navigation Pills (Scrollable on Mobile) -->
 <nav class="driver-subnav-bar" aria-label="Driver Console Sections">
-    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'bidding' ? 'active' : '' }}" onclick="switchTab('bidding')">
+    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'bidding' ? 'active' : '' }}" aria-current="{{ ($activeDriverTab ?? '') === 'bidding' ? 'page' : 'false' }}" onclick="switchTab('bidding')">
         <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">local_offer</span>
         <span>Live Bids & Auctions</span>
     </button>
-    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'driver-trips' ? 'active' : '' }}" onclick="switchTab('driver-trips')">
+    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'driver-trips' ? 'active' : '' }}" aria-current="{{ ($activeDriverTab ?? '') === 'driver-trips' ? 'page' : 'false' }}" onclick="switchTab('driver-trips')">
         <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">local_taxi</span>
         <span>My Assigned Trips</span>
         <span class="nav-tab-badge badge-success">{{ count($driverTrips ?? []) }}</span>
     </button>
-    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'driver-wallet' ? 'active' : '' }}" onclick="switchTab('driver-wallet')">
+    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'driver-wallet' ? 'active' : '' }}" aria-current="{{ ($activeDriverTab ?? '') === 'driver-wallet' ? 'page' : 'false' }}" onclick="switchTab('driver-wallet')">
         <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">account_balance_wallet</span>
         <span>Wallet & Payouts</span>
     </button>
-    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'driver-profile' ? 'active' : '' }}" onclick="switchTab('driver-profile')">
+    <button type="button" class="driver-subnav-btn {{ ($activeDriverTab ?? '') === 'driver-profile' ? 'active' : '' }}" aria-current="{{ ($activeDriverTab ?? '') === 'driver-profile' ? 'page' : 'false' }}" onclick="switchTab('driver-profile')">
         <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">person</span>
         <span>Chauffeur Profile & Fleet</span>
         <span class="nav-tab-badge badge-primary">{{ count($driverMyVehicles ?? []) }}</span>

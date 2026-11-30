@@ -552,18 +552,26 @@ function switchTab(tabId, options = {}) {
 
   // Update header buttons
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.target === tabId);
+    const isActive = btn.dataset.target === tabId;
+    btn.classList.toggle('active', isActive);
+    if (isActive) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   // Update mobile bottom dock
   document.querySelectorAll('.mobile-dock-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.target === tabId);
+    const isActive = btn.dataset.target === tabId;
+    btn.classList.toggle('active', isActive);
+    if (isActive) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   // Synchronize driver console sub-navigation bar buttons
   document.querySelectorAll('.driver-subnav-btn').forEach(btn => {
     const isMatched = (btn.getAttribute('onclick') || '').includes(`'${tabId}'`);
     btn.classList.toggle('active', isMatched);
+    if (isMatched) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   // Show active tab pane
@@ -4122,7 +4130,9 @@ function initBiddingModule() {
   }
 
   document.querySelectorAll('[data-bid-view]').forEach(function (el) {
-    el.classList.toggle('active', el.dataset.bidView === state.bidding.viewMode);
+    const isActive = el.dataset.bidView === state.bidding.viewMode;
+    el.classList.toggle('active', isActive);
+    el.setAttribute('aria-pressed', String(isActive));
   });
 
   initDriverAuctionSheetDialog();
@@ -4182,7 +4192,9 @@ window.clearDriverAuctionSearch = function () {
 window.setDriverAuctionFilter = function (filterKey, btn) {
   state.bidding.filter = filterKey || 'all';
   document.querySelectorAll('#driver-bidding-status-filters [data-bid-filter]').forEach(function (el) {
-    el.classList.toggle('active', el.dataset.bidFilter === state.bidding.filter);
+    const isActive = el.dataset.bidFilter === state.bidding.filter;
+    el.classList.toggle('active', isActive);
+    el.setAttribute('aria-pressed', String(isActive));
   });
   renderFilteredBiddingCards();
 };
@@ -4190,7 +4202,9 @@ window.setDriverAuctionFilter = function (filterKey, btn) {
 window.setDriverAuctionView = function (mode) {
   state.bidding.viewMode = mode === 'cards' ? 'cards' : 'table';
   document.querySelectorAll('[data-bid-view]').forEach(function (el) {
-    el.classList.toggle('active', el.dataset.bidView === state.bidding.viewMode);
+    const isActive = el.dataset.bidView === state.bidding.viewMode;
+    el.classList.toggle('active', isActive);
+    el.setAttribute('aria-pressed', String(isActive));
   });
   renderFilteredBiddingCards();
 };
@@ -4427,7 +4441,9 @@ function renderFilteredBiddingCards() {
   const canBidNow = state.bidding.canBid !== false && canBidRole;
 
   document.querySelectorAll('[data-bid-view]').forEach(function (el) {
-    el.classList.toggle('active', el.dataset.bidView === viewMode);
+    const isActive = el.dataset.bidView === viewMode;
+    el.classList.toggle('active', isActive);
+    el.setAttribute('aria-pressed', String(isActive));
   });
 
   const verificationBanner = (!state.bidding.canBid && !isAdminViewer)
