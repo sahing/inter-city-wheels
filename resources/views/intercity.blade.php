@@ -8362,14 +8362,14 @@
                 <input type="hidden" id="allot-booking-id" value="">
                 
                 <div class="form-group" style="margin-bottom:12px;">
-                    <label class="form-label" for="allot-driver-select">Select Verified Chauffeur & Vehicle</label>
-                    <select class="form-control" id="allot-driver-select" required onchange="onAllotDriverSelectChange(this)">
+                    <label class="form-label" for="allot-driver-search">Select Verified Chauffeur & Vehicle</label>
+                    <div class="allot-driver-picker">
+                        <input type="search" class="form-control" id="allot-driver-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="allot-driver-options" aria-label="Search drivers by number, name, phone, vehicle or DL number" placeholder="Choose or search by number, name, phone, vehicle or DL number..." autocomplete="off" onfocus="openAllotDriverOptions()" onblur="closeAllotDriverOptions()" oninput="searchAllotDrivers()">
+                        <div class="allot-driver-options" id="allot-driver-options" role="listbox" aria-label="Driver search results" hidden></div>
+                    </div>
+                    <div id="allot-driver-search-status" role="status" aria-live="polite" style="min-height:16px; margin-top:4px; font-size:11px; color:#64748b;"></div>
+                    <select id="allot-driver-select" aria-hidden="true" tabindex="-1" onchange="onAllotDriverSelectChange(this)" style="display:none;">
                         <option value="">-- Choose Chauffeur --</option>
-                        @foreach($allDrivers as $d)
-                        <option value="{{ $d->id }}" data-phone="{{ $d->phone }}" data-vehicle="{{ $d->vehicle_model }}" data-plate="{{ $d->vehicle_plate }}" data-rating="{{ $d->rating }}" data-category="{{ $d->fleet_category }}">
-                            {{ $d->name }} — {{ $d->vehicle_model }} ({{ $d->vehicle_plate }}) • {{ strtoupper($d->fleet_category) }} • ★{{ $d->rating }}
-                        </option>
-                        @endforeach
                     </select>
                 </div>
 

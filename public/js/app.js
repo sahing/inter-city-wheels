@@ -8016,6 +8016,154 @@ function renderAdminBookingsTable(bookings) {
 }
 
 // 1. ALLOT CHAUFFEUR MODAL
+let allotDriverSearchTimer = null;
+let allotDriverSearchController = null;
+
+function resetAllotDriverOptions(label) {
+  const select = document.getElementById('allot-driver-select');
+  if (!select) return;
+  select.replaceChildren(new Option(label, ''));
+}
+
+function allotDriverLabel(driver) {
+  return `#${driver.id} ${driver.name} — ${driver.vehicle_model} (${driver.vehicle_plate}) · ${driver.phone}${driver.driving_licence_number ? ` · DL: ${driver.driving_licence_number}` : ''} · ★${driver.rating}`;
+}
+
+function setAllotDriverOptionData(option, driver) {
+  option.dataset.name = driver.name || '';
+  option.dataset.phone = driver.phone || '';
+  option.dataset.vehicle = driver.vehicle_model || '';
+  option.dataset.plate = driver.vehicle_plate || '';
+  option.dataset.rating = driver.rating || '';
+  option.dataset.category = driver.fleet_category || '';
+  option.dataset.license = driver.driving_licence_number || '';
+}
+
+window.openAllotDriverOptions = function () {
+  const input = document.getElementById('allot-driver-search');
+  const options = document.getElementById('allot-driver-options');
+  if (options) options.hidden = false;
+  if (input) input.setAttribute('aria-expanded', 'true');
+};
+
+window.closeAllotDriverOptions = function () {
+  const input = document.getElementById('allot-driver-search');
+  const options = document.getElementById('allot-driver-options');
+  if (options) options.hidden = true;
+  if (input) input.setAttribute('aria-expanded', 'false');
+};
+
+window.chooseAllotDriver = function (driver) {
+  const input = document.getElementById('allot-driver-search');
+  const select = document.getElementById('allot-driver-select');
+  if (!input || !select) return;
+
+  resetAllotDriverOptions('-- Choose Chauffeur --');
+  const option = new Option(allotDriverLabel(driver), String(driver.id));
+  setAllotDriverOptionData(option, driver);
+  select.add(option);
+  select.value = String(driver.id);
+  input.value = allotDriverLabel(driver);
+  window.closeAllotDriverOptions();
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+};
+
+window.searchAllotDrivers = function () {
+  const input = document.getElementById('allot-driver-search');
+  const status = document.getElementById('allot-driver-search-status');
+  const select = document.getElementById('allot-driver-select');
+  clearTimeout(allotDriverSearchTimer);
+  if (allotDriverSearchController) {
+    allotDriverSearchController.abort();
+    allotDriverSearchController = null;
+  }
+  resetAllotDriverOptions('Searching drivers...');
+  if (select) window.onAllotDriverSelectChange(select);
+  window.openAllotDriverOptions();
+  if (status) status.textContent = 'Searching drivers...';
+
+  allotDriverSearchTimer = setTimeout(() => {
+    window.loadAllotDriverOptions(input?.value || '');
+  }, 250);
+};
+
+window.loadAllotDriverOptions = async function (search = '', selectedDriverId = '') {
+  const select = document.getElementById('allot-driver-select');
+  const input = document.getElementById('allot-driver-search');
+  const options = document.getElementById('allot-driver-options');
+  const status = document.getElementById('allot-driver-search-status');
+  if (!select || !options) return;
+
+  clearTimeout(allotDriverSearchTimer);
+  allotDriverSearchTimer = null;
+  if (allotDriverSearchController) {
+    allotDriverSearchController.abort();
+  }
+  const controller = new AbortController();
+  allotDriverSearchController = controller;
+  resetAllotDriverOptions('Loading drivers...');
+  options.replaceChildren();
+  window.openAllotDriverOptions();
+  if (status) status.textContent = 'Loading drivers...';
+
+  const params = new URLSearchParams({ search: search.trim() });
+  if (selectedDriverId) params.set('selected_id', String(selectedDriverId));
+
+  try {
+    const response = await fetch(`/api/admin/drivers/search?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Driver search failed with status ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.success || !Array.isArray(data.drivers)) {
+      throw new Error('Driver search returned an invalid response.');
+    }
+
+    resetAllotDriverOptions('-- Choose Chauffeur --');
+    options.replaceChildren();
+    data.drivers.forEach(driver => {
+      const option = new Option(allotDriverLabel(driver), String(driver.id));
+      setAllotDriverOptionData(option, driver);
+      select.add(option);
+
+      const result = document.createElement('button');
+      result.type = 'button';
+      result.className = 'allot-driver-option';
+      result.setAttribute('role', 'option');
+      result.textContent = allotDriverLabel(driver);
+      result.addEventListener('mousedown', event => event.preventDefault());
+      result.addEventListener('click', () => window.chooseAllotDriver(driver));
+      options.append(result);
+    });
+
+    if (selectedDriverId) {
+      select.value = String(selectedDriverId);
+      const selectedDriver = data.drivers.find(driver => String(driver.id) === String(selectedDriverId));
+      if (selectedDriver && input) {
+        input.value = allotDriverLabel(selectedDriver);
+        window.closeAllotDriverOptions();
+      }
+    }
+    if (status) {
+      status.textContent = data.drivers.length
+        ? `${data.drivers.length} driver${data.drivers.length === 1 ? '' : 's'} shown${search.trim() ? '.' : ' — search to find other drivers.'}`
+        : 'No drivers match your search.';
+    }
+    window.onAllotDriverSelectChange(select);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    console.error('Failed to search drivers:', error);
+    resetAllotDriverOptions('-- Drivers unavailable --');
+    options.replaceChildren();
+    window.closeAllotDriverOptions();
+    if (status) status.textContent = 'Could not load drivers. Try another search.';
+  }
+};
+
 window.openAllotDriverModal = async function (bookingId) {
   try {
     const res = await fetch(`/api/admin/bookings/${bookingId}`);
@@ -8032,12 +8180,20 @@ window.openAllotDriverModal = async function (bookingId) {
 
     const select = document.getElementById('allot-driver-select');
     if (select) {
-      select.value = b.assigned_driver_id || '';
+      select.value = '';
+      resetAllotDriverOptions('Loading drivers...');
       window.onAllotDriverSelectChange(select);
     }
 
+    const searchInput = document.getElementById('allot-driver-search');
+    if (searchInput) searchInput.value = '';
+    const driverOptions = document.getElementById('allot-driver-options');
+    if (driverOptions) driverOptions.replaceChildren();
     const modal = document.getElementById('admin-allot-driver-modal');
-    if (modal) modal.classList.add('active');
+    if (modal) {
+      modal.classList.add('active');
+      window.loadAllotDriverOptions('', b.assigned_driver_id || '');
+    }
   } catch (err) {
     console.error('Failed to open allot driver modal:', err);
     showToast('Failed to load booking details.', 'warning');
@@ -8054,7 +8210,7 @@ window.onAllotDriverSelectChange = function (selectElem) {
     return;
   }
 
-  document.getElementById('allot-preview-name').textContent = selectedOpt.text.split('—')[0]?.trim() || '';
+  document.getElementById('allot-preview-name').textContent = selectedOpt.dataset.name || selectedOpt.text.split('—')[0]?.trim() || '';
   document.getElementById('allot-preview-rating').textContent = `★${selectedOpt.dataset.rating || '4.90'}`;
   document.getElementById('allot-preview-vehicle').textContent = selectedOpt.dataset.vehicle || '';
   document.getElementById('allot-preview-plate').textContent = selectedOpt.dataset.plate || '';
@@ -8067,6 +8223,12 @@ window.submitAllotDriver = async function (e) {
   const bookingId = document.getElementById('allot-booking-id').value;
   const driverId = document.getElementById('allot-driver-select').value;
   const status = document.getElementById('allot-status-select').value;
+  if (!driverId) {
+    showToast('Search and select a chauffeur before saving.', 'warning');
+    document.getElementById('allot-driver-search')?.focus();
+    window.openAllotDriverOptions();
+    return;
+  }
 
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 

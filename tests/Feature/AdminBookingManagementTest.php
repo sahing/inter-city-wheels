@@ -147,6 +147,26 @@ class AdminBookingManagementTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_search_drivers_by_phone_vehicle_and_license_number(): void
+    {
+        $driver = Driver::firstOrFail();
+        $driver->update(['driving_licence_number' => 'DL-SEARCH-456789']);
+        $phoneDigits = preg_replace('/\D+/', '', $driver->phone);
+
+        foreach ([
+            $driver->name,
+            substr($phoneDigits, -6),
+            $driver->vehicle_plate,
+            'SEARCH-456789',
+            (string) $driver->id,
+        ] as $search) {
+            $response = $this->getJson('/api/admin/drivers/search?search='.urlencode($search));
+            $response->assertOk()->assertJsonPath('success', true);
+            $driverIds = collect($response->json('drivers'))->pluck('id')->all();
+            $this->assertContains($driver->id, $driverIds, "Driver was not found for search term {$search}.");
+        }
+    }
+
     public function test_admin_can_generate_tax_invoice(): void
     {
         $booking = Booking::first();
@@ -242,6 +262,7 @@ class AdminBookingManagementTest extends TestCase
             ->assertSee('id="pag-bar-dashboard-bookings"', false)
             ->assertSee('id="admin-bookings-table-tbody"', false)
             ->assertSee('id="pag-bar-admin-bookings"', false)
+            ->assertSee('id="allot-driver-search"', false)
             ->assertSee('id="admin-badge-bookings-count">'.$bookings->whereNull('assigned_driver_id')->count().'</span>', false);
 
         foreach ($tripTypeCounts as $tripType => $count) {

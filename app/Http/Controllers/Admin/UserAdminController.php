@@ -12,6 +12,76 @@ use Illuminate\Support\Facades\Hash;
 
 class UserAdminController extends Controller
 {
+    public function searchDrivers(Request $request)
+    {
+        $validated = $request->validate([
+            'search' => 'nullable|string|max:100',
+            'selected_id' => 'nullable|integer',
+        ]);
+
+        $search = trim((string) ($validated['search'] ?? ''));
+        $query = Driver::query();
+
+        if ($search !== '') {
+            $digits = preg_replace('/\D+/', '', $search);
+            $normalizedPlate = str_replace([' ', '-', '.'], '', $search);
+
+            $query->where(function ($drivers) use ($search, $digits, $normalizedPlate) {
+                $drivers->where('name', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('vehicle_model', 'like', "%{$search}%")
+                    ->orWhere('vehicle_plate', 'like', "%{$search}%")
+                    ->orWhere('driving_licence_number', 'like', "%{$search}%");
+
+                if ($digits !== '') {
+                    $drivers->orWhereRaw(
+                        "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?",
+                        ['%'.$digits.'%']
+                    );
+                }
+
+                if ($normalizedPlate !== '') {
+                    $drivers->orWhereRaw(
+                        "REPLACE(REPLACE(REPLACE(vehicle_plate, ' ', ''), '-', ''), '.', '') LIKE ?",
+                        ['%'.$normalizedPlate.'%']
+                    );
+                }
+
+                if (ctype_digit($search)) {
+                    $drivers->orWhere('id', (int) $search);
+                }
+            });
+        }
+
+        $columns = [
+            'id',
+            'name',
+            'phone',
+            'vehicle_model',
+            'vehicle_plate',
+            'fleet_category',
+            'rating',
+            'driving_licence_number',
+        ];
+        if ($search !== '' && ctype_digit($search)) {
+            $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [(int) $search]);
+        }
+        $drivers = $query->orderBy('name')->limit(50)->get($columns);
+        $selectedId = (int) ($validated['selected_id'] ?? 0);
+
+        if ($selectedId > 0 && ! $drivers->contains('id', $selectedId)) {
+            $selectedDriver = Driver::query()->whereKey($selectedId)->first($columns);
+            if ($selectedDriver) {
+                $drivers->prepend($selectedDriver);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'drivers' => $drivers,
+        ]);
+    }
+
     /**
      * Display a listing of registered users.
      */
