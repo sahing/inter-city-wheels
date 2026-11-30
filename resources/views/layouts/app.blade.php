@@ -239,6 +239,7 @@
                             <div class="app-notif-list" id="app-notif-list">
                                 <div class="app-notif-empty">Loading notifications...</div>
                             </div>
+                            <a class="app-notif-view-all" href="{{ route('notifications.index') }}">View all notifications</a>
                         </div>
                     </div>
 

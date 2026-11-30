@@ -298,6 +298,95 @@ class NotificationsTest extends TestCase
         $this->assertSame(0, $customer->fresh()->unreadNotifications()->count());
     }
 
+    public function test_notifications_dropdown_api_returns_only_eight_recent_items(): void
+    {
+        $customer = User::factory()->create(['role' => 'customer']);
+        for ($i = 1; $i <= 12; $i++) {
+            $customer->notify(new PlatformAlertNotification(
+                event: 'booking.created',
+                title: "Notification {$i}",
+                message: 'Test notification.',
+                sendEmail: false,
+            ));
+            $customer->notifications()
+                ->where('data->title', "Notification {$i}")
+                ->update(['created_at' => now()->addMinutes($i)]);
+        }
+
+        $response = $this->actingAs($customer)->getJson('/api/notifications');
+
+        $response->assertOk()->assertJsonPath('unread_count', 12);
+        $this->assertCount(8, $response->json('notifications'));
+        $this->assertSame('Notification 12', $response->json('notifications.0.title'));
+    }
+
+    public function test_dedicated_notifications_page_is_lightweight_and_allows_marking_read(): void
+    {
+        $customer = User::factory()->create(['role' => 'customer']);
+        $customer->notify(new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Unread booking alert',
+            message: 'Your booking is confirmed.',
+            sendEmail: false,
+        ));
+        $notification = $customer->notifications()->firstOrFail();
+
+        $page = $this->actingAs($customer)->get('/notifications');
+        $page->assertOk()
+            ->assertSee('Unread booking alert')
+            ->assertSee('Select read on this page')
+            ->assertDontSee('js/app.js');
+
+        $this->post('/notifications/'.$notification->id.'/read', ['page' => 1])
+            ->assertRedirect(route('notifications.index'));
+        $this->assertNotNull($notification->fresh()->read_at);
+    }
+
+    public function test_bulk_notification_delete_only_removes_the_current_users_read_items(): void
+    {
+        $customer = User::factory()->create(['role' => 'customer']);
+        $otherUser = User::factory()->create(['role' => 'customer']);
+
+        $customer->notify(new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Read notification',
+            message: 'Read.',
+            sendEmail: false,
+        ));
+        $readNotification = $customer->notifications()->firstOrFail();
+        $readNotification->markAsRead();
+
+        $customer->notify(new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Unread notification',
+            message: 'Unread.',
+            sendEmail: false,
+        ));
+        $unreadNotification = $customer->unreadNotifications()->firstOrFail();
+
+        $otherUser->notify(new PlatformAlertNotification(
+            event: 'booking.created',
+            title: 'Other user read notification',
+            message: 'Private.',
+            sendEmail: false,
+        ));
+        $otherUserNotification = $otherUser->notifications()->firstOrFail();
+        $otherUserNotification->markAsRead();
+
+        $this->actingAs($customer)->post('/notifications/bulk-delete', [
+            'notification_ids' => [
+                $readNotification->id,
+                $unreadNotification->id,
+                $otherUserNotification->id,
+            ],
+            'page' => 1,
+        ])->assertRedirect(route('notifications.index'));
+
+        $this->assertDatabaseMissing('notifications', ['id' => $readNotification->id]);
+        $this->assertDatabaseHas('notifications', ['id' => $unreadNotification->id, 'notifiable_id' => $customer->id]);
+        $this->assertDatabaseHas('notifications', ['id' => $otherUserNotification->id, 'notifiable_id' => $otherUser->id]);
+    }
+
     public function test_invalid_smtp_transport_does_not_fail_booking_or_in_app_notification(): void
     {
         config([

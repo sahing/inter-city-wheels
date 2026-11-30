@@ -80,6 +80,12 @@ Route::middleware('demo')->group(function () {
 });
 Route::match(['get', 'post'], '/logout', [AuthController::class, 'logout'])->name('logout');
 
+Route::middleware('auth')->group(function () {
+    Route::get('/notifications', [NotificationController::class, 'page'])->name('notifications.index');
+    Route::post('/notifications/bulk-delete', [NotificationController::class, 'bulkDeleteRead'])->name('notifications.bulkDelete');
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markPageRead'])->name('notifications.markRead');
+});
+
 /*
 |--------------------------------------------------------------------------
 | Health Check

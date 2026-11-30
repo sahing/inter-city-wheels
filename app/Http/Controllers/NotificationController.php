@@ -7,13 +7,27 @@ use Illuminate\Notifications\DatabaseNotification;
 
 class NotificationController extends Controller
 {
+    public function page(Request $request)
+    {
+        $user = $request->user();
+        $notifications = $user->notifications()
+            ->latest()
+            ->orderByDesc('id')
+            ->simplePaginate(25);
+
+        return view('notifications.index', [
+            'notifications' => $notifications,
+            'unreadCount' => $user->unreadNotifications()->count(),
+        ]);
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
 
         $notifications = $user->notifications()
             ->latest()
-            ->limit(30)
+            ->limit(8)
             ->get()
             ->map(function (DatabaseNotification $item) {
                 $data = is_array($item->data) ? $item->data : [];
@@ -48,6 +62,49 @@ class NotificationController extends Controller
             'unread_count' => $user->unreadNotifications()->count(),
             'notifications' => $notifications,
         ]);
+    }
+
+    public function markPageRead(Request $request, string $id)
+    {
+        $notification = $request->user()->notifications()->whereKey($id)->firstOrFail();
+        $notification->markAsRead();
+
+        $page = max(1, (int) $request->input('page', 1));
+
+        return redirect()->route('notifications.index', $page > 1 ? ['page' => $page] : [])
+            ->with('status', 'Notification marked as read.');
+    }
+
+    public function bulkDeleteRead(Request $request)
+    {
+        $validated = $request->validate([
+            'notification_ids' => 'required|array|min:1|max:100',
+            'notification_ids.*' => 'required|uuid|distinct',
+        ]);
+
+        $user = $request->user();
+        $deleted = $user->notifications()
+            ->whereIn('id', $validated['notification_ids'])
+            ->whereNotNull('read_at')
+            ->delete();
+
+        $page = max(1, (int) $request->input('page', 1));
+        $hasCurrentPage = $user->notifications()
+            ->latest()
+            ->orderByDesc('id')
+            ->limit(1)
+            ->skip(($page - 1) * 25)
+            ->exists();
+        if (! $hasCurrentPage && $page > 1) {
+            $page--;
+        }
+
+        $message = $deleted > 0
+            ? "{$deleted} read notification(s) deleted."
+            : 'No read notifications were deleted. Unread notifications are kept.';
+
+        return redirect()->route('notifications.index', $page > 1 ? ['page' => $page] : [])
+            ->with('status', $message);
     }
 
     public function markRead(Request $request, string $id)
