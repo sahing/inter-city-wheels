@@ -2550,12 +2550,12 @@ h4,
   padding: 10px 0;
 }
 
-.admin-nav-group:has(> .admin-nav-sublist[style*="display: flex"]) > .admin-nav-parent {
+.admin-nav-group:has(> .admin-nav-sublist[style*="display: flex"])>.admin-nav-parent {
   color: #e2e8f0;
   background: rgba(148, 163, 184, 0.08);
 }
 
-.admin-nav-group:has(> .admin-nav-sublist .admin-nav-sublink.active) > .admin-nav-parent {
+.admin-nav-group:has(> .admin-nav-sublist .admin-nav-sublink.active)>.admin-nav-parent {
   color: #f3cf96;
   background: rgba(212, 155, 76, 0.09);
   box-shadow: inset 2px 0 0 rgba(212, 155, 76, 0.65);
@@ -2571,7 +2571,7 @@ h4,
   background: rgba(3, 8, 18, 0.38);
 }
 
-.admin-nav-sublist > li {
+.admin-nav-sublist>li {
   min-width: 0;
 }
 
@@ -2650,7 +2650,7 @@ h4,
   font-size: 17px !important;
 }
 
-.adminlte-wrapper.sidebar-collapsed .admin-nav-group:has(> .admin-nav-sublist[style*="display: flex"]) > .admin-nav-parent {
+.adminlte-wrapper.sidebar-collapsed .admin-nav-group:has(> .admin-nav-sublist[style*="display: flex"])>.admin-nav-parent {
   color: #f3cf96;
   background: rgba(212, 155, 76, 0.08);
 }
@@ -10089,7 +10089,7 @@ td[data-booking-part].notif-part-highlight {
   line-height: 1.4;
 }
 
-.notifications-card-content > p {
+.notifications-card-content>p {
   margin: 5px 0 0;
   color: #475569;
   font-size: 13px;
@@ -10183,7 +10183,7 @@ td[data-booking-part].notif-part-highlight {
     gap: 6px;
   }
 
-  .notifications-header-actions > span {
+  .notifications-header-actions>span {
     display: none;
   }
 
@@ -10987,7 +10987,7 @@ td[data-booking-part].notif-part-highlight {
   padding-bottom: 14px;
 }
 
-.my-trips-header > div:first-child {
+.my-trips-header>div:first-child {
   flex: 1 1 320px;
   min-width: 0;
 }
@@ -11006,7 +11006,7 @@ td[data-booking-part].notif-part-highlight {
   flex: 0 1 auto;
 }
 
-.customer-bookings-header-actions > * {
+.customer-bookings-header-actions>* {
   min-height: 40px;
 }
 
@@ -11047,7 +11047,7 @@ td[data-booking-part].notif-part-highlight {
   border-radius: 9px;
 }
 
-.trip-card-actions > * {
+.trip-card-actions>* {
   min-height: 36px;
 }
 
@@ -11068,13 +11068,13 @@ td[data-booking-part].notif-part-highlight {
   box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
 }
 
-.customer-profile-card > h3,
+.customer-profile-card>h3,
 .customer-profile-card h3 {
   line-height: 1.35;
 }
 
-.customer-profile-card > p,
-.customer-profile-card h3 + p {
+.customer-profile-card>p,
+.customer-profile-card h3+p {
   line-height: 1.5;
 }
 
@@ -11117,13 +11117,13 @@ td[data-booking-part].notif-part-highlight {
   border-radius: 12px !important;
 }
 
-.customer-traveller-item > div:first-child {
+.customer-traveller-item>div:first-child {
   flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.customer-traveller-actions > * {
+.customer-traveller-actions>* {
   min-height: 38px;
 }
 
@@ -11144,16 +11144,16 @@ td[data-booking-part].notif-part-highlight {
     width: 100%;
   }
 
-  .customer-bookings-header-actions > * {
+  .customer-bookings-header-actions>* {
     min-width: 0;
     justify-content: center;
   }
 
-  .customer-bookings-header-actions > :last-child {
+  .customer-bookings-header-actions> :last-child {
     grid-column: 1 / -1;
   }
 
-  .my-trips-header > .btn {
+  .my-trips-header>.btn {
     flex: 0 0 auto;
     width: 100%;
     min-height: 40px;
@@ -11189,7 +11189,7 @@ td[data-booking-part].notif-part-highlight {
     width: 100%;
   }
 
-  .trip-card-actions > * {
+  .trip-card-actions>* {
     flex: 1 1 130px;
     justify-content: center;
     min-height: 40px;
@@ -11219,11 +11219,11 @@ td[data-booking-part].notif-part-highlight {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .customer-bookings-header-actions > :last-child {
+  .customer-bookings-header-actions> :last-child {
     grid-column: auto;
   }
 
-  .customer-bookings-header-actions > * {
+  .customer-bookings-header-actions>* {
     width: 100%;
   }
 
@@ -11284,7 +11284,7 @@ td[data-booking-part].notif-part-highlight {
     width: 100%;
   }
 
-  .customer-traveller-actions > * {
+  .customer-traveller-actions>* {
     justify-content: center;
     min-width: 0;
     min-height: 40px;
@@ -11457,7 +11457,7 @@ td[data-booking-part].notif-part-highlight {
   border-top: 1px solid #dce4ed;
 }
 
-.cab-addons-section > .rental-field-label {
+.cab-addons-section>.rental-field-label {
   margin-bottom: 10px !important;
   color: #253b54;
   font-size: 11px;
@@ -11511,7 +11511,7 @@ td[data-booking-part].notif-part-highlight {
   font-weight: 800;
 }
 
-.cab-checkout-summary-header > div {
+.cab-checkout-summary-header>div {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -11543,7 +11543,7 @@ td[data-booking-part].notif-part-highlight {
   border-radius: 8px !important;
 }
 
-.cab-summary-vehicle > div {
+.cab-summary-vehicle>div {
   flex: 1;
   min-width: 0;
 }
@@ -11575,7 +11575,7 @@ td[data-booking-part].notif-part-highlight {
   background: #f7f9fc;
 }
 
-.cab-coupon-entry > div:last-child {
+.cab-coupon-entry>div:last-child {
   display: flex;
   gap: 7px;
 }
@@ -11658,7 +11658,7 @@ td[data-booking-part].notif-part-highlight {
   box-shadow: 0 0 0 2px rgba(22, 136, 182, 0.1);
 }
 
-#checkout-payment-options-list .checkout-pay-opt > span:first-child {
+#checkout-payment-options-list .checkout-pay-opt>span:first-child {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -11761,7 +11761,7 @@ td[data-booking-part].notif-part-highlight {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .cab-checkout-summary-header > div {
+  .cab-checkout-summary-header>div {
     width: 100%;
   }
 
@@ -11785,7 +11785,7 @@ td[data-booking-part].notif-part-highlight {
     justify-content: center;
   }
 
-  .cab-coupon-entry > div:last-child {
+  .cab-coupon-entry>div:last-child {
     flex-wrap: wrap;
   }
 
@@ -11816,7 +11816,7 @@ td[data-booking-part].notif-part-highlight {
   min-width: 0;
 }
 
-.cab-route-overview > .material-symbols-outlined {
+.cab-route-overview>.material-symbols-outlined {
   flex: 0 0 auto;
   color: #1688b6;
   font-size: 19px;
@@ -11852,7 +11852,7 @@ td[data-booking-part].notif-part-highlight {
   text-transform: uppercase;
 }
 
-.cab-route-stat > strong {
+.cab-route-stat>strong {
   color: #233b55;
   font-size: 11.5px;
   line-height: 1.4;
@@ -12070,7 +12070,7 @@ td[data-booking-part].notif-part-highlight {
     font-size: 8.5px;
   }
 
-  .cab-route-stat > strong {
+  .cab-route-stat>strong {
     font-size: 10.5px;
   }
 
@@ -12118,6 +12118,7 @@ td[data-booking-part].notif-part-highlight {
 }
 
 @media (pointer: coarse) {
+
   .driver-filter-pills-scroll .admin-trip-type-btn,
   .driver-view-segmented .admin-trip-type-btn {
     min-height: 40px;
@@ -12147,6 +12148,7 @@ td[data-booking-part].notif-part-highlight {
 }
 
 @media (min-width: 769px) {
+
   body.role-driver-mode .brand-name,
   body.role-driver-mode .brand-tagline {
     white-space: nowrap;
@@ -12192,7 +12194,7 @@ td[data-booking-part].notif-part-highlight {
     font-size: 9px;
   }
 
-  body.role-driver-mode .notice-message > span:last-child {
+  body.role-driver-mode .notice-message>span:last-child {
     flex-shrink: 0;
     white-space: nowrap;
   }
@@ -12377,6 +12379,7 @@ td[data-booking-part].notif-part-highlight {
 }
 
 @media (max-width: 360px) {
+
   .portal-contact-grid,
   .portal-vehicle-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -12433,7 +12436,7 @@ td[data-booking-part].notif-part-highlight {
     grid-column: 1 / -1;
   }
 
-  #admin-sec-bookings .admin-toolbar-filters > .btn {
+  #admin-sec-bookings .admin-toolbar-filters>.btn {
     min-height: 38px;
     align-self: center;
   }
@@ -12500,8 +12503,8 @@ td[data-booking-part].notif-part-highlight {
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   }
 
-  .admin-mobile-card-table tbody tr[data-id] > td,
-  .admin-mobile-card-table tbody tr.admin-veh-row > td {
+  .admin-mobile-card-table tbody tr[data-id]>td,
+  .admin-mobile-card-table tbody tr.admin-veh-row>td {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -12515,8 +12518,8 @@ td[data-booking-part].notif-part-highlight {
     font-size: 12px;
   }
 
-  .admin-mobile-card-table tbody tr[data-id] > td::before,
-  .admin-mobile-card-table tbody tr.admin-veh-row > td::before {
+  .admin-mobile-card-table tbody tr[data-id]>td::before,
+  .admin-mobile-card-table tbody tr.admin-veh-row>td::before {
     color: #64748b;
     font-size: 9px;
     font-weight: 800;
@@ -12529,7 +12532,7 @@ td[data-booking-part].notif-part-highlight {
     display: block;
   }
 
-  .admin-mobile-card-table tbody tr:not([data-id]):not(.admin-veh-row) > td {
+  .admin-mobile-card-table tbody tr:not([data-id]):not(.admin-veh-row)>td {
     display: block;
     width: 100%;
     box-sizing: border-box;
@@ -12545,77 +12548,77 @@ td[data-booking-part].notif-part-highlight {
       "actions actions";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(1) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(1) {
     grid-area: booking;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(1)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(1)::before {
     content: "Booking reference";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(2) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(2) {
     grid-area: customer;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(2)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(2)::before {
     content: "Customer";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(3) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(3) {
     grid-area: trip;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(3)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(3)::before {
     content: "Service and route";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(3) .truncate-subtext {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(3) .truncate-subtext {
     max-width: none;
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(4) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(4) {
     grid-area: fare;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(4)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(4)::before {
     content: "Fare and payment";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(5) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(5) {
     grid-area: chauffeur;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(5)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(5)::before {
     content: "Assigned chauffeur";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(6) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(6) {
     grid-area: otp;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(6)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(6)::before {
     content: "Start OTP";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(7) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(7) {
     grid-area: status;
     align-items: flex-end;
     text-align: right;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(7)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(7)::before {
     content: "Status";
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(8) {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(8) {
     grid-area: actions;
     border-bottom: 0 !important;
   }
 
-  #admin-bookings-table tbody tr[data-id] > td:nth-child(8)::before {
+  #admin-bookings-table tbody tr[data-id]>td:nth-child(8)::before {
     content: "Booking actions";
   }
 
@@ -12706,121 +12709,121 @@ body.admin-active-view #site-global-footer {
       "actions actions";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(1) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(1) {
     grid-area: driver;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(1)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(1)::before {
     content: "Driver";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(2) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(2) {
     grid-area: vehicle;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(2)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(2)::before {
     content: "Vehicle";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(3) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(3) {
     grid-area: plate;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(3)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(3)::before {
     content: "Plate number";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(4) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(4) {
     grid-area: category;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(4)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(4)::before {
     content: "Category";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(5) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(5) {
     grid-area: capacity;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(5)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(5)::before {
     content: "Capacity";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(6) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(6) {
     grid-area: features;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(6)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(6)::before {
     content: "Features";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(6) > div {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(6)>div {
     max-width: none !important;
     width: 100%;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(7) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(7) {
     grid-area: rc;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(7)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(7)::before {
     content: "RC number";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(8) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(8) {
     grid-area: status;
     align-items: flex-end;
     text-align: right;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(8)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(8)::before {
     content: "Approval status";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(9) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(9) {
     grid-area: actions;
     border-bottom: 0 !important;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(9)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(9)::before {
     content: "Actions";
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(1),
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(8),
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(9) {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(1),
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(8),
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(9) {
     background: #f8fafc;
     border-bottom-color: #e2e8f0 !important;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(1)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(2)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(8)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(1)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(2)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(8)::before {
     display: none;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(1) > div:first-child {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(1)>div:first-child {
     font-size: 13px !important;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(2) > div:first-child {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(2)>div:first-child {
     color: #0f172a !important;
     font-size: 14px !important;
     font-weight: 750 !important;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(2) > div:last-child {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(2)>div:last-child {
     color: #64748b !important;
     font-size: 11px !important;
     line-height: 1.4;
   }
 
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(3)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(4)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(5)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(6)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(7)::before,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:nth-child(9)::before {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(3)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(4)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(5)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(6)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(7)::before,
+  #admin-vehicles-table tbody tr.admin-veh-row>td:nth-child(9)::before {
     color: #596579;
     font-size: 9.5px;
     letter-spacing: 0.045em;
@@ -12834,11 +12837,11 @@ body.admin-active-view #site-global-footer {
     gap: 8px;
   }
 
-  #admin-vehicles-table .admin-action-btn-group > .btn {
+  #admin-vehicles-table .admin-action-btn-group>.btn {
     min-height: 40px;
   }
 
-  #admin-vehicles-table .admin-action-btn-group > .admin-btn-action {
+  #admin-vehicles-table .admin-action-btn-group>.admin-btn-action {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
@@ -12852,7 +12855,7 @@ body.admin-active-view #site-global-footer {
     border-radius: 8px;
   }
 
-  #admin-vehicles-table .admin-action-btn-group > .admin-btn-action::after {
+  #admin-vehicles-table .admin-action-btn-group>.admin-btn-action::after {
     content: attr(data-mobile-label);
     font-size: 9px;
     font-weight: 700;
@@ -12876,7 +12879,7 @@ body.admin-active-view #site-global-footer {
   }
 
   #admin-vehicles-table th:first-child,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:first-child {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:first-child {
     position: sticky;
     left: 0;
     min-width: 130px;
@@ -12891,7 +12894,7 @@ body.admin-active-view #site-global-footer {
   }
 
   #admin-vehicles-table th:last-child,
-  #admin-vehicles-table tbody tr.admin-veh-row > td:last-child {
+  #admin-vehicles-table tbody tr.admin-veh-row>td:last-child {
     position: sticky;
     right: 0;
     min-width: 190px;
