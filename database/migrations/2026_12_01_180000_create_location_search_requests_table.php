@@ -16,8 +16,8 @@ return new class extends Migration
             $table->unsignedInteger('search_count')->default(0);
             $table->unsignedInteger('request_count')->default(0);
             $table->unsignedInteger('cache_hits')->default(0);
-            $table->timestamp('first_seen_at');
-            $table->timestamp('last_seen_at');
+            $table->timestamp('first_seen_at')->nullable();
+            $table->timestamp('last_seen_at')->nullable();
             $table->timestamp('last_geocode_attempt_at')->nullable();
             $table->timestamp('requested_at')->nullable();
             $table->timestamp('resolved_at')->nullable();
