@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 class UserAdminController extends Controller
 {
@@ -150,10 +151,17 @@ class UserAdminController extends Controller
             'email' => 'required|email|unique:users,email',
             'phone' => 'required|string|max:20',
             'role' => 'required|in:customer,driver,admin',
-            'password' => 'nullable|string|min:6',
-            'vehicle_model' => 'nullable|string',
-            'vehicle_plate' => 'nullable|string',
-            'fleet_category' => 'nullable|string',
+            'password' => 'required|string|min:8',
+            'vehicle_model' => 'nullable|required_if:role,driver|string|max:120',
+            'vehicle_plate' => [
+                'required_if:role,driver',
+                'nullable',
+                'string',
+                'max:30',
+                'unique:drivers,vehicle_plate',
+                'unique:driver_vehicles,vehicle_plate',
+            ],
+            'fleet_category' => 'nullable|required_if:role,driver|string|in:sedan,prime,suv,luxury,sleeper_van',
             'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
@@ -165,16 +173,14 @@ class UserAdminController extends Controller
             'phone' => $validated['phone'],
             'role' => $validated['role'],
             'avatar' => $avatar,
-            'password' => Hash::make($validated['password'] ?? 'password123'),
+            'password' => Hash::make($validated['password']),
         ]);
         if ($request->boolean('email_verified')) {
             $user->forceFill(['email_verified_at' => now()])->save();
         }
 
-        // Every driver account needs a verified Driver profile so bidding and
-        // driver console actions work immediately.
         if ($validated['role'] === 'driver') {
-            $this->ensureVerifiedDriverProfile($user, $validated);
+            $this->ensureDriverProfile($user, $validated);
         }
 
         return response()->json([
@@ -308,6 +314,18 @@ class UserAdminController extends Controller
             ], 422);
         }
 
+        if (
+            isset($validated['role'])
+            && $validated['role'] === 'driver'
+            && $user->role !== 'driver'
+            && ! $user->driverProfile()
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A driver must submit real vehicle details for approval before driver access is granted.',
+            ], 422);
+        }
+
         if (! empty($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
         } else {
@@ -339,7 +357,7 @@ class UserAdminController extends Controller
         $user->refresh();
 
         $driver = $user->role === 'driver'
-            ? $this->ensureVerifiedDriverProfile($user, $dlNumberInput !== null ? ['driving_licence_number' => $dlNumberInput] : [])
+            ? $this->ensureDriverProfile($user, $dlNumberInput !== null ? ['driving_licence_number' => $dlNumberInput] : [])
             : null;
 
         return response()->json([
@@ -361,6 +379,17 @@ class UserAdminController extends Controller
             'role' => 'required|in:customer,driver,admin',
         ]);
 
+        if (
+            $validated['role'] === 'driver'
+            && $user->role !== 'driver'
+            && ! $user->driverProfile()
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A driver must submit real vehicle details for approval before driver access is granted.',
+            ], 422);
+        }
+
         if ((int) $user->id === (int) auth()->id() && $validated['role'] !== 'admin') {
             return response()->json([
                 'success' => false,
@@ -377,7 +406,7 @@ class UserAdminController extends Controller
         $user->refresh();
 
         $driver = $user->role === 'driver'
-            ? $this->ensureVerifiedDriverProfile($user)
+            ? $this->ensureDriverProfile($user)
             : null;
 
         $roleLabel = match ($user->role) {
@@ -417,6 +446,16 @@ class UserAdminController extends Controller
 
         $users = User::whereIn('id', $validated['user_ids'])->get();
 
+        if (
+            $validated['role'] === 'driver'
+            && $users->contains(fn (User $user) => $user->role !== 'driver' && ! $user->driverProfile())
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Each driver must submit real vehicle details for approval before driver access is granted.',
+            ], 422);
+        }
+
         DB::transaction(function () use ($users, $validated) {
             foreach ($users as $user) {
                 $updates = ['role' => $validated['role']];
@@ -426,7 +465,7 @@ class UserAdminController extends Controller
 
                 $user->update($updates);
                 if ($validated['role'] === 'driver') {
-                    $this->ensureVerifiedDriverProfile($user->fresh());
+                    $this->ensureDriverProfile($user->fresh());
                 }
             }
         });
@@ -501,19 +540,14 @@ class UserAdminController extends Controller
     }
 
     /**
-     * Ensure a user granted driver-level permission has a verified Driver row
-     * linked by phone so bidding and driver console actions unlock immediately.
+     * Ensure a driver account has a profile built from submitted vehicle details.
      */
-    private function ensureVerifiedDriverProfile(User $user, array $input = []): Driver
+    private function ensureDriverProfile(User $user, array $input = []): Driver
     {
         $existing = $user->driverProfile();
 
         if ($existing) {
             $dirty = false;
-            if (! $existing->is_verified) {
-                $existing->is_verified = true;
-                $dirty = true;
-            }
             if (! empty($input['vehicle_model'])) {
                 $existing->vehicle_model = trim((string) $input['vehicle_model']);
                 $dirty = true;
@@ -539,41 +573,33 @@ class UserAdminController extends Controller
         }
 
         $phone = trim((string) $user->phone);
-        if ($phone === '') {
-            $phone = '+91 90000 '.str_pad((string) $user->id, 5, '0', STR_PAD_LEFT);
-            $user->phone = $phone;
-            $user->save();
-        }
-
-        $requestedPlate = strtoupper(trim((string) ($input['vehicle_plate'] ?? '')));
-        $plate = $requestedPlate !== '' ? $requestedPlate : $this->uniquePlaceholderPlate();
+        $vehicleModel = trim((string) ($input['vehicle_model'] ?? ''));
+        $plate = strtoupper(trim((string) ($input['vehicle_plate'] ?? '')));
+        $fleetCategory = strtolower(trim((string) ($input['fleet_category'] ?? '')));
 
         $requestedDl = strtoupper(trim((string) ($input['driving_licence_number'] ?? '')));
+
+        if ($phone === '' || $vehicleModel === '' || $plate === '' || $fleetCategory === '') {
+            throw ValidationException::withMessages([
+                'vehicle_model' => 'Real vehicle details are required to create a driver profile.',
+            ]);
+        }
 
         return Driver::firstOrCreate(
             ['phone' => $phone],
             [
                 'name' => $user->name,
                 'avatar' => '👨🏽‍✈️',
-                'vehicle_model' => trim((string) ($input['vehicle_model'] ?? '')) ?: 'Maruti Suzuki Dzire',
+                'vehicle_model' => $vehicleModel,
                 'vehicle_plate' => $plate,
-                'fleet_category' => strtolower(trim((string) ($input['fleet_category'] ?? ''))) ?: 'sedan',
+                'fleet_category' => $fleetCategory,
                 'driving_licence_number' => $requestedDl !== '' ? $requestedDl : null,
-                'rating' => 4.90,
+                'rating' => 0,
                 'trips_count' => 0,
                 'wallet_balance' => 0,
-                'is_verified' => true,
-                'is_online' => true,
+                'is_verified' => false,
+                'is_online' => false,
             ]
         );
-    }
-
-    private function uniquePlaceholderPlate(): string
-    {
-        do {
-            $plate = 'WB 02 '.random_int(10, 99).' '.random_int(1000, 9999);
-        } while (Driver::where('vehicle_plate', $plate)->exists());
-
-        return $plate;
     }
 }

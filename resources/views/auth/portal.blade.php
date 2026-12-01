@@ -141,18 +141,48 @@
                     <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; margin-bottom:12px;">
                         <div style="font-size:11.5px; font-weight:700; color:#0f172a; margin-bottom:8px; display:flex; align-items:center; gap:4px;">
                             <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">local_taxi</span>
-                            <span>Chauffeur Vehicle Details</span>
+                            <span>Vehicle Details for Admin Approval</span>
                         </div>
-                        <div class="portal-vehicle-grid">
+                        <div class="portal-vehicle-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                             <div>
-                                <label class="form-label" style="font-size:10.5px;">Vehicle Model</label>
-                                <input type="text" name="vehicle_model" class="form-control" placeholder="e.g. Innova Crysta / Ertiga">
+                                <label class="form-label" style="font-size:10.5px;">Vehicle Model *</label>
+                                <input type="text" name="vehicle_model" class="form-control" placeholder="Enter your vehicle model" required>
                             </div>
                             <div>
-                                <label class="form-label" style="font-size:10.5px;">Plate Number</label>
-                                <input type="text" name="vehicle_plate" class="form-control" placeholder="WB 02 AB 1234" style="text-transform:uppercase;">
+                                <label class="form-label" style="font-size:10.5px;">Plate Number *</label>
+                                <input type="text" name="vehicle_plate" class="form-control" placeholder="Enter registration plate" style="text-transform:uppercase;" required>
+                            </div>
+                            <div>
+                                <label class="form-label" style="font-size:10.5px;">Fleet Class *</label>
+                                <select name="fleet_category" class="form-control" required>
+                                    <option value="">Select class</option>
+                                    <option value="sedan">Comfort Sedan</option>
+                                    <option value="prime">Prime Sedan</option>
+                                    <option value="suv">SUV</option>
+                                    <option value="luxury">Luxury</option>
+                                    <option value="sleeper_van">Sleeper Van</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label" style="font-size:10.5px;">Seats *</label>
+                                <input type="number" name="seating_capacity" class="form-control" min="2" max="60" required>
+                            </div>
+                            <div>
+                                <label class="form-label" style="font-size:10.5px;">Fuel Type *</label>
+                                <select name="fuel_type" class="form-control" required>
+                                    <option value="">Select fuel type</option>
+                                    <option value="Diesel">Diesel</option>
+                                    <option value="Petrol">Petrol</option>
+                                    <option value="EV">Electric (EV)</option>
+                                    <option value="CNG">CNG</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label" style="font-size:10.5px;">Model Year *</label>
+                                <input type="number" name="model_year" class="form-control" min="1950" max="{{ now()->year + 1 }}" required>
                             </div>
                         </div>
+                        <p style="font-size:10.5px; color:#64748b; margin:8px 0 0;">Your vehicle remains inactive until an admin approves it.</p>
                     </div>
                     @endif
 

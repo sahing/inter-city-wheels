@@ -10551,6 +10551,10 @@ window.toggleAddDriverFields = function (role) {
   if (group) {
     group.style.display = (role === 'driver') ? 'block' : 'none';
   }
+  ['add-driver-vehicle-model', 'add-driver-vehicle-plate', 'add-driver-category'].forEach((id) => {
+    const field = document.getElementById(id);
+    if (field) field.required = role === 'driver';
+  });
 };
 
 window.submitAddUser = async function (e) {
@@ -10562,7 +10566,7 @@ window.submitAddUser = async function (e) {
     email: document.getElementById('add-user-email').value.trim(),
     phone: document.getElementById('add-user-phone').value.trim(),
     role: document.getElementById('add-user-role').value,
-    password: document.getElementById('add-user-password').value || 'password123',
+    password: document.getElementById('add-user-password').value,
     vehicle_model: document.getElementById('add-driver-vehicle-model')?.value.trim() || null,
     vehicle_plate: document.getElementById('add-driver-vehicle-plate')?.value.trim() || null,
     fleet_category: document.getElementById('add-driver-category')?.value || null,
@@ -14011,25 +14015,25 @@ window.saveAdminVehicle = async function (e) {
 };
 
 window.approveDriverVehicle = async function (id) {
-      try {
-        const res = await fetch(`/ api / admin / vehicles / ${ id }/approve`, {
-            method: 'POST',
-              headers: {
-              'Accept': 'application/json',
-                'X-CSRF-TOKEN': getAdminCsrfToken()
-            }
-          });
-          const data = await res.json();
-          if (data.success) {
-            showToast(data.message, 'success');
-            updateVehicleRowStatusInDOM(id, 'Approved');
-          } else {
-            showToast(data.message || 'Failed to approve vehicle.', 'danger');
-          }
-        } catch (err) {
-          showToast('Failed to approve vehicle.', 'warning');
-        }
-      };
+  try {
+    const res = await fetch(`/api/admin/vehicles/${id}/approve`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      }
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message, 'success');
+      updateVehicleRowStatusInDOM(id, 'Approved');
+    } else {
+      showToast(data.message || 'Failed to approve vehicle.', 'danger');
+    }
+  } catch (err) {
+    showToast('Failed to approve vehicle.', 'warning');
+  }
+};
 
       window.rejectDriverVehicle = async function (id) {
         const reason = prompt('Please specify the reason for rejection (e.g. Invalid RC or expired fitness certificate):', 'Expired commercial taxi fitness certificate');
@@ -14982,9 +14986,6 @@ window.approveDriverVehicle = async function (id) {
           phone: document.getElementById('driver-edit-phone')?.value.trim(),
           email: document.getElementById('driver-edit-email')?.value.trim() || undefined,
           avatar: document.getElementById('driver-edit-avatar')?.value.trim() || '👨🏽‍✈️',
-          vehicle_model: document.getElementById('driver-edit-model')?.value.trim(),
-          vehicle_plate: document.getElementById('driver-edit-plate')?.value.trim().toUpperCase(),
-          fleet_category: document.getElementById('driver-edit-category')?.value,
           city: document.getElementById('driver-edit-city')?.value.trim(),
         };
 

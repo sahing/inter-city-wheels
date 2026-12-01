@@ -107,6 +107,11 @@ class AlternateLoginTest extends TestCase
             'phone' => '+91 9888877777',
             'vehicle_model' => 'Maruti Suzuki Ertiga',
             'vehicle_plate' => 'WB 02 AB 9988',
+            'fleet_category' => 'suv',
+            'seating_capacity' => 7,
+            'fuel_type' => 'CNG',
+            'model_year' => 2024,
+            'rc_number' => 'RC-WB02-9988',
         ];
 
         $response = $this->postJson('/auth/firebase-login', $payload);
@@ -127,6 +132,13 @@ class AlternateLoginTest extends TestCase
         $this->assertDatabaseHas('drivers', [
             'phone' => '+91 9888877777',
             'name' => 'Google Chauffeur Partner',
+            'is_verified' => false,
+            'is_online' => false,
+        ]);
+        $this->assertDatabaseHas('driver_vehicles', [
+            'vehicle_plate' => 'WB 02 AB 9988',
+            'status' => 'Pending',
+            'is_active' => false,
         ]);
 
         $this->assertAuthenticated();
@@ -273,7 +285,7 @@ class AlternateLoginTest extends TestCase
         $response->assertSee('id="signin-view-otp" style="display:none;"', false);
     }
 
-    public function test_user_created_via_firebase_can_switch_login_method_and_login_with_local_credentials(): void
+    public function test_firebase_created_account_has_no_shared_default_local_password(): void
     {
         $payload = [
             'provider' => 'firebase',
@@ -296,22 +308,19 @@ class AlternateLoginTest extends TestCase
         $this->post('/logout');
         $this->assertGuest();
 
-        // 2. Switch login method to offline Email & Password
+        // A shared placeholder password must not authorize email/password login.
         $localLoginRes = $this->postJson('/login', [
             'email' => 'firebase.switcher@example.com',
-            'password' => 'password123', // Standard local credential created during Firebase signup
+            'password' => 'password123',
             'role' => 'customer',
         ]);
 
-        $localLoginRes->assertStatus(200)
+        $localLoginRes->assertUnprocessable()
             ->assertJson([
-                'success' => true,
-                'user' => [
-                    'email' => 'firebase.switcher@example.com',
-                ],
+                'success' => false,
             ]);
 
-        $this->assertAuthenticated();
+        $this->assertGuest();
     }
 
     public function test_user_created_via_standard_registration_can_subsequently_login_with_firebase_without_losing_credentials(): void

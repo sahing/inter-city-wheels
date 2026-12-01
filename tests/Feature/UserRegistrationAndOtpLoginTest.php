@@ -52,6 +52,11 @@ class UserRegistrationAndOtpLoginTest extends TestCase
             'password' => 'driverpass123',
             'vehicle_model' => 'Toyota Innova Crysta',
             'vehicle_plate' => 'WB 06 QX 7788',
+            'fleet_category' => 'suv',
+            'seating_capacity' => 7,
+            'fuel_type' => 'Diesel',
+            'model_year' => 2024,
+            'rc_number' => 'RC-WB06-7788',
         ];
 
         $response = $this->postJson('/driver/register', $payload);
@@ -71,9 +76,43 @@ class UserRegistrationAndOtpLoginTest extends TestCase
             'phone' => '+91 98322 33445',
             'vehicle_model' => 'Toyota Innova Crysta',
             'vehicle_plate' => 'WB 06 QX 7788',
+            'is_verified' => false,
+            'is_online' => false,
+        ]);
+        $this->assertDatabaseHas('driver_vehicles', [
+            'user_id' => $response->json('user.id'),
+            'vehicle_model' => 'Toyota Innova Crysta',
+            'vehicle_plate' => 'WB 06 QX 7788',
+            'fleet_category' => 'suv',
+            'seating_capacity' => 7,
+            'fuel_type' => 'Diesel',
+            'model_year' => '2024',
+            'status' => 'Pending',
+            'is_active' => false,
         ]);
 
         $this->assertAuthenticated();
+    }
+
+    public function test_driver_registration_rejects_missing_vehicle_details_without_creating_demo_data(): void
+    {
+        $this->postJson('/driver/register', [
+            'name' => 'No Vehicle Driver',
+            'email' => 'no.vehicle@example.com',
+            'phone' => '9832233446',
+            'password' => 'driverpass123',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'vehicle_model',
+                'vehicle_plate',
+                'fleet_category',
+                'seating_capacity',
+                'fuel_type',
+                'model_year',
+            ]);
+
+        $this->assertDatabaseMissing('users', ['email' => 'no.vehicle@example.com']);
+        $this->assertDatabaseMissing('drivers', ['phone' => '+91 98322 33446']);
     }
 
     public function test_customer_register_endpoint_refuses_driver_role()
@@ -99,7 +138,17 @@ class UserRegistrationAndOtpLoginTest extends TestCase
             ->assertDontSee('id="signup-driver-fields"', false);
 
         $this->get('/login')->assertOk()->assertSee('Customer Sign In');
-        $this->get('/driver')->assertOk()->assertSee('Driver Partner Portal')->assertSee('/driver/register', false);
+        $this->get('/driver')
+            ->assertOk()
+            ->assertSee('Driver Partner Portal')
+            ->assertSee('/driver/register', false)
+            ->assertSee('name="vehicle_model"', false)
+            ->assertSee('name="vehicle_plate"', false)
+            ->assertSee('name="fleet_category"', false)
+            ->assertSee('name="seating_capacity"', false)
+            ->assertSee('name="fuel_type"', false)
+            ->assertSee('name="model_year"', false)
+            ->assertDontSee('value="Toyota Innova Crysta"', false);
         $this->get('/admin')->assertOk()->assertSee('Platform Admin Sign In')->assertDontSee('portal-signup-form', false);
     }
 
@@ -208,6 +257,25 @@ class UserRegistrationAndOtpLoginTest extends TestCase
         $this->assertDatabaseHas('users', [
             'phone' => '+91 98399 88776',
         ]);
+    }
+
+    public function test_otp_cannot_create_a_driver_without_vehicle_details(): void
+    {
+        $phone = '9839988777';
+        $sendResponse = $this->postJson('/auth/send-otp', [
+            'phone' => $phone,
+            'role' => 'driver',
+        ])->assertOk();
+
+        $this->postJson('/auth/verify-otp', [
+            'phone' => $phone,
+            'otp' => $sendResponse->json('otp'),
+            'role' => 'driver',
+        ])->assertUnprocessable()
+            ->assertJsonPath('success', false);
+
+        $this->assertDatabaseMissing('users', ['phone' => '+91 98399 88777']);
+        $this->assertDatabaseMissing('drivers', ['phone' => '+91 98399 88777']);
     }
 
     public function test_invalid_otp_fails_with_proper_error()

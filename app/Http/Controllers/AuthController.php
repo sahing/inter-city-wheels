@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Driver;
+use App\Models\DriverVehicle;
 use App\Models\User;
 use App\Services\AlternateAuthService;
+use App\Services\DriverRegistrationService;
 use App\Services\Fast2SmsService;
 use App\Services\NotificationService;
 use App\Services\OtpService;
@@ -12,6 +14,7 @@ use App\Support\IndianPhone;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\URL;
 
@@ -98,12 +101,6 @@ class AuthController extends Controller
 
         $passwordMatches = $user && Hash::check($credentials['password'], $user->password);
 
-        // If user was created via Firebase/SSO and enters a new custom password (6+ chars) while default password is set
-        if ($user && ! $passwordMatches && $user->auth_provider === 'firebase' && Hash::check('password123', $user->password) && strlen($credentials['password']) >= 6) {
-            $user->update(['password' => Hash::make($credentials['password'])]);
-            $passwordMatches = true;
-        }
-
         if (! $user || ! $passwordMatches) {
             if (! $request->wantsJson() && ! $request->ajax()) {
                 return back()->withErrors(['email' => 'Invalid email or password. Please verify your credentials.'])->withInput();
@@ -183,48 +180,51 @@ class AuthController extends Controller
      */
     private function registerAccount(Request $request, string $role)
     {
+        $vehicleRequired = $role === 'driver' ? 'required' : 'nullable';
         $validated = $request->validate([
             'name' => 'required|string|max:100',
             'email' => 'required|email|max:150|unique:users,email',
             'phone' => 'required|string|max:20',
             'password' => 'required|string|min:6',
-            'vehicle_model' => 'nullable|string|max:100',
-            'vehicle_plate' => 'nullable|string|max:30',
+            'vehicle_model' => "{$vehicleRequired}|string|max:120",
+            'vehicle_plate' => [
+                $vehicleRequired,
+                'string',
+                'max:30',
+                'unique:drivers,vehicle_plate',
+                'unique:driver_vehicles,vehicle_plate',
+            ],
+            'fleet_category' => "{$vehicleRequired}|string|in:sedan,prime,suv,luxury,sleeper_van",
+            'seating_capacity' => "{$vehicleRequired}|integer|min:2|max:60",
+            'fuel_type' => "{$vehicleRequired}|string|in:Diesel,Petrol,EV,CNG",
+            'model_year' => "{$vehicleRequired}|integer|min:1950|max:".(date('Y') + 1),
+            'rc_number' => 'nullable|string|max:60',
             'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
         $phone = IndianPhone::format($validated['phone']);
 
-        $user = User::create([
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => $phone,
-            'password' => Hash::make($validated['password']),
-            'role' => $role,
-            'avatar' => $role === 'driver' ? '👨🏽‍✈️' : '👤',
-        ]);
+        [$user, $vehicle] = DB::transaction(function () use ($validated, $phone, $role) {
+            $user = User::create([
+                'name' => trim($validated['name']),
+                'email' => strtolower(trim($validated['email'])),
+                'phone' => $phone,
+                'password' => Hash::make($validated['password']),
+                'role' => $role,
+                'avatar' => $role === 'driver' ? '👨🏽‍✈️' : '👤',
+            ]);
 
-        if ($role === 'driver') {
-            $vehicleModel = trim((string) ($validated['vehicle_model'] ?? ''));
-            $vehiclePlate = strtoupper(trim((string) ($validated['vehicle_plate'] ?? '')));
-            $drivingLicence = strtoupper(trim((string) ($validated['driving_licence_number'] ?? '')));
+            $vehicle = null;
+            if ($role === 'driver') {
+                $registered = app(DriverRegistrationService::class)->register($user, $validated);
+                $vehicle = $registered['vehicle'];
+            }
 
-            Driver::firstOrCreate(
-                ['phone' => $phone],
-                [
-                    'name' => $user->name,
-                    'avatar' => '👨🏽‍✈️',
-                    'vehicle_model' => $vehicleModel !== '' ? $vehicleModel : 'Maruti Suzuki Ertiga',
-                    'vehicle_plate' => $vehiclePlate !== '' ? $vehiclePlate : 'WB 02 '.rand(10, 99).' '.rand(1000, 9999),
-                    'fleet_category' => 'suv',
-                    'driving_licence_number' => $drivingLicence !== '' ? $drivingLicence : null,
-                    'rating' => 4.90,
-                    'trips_count' => 0,
-                    'wallet_balance' => 0,
-                    'is_verified' => true,
-                    'is_online' => true,
-                ]
-            );
+            return [$user, $vehicle];
+        });
+
+        if ($vehicle instanceof DriverVehicle) {
+            app(NotificationService::class)->vehicleSubmitted($vehicle);
         }
 
         Auth::login($user, true);
@@ -352,6 +352,13 @@ class AuthController extends Controller
         $role = $validated['role'] ?? 'customer';
 
         if (! $user) {
+            if ($role === 'driver') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Driver registration requires vehicle details. Please use the Driver Partner sign-up form.',
+                ], 422);
+            }
+
             // Auto-provision user account for this phone
             $user = User::create([
                 'name' => ($role === 'driver' ? 'Chauffeur ' : 'Customer ').substr($cleanPhone, -4),
@@ -364,21 +371,12 @@ class AuthController extends Controller
         }
 
         if ($user->role === 'driver') {
-            Driver::firstOrCreate(
-                ['phone' => $user->phone],
-                [
-                    'name' => $user->name,
-                    'avatar' => '👨🏽‍✈️',
-                    'vehicle_model' => 'Toyota Innova Crysta',
-                    'vehicle_plate' => 'WB 02 QX '.rand(1000, 9999),
-                    'fleet_category' => 'suv',
-                    'rating' => 4.90,
-                    'trips_count' => 0,
-                    'wallet_balance' => 0,
-                    'is_verified' => true,
-                    'is_online' => true,
-                ]
-            );
+            if (! Driver::where('phone', $user->phone)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No driver profile is linked to this account. Complete Driver Partner registration before signing in.',
+                ], 422);
+            }
         }
 
         Auth::login($user, true);
@@ -561,10 +559,15 @@ class AuthController extends Controller
             'photo_url' => 'nullable|string|max:500',
             'phone' => 'nullable|string|max:20',
             'password' => 'nullable|string|min:6',
+            'driving_licence_number' => 'nullable|string|max:50',
             'role' => 'nullable|string|in:customer,driver,admin',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
-            'driving_licence_number' => 'nullable|string|max:50',
+            'fleet_category' => 'nullable|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'seating_capacity' => 'nullable|integer|min:2|max:60',
+            'fuel_type' => 'nullable|string|in:Diesel,Petrol,EV,CNG',
+            'model_year' => 'nullable|integer|min:1950|max:'.(date('Y') + 1),
+            'rc_number' => 'nullable|string|max:60',
         ]);
 
         if (empty($validated['email']) && empty($validated['firebase_id']) && empty($validated['uid']) && empty($validated['id_token'])) {
@@ -600,10 +603,15 @@ class AuthController extends Controller
             'name' => 'nullable|string|max:100',
             'avatar' => 'nullable|string|max:500',
             'phone' => 'nullable|string|max:20',
+            'driving_licence_number' => 'nullable|string|max:50',
             'role' => 'nullable|string|in:customer,driver,admin',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
-            'driving_licence_number' => 'nullable|string|max:50',
+            'fleet_category' => 'nullable|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'seating_capacity' => 'nullable|integer|min:2|max:60',
+            'fuel_type' => 'nullable|string|in:Diesel,Petrol,EV,CNG',
+            'model_year' => 'nullable|integer|min:1950|max:'.(date('Y') + 1),
+            'rc_number' => 'nullable|string|max:60',
         ]);
 
         $result = $authService->authenticateWithClerk($validated);

@@ -2966,7 +2966,7 @@
                             </div>
                             <div style="min-width:0;">
                                 <h4 class="driver-name-display" style="font-size:16px; font-weight:800; color:var(--text-main); margin:0 0 4px;">
-                                    {{ $driverProfile->name ?? 'Ramesh Patil' }}
+                                    {{ $driverProfile->name ?? Auth::user()?->name ?? 'Driver' }}
                                 </h4>
                                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:5px;">
                                     <span class="admin-badge badge-success" style="font-size:10px;">VERIFIED PARTNER</span>
@@ -2998,11 +2998,11 @@
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Primary Vehicle</span>
-                                <span class="driver-details-value driver-vehicle-display">{{ $driverProfile->vehicle_model ?? 'Toyota Innova Crysta' }}</span>
+                                <span class="driver-details-value driver-vehicle-display">{{ $driverProfile->vehicle_model ?? 'Vehicle pending approval' }}</span>
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Registration Plate</span>
-                                <span class="driver-details-value driver-plate-display" style="font-family:monospace; color:var(--gold-dark);">{{ $driverProfile->vehicle_plate ?? 'MH 12 QX 4920' }}</span>
+                                <span class="driver-details-value driver-plate-display" style="font-family:monospace; color:var(--gold-dark);">{{ $driverProfile->vehicle_plate ?? 'Not registered' }}</span>
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Driving Licence No.</span>
@@ -3010,15 +3010,15 @@
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Fleet Category</span>
-                                <span class="driver-details-value driver-category-display" style="text-transform:uppercase;">{{ $driverProfile->fleet_category ?? 'SUV' }}</span>
+                                <span class="driver-details-value driver-category-display" style="text-transform:uppercase;">{{ $driverProfile->fleet_category ?? 'Not selected' }}</span>
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Operating Hub / City</span>
-                                <span class="driver-details-value driver-city-display">{{ $driverProfile->city ?? 'Pune & Mumbai Hub' }}</span>
+                                <span class="driver-details-value driver-city-display">{{ $driverProfile->city ?? 'Not set' }}</span>
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Rating &amp; Trips</span>
-                                <span class="driver-details-value" style="color:var(--gold-dark);">★{{ $driverProfile->rating ?? '4.90' }} <span style="color:var(--text-muted); font-weight:500;">({{ $driverProfile->trips_count ?? 840 }} Trips)</span></span>
+                                <span class="driver-details-value" style="color:var(--gold-dark);">★{{ $driverProfile->rating ?? '0.00' }} <span style="color:var(--text-muted); font-weight:500;">({{ $driverProfile->trips_count ?? 0 }} Trips)</span></span>
                             </div>
                             <div class="driver-details-row">
                                 <span class="driver-details-label">Payout Destination</span>
@@ -9226,8 +9226,8 @@
                         <input type="email" id="add-user-email" class="form-control" placeholder="user@example.com" required>
                     </div>
                     <div class="form-group">
-                        <label class="form-label" for="add-user-password">Initial Password</label>
-                        <input type="password" id="add-user-password" class="form-control" placeholder="Default: password123">
+                        <label class="form-label" for="add-user-password">Initial Password *</label>
+                        <input type="password" id="add-user-password" class="form-control" minlength="8" required placeholder="At least 8 characters">
                     </div>
                 </div>
 
@@ -9251,8 +9251,9 @@
                         <div class="form-group">
                             <label class="form-label" for="add-driver-category">Fleet Category</label>
                             <select id="add-driver-category" class="form-control">
+                                <option value="">Select category</option>
                                 <option value="sedan">Sedan (Dzire / Etios)</option>
-                                <option value="suv" selected>SUV (Innova / Ertiga)</option>
+                                <option value="suv">SUV</option>
                                 <option value="prime">Prime Sedan (City / Ciaz)</option>
                                 <option value="luxury">Luxury (BMW / Mercedes)</option>
                             </select>
@@ -9797,7 +9798,7 @@
                     <div class="form-group">
                         <label class="form-label" for="driver-new-veh-category">Fleet Class *</label>
                         <select id="driver-new-veh-category" class="form-control">
-                            <option value="suv" selected>Executive SUV</option>
+                            <option value="">Select class</option>
                             <option value="sedan">Comfort Sedan</option>
                             <option value="prime">Prime Sedan</option>
                             <option value="luxury">Luxury Class</option>
@@ -9806,7 +9807,7 @@
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="driver-new-veh-seats">Seats *</label>
-                        <input type="number" id="driver-new-veh-seats" class="form-control" value="6" min="2" max="60" required>
+                        <input type="number" id="driver-new-veh-seats" class="form-control" min="2" max="60" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="driver-new-veh-berths">Berths (If Fitted)</label>
@@ -9818,7 +9819,7 @@
                     <div class="form-group">
                         <label class="form-label" for="driver-new-veh-fuel">Fuel Type *</label>
                         <select id="driver-new-veh-fuel" class="form-control">
-                            <option value="Diesel" selected>Diesel</option>
+                            <option value="">Select fuel type</option>
                             <option value="Petrol">Petrol</option>
                             <option value="EV">Electric (EV)</option>
                             <option value="CNG">CNG</option>
@@ -9826,13 +9827,13 @@
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="driver-new-veh-year">Manufacturing Year *</label>
-                        <input type="text" id="driver-new-veh-year" class="form-control" value="2023" required>
+                        <input type="number" id="driver-new-veh-year" class="form-control" min="1950" max="{{ now()->year + 1 }}" required>
                     </div>
                 </div>
 
                 <div class="form-group" style="margin-bottom:14px;">
-                    <label class="form-label" for="driver-new-veh-rc">Registration Certificate (RC Number) *</label>
-                    <input type="text" id="driver-new-veh-rc" class="form-control" placeholder="e.g. RC-MH12-123456" required>
+                    <label class="form-label" for="driver-new-veh-rc">Registration Certificate (RC Number)</label>
+                    <input type="text" id="driver-new-veh-rc" class="form-control" placeholder="Enter the RC number">
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">
@@ -9880,11 +9881,11 @@
                 <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
                     <div class="form-group">
                         <label class="form-label" for="driver-edit-name">Full Name *</label>
-                        <input type="text" id="driver-edit-name" class="form-control" value="{{ $driverProfile->name ?? 'Ramesh Patil' }}" required>
+                        <input type="text" id="driver-edit-name" class="form-control" value="{{ Auth::user()?->name ?? '' }}" required>
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="driver-edit-phone">Phone Number *</label>
-                        <input type="text" id="driver-edit-phone" class="form-control" value="{{ $driverProfile->phone ?? '+91 98765 43210' }}" required>
+                        <input type="text" id="driver-edit-phone" class="form-control" value="{{ Auth::user()?->phone ?? '' }}" required>
                     </div>
                 </div>
 
@@ -9899,33 +9900,12 @@
                     </div>
                 </div>
 
-                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="driver-edit-model">Primary Vehicle Model *</label>
-                        <input type="text" id="driver-edit-model" class="form-control" value="{{ $driverProfile->vehicle_model ?? 'Toyota Innova Crysta' }}" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="driver-edit-plate">License Plate Number *</label>
-                        <input type="text" id="driver-edit-plate" class="form-control" value="{{ $driverProfile->vehicle_plate ?? 'MH 12 QX 4920' }}" style="text-transform:uppercase;" required>
-                    </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label class="form-label" for="driver-edit-city">Base Hub / City</label>
+                    <input type="text" id="driver-edit-city" class="form-control" value="{{ $driverProfile->city ?? '' }}" placeholder="Enter your operating city">
                 </div>
 
-                <div class="driver-modal-grid-2" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:16px;">
-                    <div class="form-group">
-                        <label class="form-label" for="driver-edit-category">Fleet Class *</label>
-                        <select id="driver-edit-category" class="form-control">
-                            <option value="suv" {{ strtolower($driverProfile->fleet_category ?? '') === 'suv' ? 'selected' : '' }}>Executive SUV</option>
-                            <option value="sedan" {{ strtolower($driverProfile->fleet_category ?? '') === 'sedan' ? 'selected' : '' }}>Comfort Sedan</option>
-                            <option value="prime" {{ strtolower($driverProfile->fleet_category ?? '') === 'prime' ? 'selected' : '' }}>Prime Sedan</option>
-                            <option value="luxury" {{ strtolower($driverProfile->fleet_category ?? '') === 'luxury' ? 'selected' : '' }}>Luxury Class</option>
-                            <option value="sleeper_van" {{ strtolower($driverProfile->fleet_category ?? '') === 'sleeper_van' ? 'selected' : '' }}>Sleeper Berth Van</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="driver-edit-city">Base Hub / City</label>
-                        <input type="text" id="driver-edit-city" class="form-control" value="{{ $driverProfile->city ?? 'Pune & Mumbai Hub' }}">
-                    </div>
-                </div>
+                <p style="font-size:11px; color:#64748b;">Vehicle details are locked after submission. To register or replace a vehicle, use the fleet section and submit it for admin approval.</p>
 
                 <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
                     <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('driver-edit-profile-modal')">Cancel</button>

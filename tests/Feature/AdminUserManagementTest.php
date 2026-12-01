@@ -72,6 +72,8 @@ class AdminUserManagementTest extends TestCase
         $this->assertDatabaseHas('drivers', [
             'vehicle_plate' => 'MH 14 CC 9999',
             'name' => 'Sanjay Manjrekar',
+            'is_verified' => false,
+            'is_online' => false,
         ]);
     }
 
@@ -152,13 +154,12 @@ class AdminUserManagementTest extends TestCase
             'role' => 'driver',
         ]);
 
-        $response->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('updated', 2);
+        $response->assertUnprocessable()
+            ->assertJsonPath('success', false);
 
         foreach ($users as $user) {
-            $this->assertDatabaseHas('users', ['id' => $user->id, 'role' => 'driver']);
-            $this->assertNotNull($user->fresh()->driverProfile());
+            $this->assertDatabaseHas('users', ['id' => $user->id, 'role' => 'customer']);
+            $this->assertNull($user->fresh()->driverProfile());
         }
     }
 
@@ -207,23 +208,15 @@ class AdminUserManagementTest extends TestCase
         $admin = User::where('role', 'admin')->firstOrFail();
         $user = User::where('role', 'customer')->firstOrFail();
 
-        // 1. Grant driver-level permission -> provisions verified Driver profile
+        // 1. Granting driver access without a submitted vehicle must be refused.
         $toDriver = $this->actingAs($admin)->patchJson("/api/admin/users/{$user->id}/role", [
             'role' => 'driver',
         ]);
-        $toDriver->assertStatus(200)
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('user.role', 'driver')
-            ->assertJsonPath('driver.is_verified', true);
+        $toDriver->assertUnprocessable()
+            ->assertJsonPath('success', false);
 
-        $this->assertDatabaseHas('users', ['id' => $user->id, 'role' => 'driver']);
-        $this->assertNotNull($user->fresh()->driverProfile());
-
-        // Promoted user can immediately access driver auction feed with can_bid = true
-        $this->actingAs($user->fresh())
-            ->getJson('/api/driver/auctions')
-            ->assertStatus(200)
-            ->assertJsonPath('can_bid', true);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'role' => 'customer']);
+        $this->assertNull($user->fresh()->driverProfile());
 
         // 2. Grant admin-level permission -> user can reach admin APIs
         $toAdmin = $this->actingAs($admin)->patchJson("/api/admin/users/{$user->id}/role", [

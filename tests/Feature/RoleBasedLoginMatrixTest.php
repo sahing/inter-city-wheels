@@ -212,6 +212,7 @@ class RoleBasedLoginMatrixTest extends TestCase
             'password' => 'mintedpass456',
             'vehicle_model' => 'Toyota Innova Crysta',
             'vehicle_plate' => 'WB 06 MN 4321',
+            'fleet_category' => 'suv',
         ])->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('user.role', 'driver');
@@ -219,6 +220,8 @@ class RoleBasedLoginMatrixTest extends TestCase
         $this->assertDatabaseHas('drivers', [
             'vehicle_plate' => 'WB 06 MN 4321',
             'vehicle_model' => 'Toyota Innova Crysta',
+            'is_verified' => false,
+            'is_online' => false,
         ]);
 
         $this->postJson('/logout')->assertStatus(200);

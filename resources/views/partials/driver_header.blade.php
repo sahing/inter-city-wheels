@@ -23,7 +23,7 @@
 
         <div class="driver-banner-info">
             <div class="driver-banner-name-row">
-                <span class="driver-banner-name driver-name-display">{{ $driverProfile->name ?? 'Ramesh Patil' }}</span>
+                <span class="driver-banner-name driver-name-display">{{ $driverProfile->name ?? Auth::user()?->name ?? 'Driver' }}</span>
                 <span class="admin-badge {{ $drvIsVerified ? 'badge-success' : 'badge-warning' }} driver-verified-pill">
                     {{ $drvIsVerified ? 'VERIFIED' : 'PENDING KYC' }}
                 </span>
@@ -42,9 +42,9 @@
             </div>
 
             <div class="driver-banner-meta">
-                <span class="driver-vehicle-display">{{ $driverProfile->vehicle_model ?? 'Toyota Innova Crysta' }}</span>
+                <span class="driver-vehicle-display">{{ $driverProfile->vehicle_model ?? 'Vehicle pending approval' }}</span>
                 <span class="driver-meta-sep" aria-hidden="true">&bull;</span>
-                <span class="driver-plate-code driver-plate-display">{{ $driverProfile->vehicle_plate ?? 'MH 12 QX 4920' }}</span>
+                <span class="driver-plate-code driver-plate-display">{{ $driverProfile->vehicle_plate ?? 'Not registered' }}</span>
             </div>
         </div>
     </div>

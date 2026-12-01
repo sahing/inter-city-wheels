@@ -17,6 +17,20 @@ class DriverProfileAndLayoutTest extends TestCase
         $this->seed();
     }
 
+    public function test_unverified_driver_cannot_go_online(): void
+    {
+        $driverUser = User::where('role', 'driver')->firstOrFail();
+        $driver = Driver::where('phone', $driverUser->phone)->firstOrFail();
+        $driver->update(['is_verified' => false, 'is_online' => false]);
+
+        $this->actingAs($driverUser)
+            ->postJson('/api/driver/toggle-online')
+            ->assertForbidden()
+            ->assertJsonPath('success', false);
+
+        $this->assertFalse($driver->fresh()->is_online);
+    }
+
     public function test_driver_can_get_and_update_profile()
     {
         $driverUser = User::where('role', 'driver')->first();
@@ -61,9 +75,6 @@ class DriverProfileAndLayoutTest extends TestCase
         $updatePayload = [
             'name' => 'Kishore K. Driver',
             'phone' => '+91 98300 99999',
-            'vehicle_model' => 'Toyota Innova Hycross',
-            'vehicle_plate' => 'WB 06 XY 9988',
-            'fleet_category' => 'prime',
             'driving_licence_number' => 'wb-0120180012345',
             'avatar' => '👨🏻‍✈️',
         ];
@@ -79,7 +90,7 @@ class DriverProfileAndLayoutTest extends TestCase
         $this->assertDatabaseHas('drivers', [
             'id' => $driver->id,
             'name' => 'Kishore K. Driver',
-            'vehicle_plate' => 'WB 06 XY 9988',
+            'vehicle_plate' => $driver->vehicle_plate,
             'driving_licence_number' => 'WB-0120180012345',
             'avatar' => '👨🏻‍✈️',
         ]);
@@ -89,6 +100,13 @@ class DriverProfileAndLayoutTest extends TestCase
             'name' => 'Kishore K. Driver',
             'phone' => '+91 98300 99999',
         ]);
+
+        $this->actingAs($driverUser)->postJson('/api/driver/profile', [
+            'vehicle_model' => 'Unapproved Vehicle Change',
+            'vehicle_plate' => 'WB 06 XY 9988',
+            'fleet_category' => 'prime',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['vehicle_model', 'vehicle_plate', 'fleet_category']);
     }
 
     public function test_driver_can_toggle_duty_online_status()
@@ -155,6 +173,8 @@ class DriverProfileAndLayoutTest extends TestCase
         $response->assertSee('id="driver-edit-profile-modal"', false);
         $response->assertSee('id="driver-edit-profile-form"', false);
         $response->assertSee('id="driver-edit-licence"', false);
+        $response->assertDontSee('id="driver-edit-model"', false);
+        $response->assertSee('submit it for admin approval', false);
         $response->assertSee('id="driver-payout-settings-form"', false);
         $response->assertSee('Save Profile Changes', false);
 
@@ -241,6 +261,7 @@ class DriverProfileAndLayoutTest extends TestCase
             'email' => 'arjun.dl@example.com',
             'phone' => '+91 98301 77889',
             'role' => 'driver',
+            'password' => 'driverpass123',
             'vehicle_model' => 'Honda City',
             'vehicle_plate' => 'WB 04 DL 1122',
             'fleet_category' => 'prime',
