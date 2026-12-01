@@ -11992,6 +11992,40 @@ td[data-booking-part].notif-part-highlight {
     grid-row: 3;
   }
 
+  #rental-form-roundtrip .rental-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px 10px;
+  }
+
+  #rental-form-roundtrip .rental-route-origin {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  #rental-form-roundtrip #rental-rt-swap-btn {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    width: 30px;
+    height: 30px;
+    margin: -2px 0;
+    border-color: #d6e2ec;
+    background: #f2f7fb;
+    transform: rotate(90deg);
+  }
+
+  #rental-form-roundtrip .rental-route-destination {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  #rental-form-roundtrip .rental-field-box {
+    min-width: 0;
+    max-width: none !important;
+  }
+
   #rental-form-oneway .rental-schedule-field {
     min-width: 0;
     max-width: none !important;

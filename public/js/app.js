@@ -2086,8 +2086,9 @@ window.swapRentalCities = function () {
     notifyCabRouteLocked();
     return;
   }
-  const fromInput = document.getElementById('rental-from-city');
-  const toInput = document.getElementById('rental-to-city');
+  const isRoundTrip = state.cab.tripType === 'roundtrip';
+  const fromInput = document.getElementById(isRoundTrip ? 'rental-rt-from' : 'rental-from-city');
+  const toInput = document.getElementById(isRoundTrip ? 'rental-rt-to' : 'rental-to-city');
   if (fromInput && toInput) {
     const tmp = fromInput.value;
     const tmpLat = fromInput.dataset?.lat;
@@ -2108,8 +2109,12 @@ window.swapRentalCities = function () {
       delete toInput.dataset.lat;
       delete toInput.dataset.lng;
     }
-    syncRentalFromCity(fromInput.value);
-    syncRentalToCity(toInput.value);
+    if (isRoundTrip) {
+      updateRentalRouteStats();
+    } else {
+      syncRentalFromCity(fromInput.value);
+      syncRentalToCity(toInput.value);
+    }
   }
 };
 

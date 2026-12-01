@@ -287,7 +287,7 @@
                     <!-- TAB B: ROUND TRIP -->
                     <div id="rental-form-roundtrip" class="rental-tab-panel" style="display:{{ $initialRentalType === 'roundtrip' ? 'block' : 'none' }};">
                         <div class="rental-form-grid">
-                            <div class="rental-field-box">
+                            <div class="rental-field-box rental-route-origin">
                                 <label class="rental-field-label" for="rental-rt-from">FROM</label>
                                 <div class="rental-input-wrap">
                                     <span class="material-symbols-outlined rental-input-icon">search</span>
@@ -301,7 +301,10 @@
                                     <div id="dropdown-rental-rt-from" class="city-picker-dropdown" style="display:none;"></div>
                                 </div>
                             </div>
-                            <div class="rental-field-box">
+                            <button type="button" id="rental-rt-swap-btn" class="rental-swap-btn" title="Swap Route Direction" aria-label="Swap pickup and destination cities" onclick="swapRentalCities()">
+                                <span class="material-symbols-outlined" style="font-size:20px;">swap_horiz</span>
+                            </button>
+                            <div class="rental-field-box rental-route-destination">
                                 <label class="rental-field-label" for="rental-rt-to">TO</label>
                                 <div class="rental-input-wrap">
                                     <span class="material-symbols-outlined rental-input-icon">search</span>
