@@ -2,6 +2,7 @@
 
 use App\Models\GeoPlaceCache;
 use App\Models\GeoRouteCache;
+use App\Models\LocationSearchRequest;
 use App\Services\BiddingService;
 use App\Services\GeoCacheService;
 use Illuminate\Foundation\Inspiring;
@@ -15,8 +16,8 @@ Artisan::command('inspire', function () {
 
 Artisan::command('geo:prune-cache', function (GeoCacheService $cache) {
     $pruned = $cache->prune();
-    $this->info("Pruned {$pruned['routes']} expired route(s) and {$pruned['places']} expired place(s).");
-})->purpose('Delete expired OpenStreetMap route/place cache rows');
+    $this->info("Pruned {$pruned['routes']} expired route(s), {$pruned['places']} expired place(s), and {$pruned['searches']} expired failed search(es).");
+})->purpose('Delete expired OpenStreetMap and location search cache rows');
 
 Artisan::command('geo:cache-stats', function () {
     $this->table(
@@ -34,9 +35,18 @@ Artisan::command('geo:cache-stats', function () {
                 GeoPlaceCache::whereNotNull('expires_at')->where('expires_at', '<', now())->count(),
                 (int) GeoPlaceCache::sum('hits'),
             ],
+            [
+                'failed searches',
+                LocationSearchRequest::where('status', 'unresolved')->count(),
+                LocationSearchRequest::where('status', 'unresolved')
+                    ->whereNotNull('last_geocode_attempt_at')
+                    ->where('last_geocode_attempt_at', '<', now()->subHours(max(1, (int) config('services.osm.negative_cache_hours', 24))))
+                    ->count(),
+                (int) LocationSearchRequest::sum('cache_hits'),
+            ],
         ]
     );
-})->purpose('Show how many OSM routes and places are cached');
+})->purpose('Show OSM route, place, and failed search cache statistics');
 
 Artisan::command('firebase:check', function () {
     $apiKey = trim((string) config('services.firebase.api_key'));

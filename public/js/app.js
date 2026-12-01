@@ -1314,6 +1314,7 @@ window.handleCityPickerInput = function (inputId, val) {
     return;
   }
   currentPickerInputId = inputId;
+  locationSearchSeqByInput[inputId] = (locationSearchSeqByInput[inputId] || 0) + 1;
 
   // Typing invalidates coordinates captured from an earlier suggestion, so a
   // stale pair can never price a different city.
@@ -1328,6 +1329,8 @@ window.handleCityPickerInput = function (inputId, val) {
   // Debounced server search: long enough that the geocoder is asked once per
   // pause rather than once per keystroke.
   clearTimeout(citySearchDebounceTimer);
+  const clean = (val || '').split(',')[0].trim();
+  if (clean.length < 3) return;
   citySearchDebounceTimer = setTimeout(() => {
     fetchLocationsFromServer(inputId, val);
   }, 400);
@@ -1391,7 +1394,7 @@ function fetchLocationsFromServer(inputId, val) {
       if (data && data.request_id != null && String(data.request_id) !== String(searchSeq)) return;
       if (data && data.success && Array.isArray(data.locations)) {
         const hasActionableResult = data.locations.some(loc => !loc.needs_geocode);
-        if (cacheKey.length >= 2 && hasActionableResult) {
+        if (cacheKey.length >= 3 && (hasActionableResult || data.locations.length > 0)) {
           locationSearchCache.set(cacheKey, data.locations);
         }
         rememberClientLocations(data.locations);
@@ -1458,8 +1461,8 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
   if (uniqueList.length > 0) {
     const activeInputVal = (document.getElementById(inputId)?.value || '').split(',')[0].toLowerCase().trim();
     html += uniqueList.map(l => {
-      const safeName = (l.name || '').replace(/'/g, "\\'");
-      const safeState = (l.state || '').replace(/'/g, "\\'");
+      const locationName = String(l.name || '');
+      const locationState = String(l.state || '');
       const isSelected = activeInputVal !== '' && (l.name || '').toLowerCase().trim() === activeInputVal;
       const numericLat = Number(l.latitude);
       const numericLng = Number(l.longitude);
@@ -1486,19 +1489,32 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
 
       return `
         <div class="city-picker-item${isSelected ? ' highlighted' : ''}" ${hasCoords
-          ? `onmousedown="event.preventDefault(); selectCityFromPicker('${inputId}', '${safeName}', '${safeState}', ${numericLat}, ${numericLng}, { fromPointer: true })"`
+          ? `data-select-city="true" data-city-name="${escapeLocationHtml(locationName)}" data-city-state="${escapeLocationHtml(locationState)}" data-city-lat="${numericLat}" data-city-lng="${numericLng}"`
           : 'style="opacity:.55; cursor:not-allowed;" title="No coordinates for this place — type a nearby town or city"'}>
           <div class="city-picker-item-main">
             <span class="material-symbols-outlined" style="font-size:16px; color:${l.is_custom ? '#f59e0b' : '#64748b'};">${icon}</span>
             <div>
-              <span class="city-picker-item-name">${l.name}</span>
-              <span class="city-picker-item-state">${l.state ? `(${l.state})` : ''}</span>
+              <span class="city-picker-item-name">${escapeLocationHtml(locationName)}</span>
+              <span class="city-picker-item-state">${locationState ? `(${escapeLocationHtml(locationState)})` : ''}</span>
             </div>
           </div>
-          ${badgeHtml}
+          ${l.airport_code ? `<span class="city-picker-item-badge" style="background:#e0f2fe; color:#0284c7;">${escapeLocationHtml(l.airport_code)}</span>` : badgeHtml}
         </div>
       `;
     }).join('');
+
+    const unresolvedLocation = uniqueList.find(location => location.needs_geocode);
+    if (unresolvedLocation && cleanFilter.length >= 3) {
+      const requestQuery = (filterText || '').split(',')[0].trim();
+      html += `
+        <div class="city-picker-request-row">
+          <span>Can't find this location?</span>
+          <button type="button" class="city-picker-request-btn" data-request-query="${escapeLocationHtml(requestQuery)}">
+            Request it from our team
+          </button>
+        </div>
+      `;
+    }
   }
 
   // The server already returns the typed text as a "custom" entry, with real
@@ -1506,11 +1522,69 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
   // default city would price an unknown place as that city, so it is gone.
 
   if (!html) {
-    html = `<div style="padding:10px 12px; font-size:12px; color:#94a3b8; text-align:center;">No locations found for "${filterText}"</div>`;
+    html = `<div style="padding:10px 12px; font-size:12px; color:#94a3b8; text-align:center;">No locations found for "${escapeLocationHtml(filterText)}"</div>`;
   }
 
   dropdown.innerHTML = html;
   dropdown.style.display = 'block';
+  dropdown.querySelectorAll('.city-picker-item[data-select-city="true"]').forEach(item => {
+    item.addEventListener('mousedown', event => {
+      event.preventDefault();
+      selectCityFromPicker(
+        inputId,
+        item.dataset.cityName,
+        item.dataset.cityState,
+        Number(item.dataset.cityLat),
+        Number(item.dataset.cityLng),
+        { fromPointer: true }
+      );
+    });
+  });
+  const requestButton = dropdown.querySelector('.city-picker-request-btn');
+  if (requestButton) {
+    requestButton.addEventListener('mousedown', event => event.preventDefault());
+    requestButton.addEventListener('click', () => requestMissingLocation(inputId, requestButton));
+  }
+}
+
+function escapeLocationHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function requestMissingLocation(inputId, button) {
+  const query = button.dataset.requestQuery || '';
+  if (query.length < 3) return;
+
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/locations/requests', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+      },
+      body: JSON.stringify({ query }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      showToast(data?.message || 'Could not send this location request.', 'warning');
+      button.disabled = false;
+      return;
+    }
+
+    button.textContent = 'Request sent';
+    showToast(data.message, 'success');
+  } catch (error) {
+    console.error('Location request error:', error);
+    button.disabled = false;
+    showToast('Network error while sending the location request.', 'warning');
+  }
 }
 
 const NEXT_BOOKING_FIELD_MAP = {
@@ -5315,6 +5389,9 @@ window.switchAdminSection = function (sectionId) {
   // Load the coupon register the first time it is opened.
   if (sectionId === 'coupons' && typeof window.loadAdminCoupons === 'function') {
     window.loadAdminCoupons();
+  }
+  if (sectionId === 'locations' && typeof window.refreshLocationSearchRequests === 'function') {
+    window.refreshLocationSearchRequests();
   }
 
   // 4. On mobile, automatically close sidebar after choosing item
@@ -10479,6 +10556,10 @@ window.toggleAddDriverFields = function (role) {
   if (group) {
     group.style.display = (role === 'driver') ? 'block' : 'none';
   }
+  ['add-driver-vehicle-model', 'add-driver-vehicle-plate', 'add-driver-category'].forEach((id) => {
+    const field = document.getElementById(id);
+    if (field) field.required = role === 'driver';
+  });
 };
 
 window.submitAddUser = async function (e) {
@@ -10490,7 +10571,7 @@ window.submitAddUser = async function (e) {
     email: document.getElementById('add-user-email').value.trim(),
     phone: document.getElementById('add-user-phone').value.trim(),
     role: document.getElementById('add-user-role').value,
-    password: document.getElementById('add-user-password').value || 'password123',
+    password: document.getElementById('add-user-password').value,
     vehicle_model: document.getElementById('add-driver-vehicle-model')?.value.trim() || null,
     vehicle_plate: document.getElementById('add-driver-vehicle-plate')?.value.trim() || null,
     fleet_category: document.getElementById('add-driver-category')?.value || null,
@@ -10728,13 +10809,14 @@ window.openEditUserFromView = function () {
 // ========================================================
 const getAdminCsrfToken = () => document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-window.openAddLocationModal = function () {
-  document.getElementById('admin-location-modal-title').textContent = 'Add Service Location';
+window.openAddLocationModal = function (requestId = '', requestedName = '') {
+  document.getElementById('admin-location-modal-title').textContent = requestId ? 'Add Requested Service Location' : 'Add Service Location';
   document.getElementById('admin-loc-id').value = '';
-  document.getElementById('admin-loc-name').value = '';
+  document.getElementById('admin-location-request-id').value = requestId || '';
+  document.getElementById('admin-loc-name').value = requestedName || '';
   document.getElementById('admin-loc-state').value = '';
-  document.getElementById('admin-loc-lat').value = '18.5204';
-  document.getElementById('admin-loc-lng').value = '73.8567';
+  document.getElementById('admin-loc-lat').value = requestId ? '' : '18.5204';
+  document.getElementById('admin-loc-lng').value = requestId ? '' : '73.8567';
   document.getElementById('admin-loc-airport').value = '';
   document.getElementById('admin-loc-has-airport').checked = true;
   document.getElementById('admin-loc-active').checked = true;
@@ -10752,6 +10834,7 @@ window.openEditLocationModal = async function (id) {
     const loc = data.location;
     document.getElementById('admin-location-modal-title').textContent = `Edit Location: ${loc.name}`;
     document.getElementById('admin-loc-id').value = loc.id;
+    document.getElementById('admin-location-request-id').value = '';
     document.getElementById('admin-loc-name').value = loc.name;
     document.getElementById('admin-loc-state').value = loc.state;
     document.getElementById('admin-loc-lat').value = loc.latitude;
@@ -10771,6 +10854,7 @@ window.openEditLocationModal = async function (id) {
 window.saveAdminLocation = async function (e) {
   e.preventDefault();
   const id = document.getElementById('admin-loc-id').value;
+  const searchRequestId = document.getElementById('admin-location-request-id').value;
   const isEdit = Boolean(id);
 
   const payload = {
@@ -10783,7 +10867,9 @@ window.saveAdminLocation = async function (e) {
     is_active: document.getElementById('admin-loc-active').checked,
   };
 
-  const url = isEdit ? `/api/admin/locations/${id}` : '/api/admin/locations';
+  const url = isEdit
+    ? `/api/admin/locations/${id}`
+    : (searchRequestId ? `/api/admin/location-search-requests/${searchRequestId}/resolve` : '/api/admin/locations');
   const method = isEdit ? 'PUT' : 'POST';
 
   try {
@@ -10802,8 +10888,9 @@ window.saveAdminLocation = async function (e) {
       closeModal('admin-location-modal');
       const loc = data.location;
       if (loc) {
-        if (isEdit) {
-          const row = document.getElementById(`admin-loc-row-${loc.id}`);
+        const existingLocationRow = document.getElementById(`admin-loc-row-${loc.id}`);
+        if (isEdit || existingLocationRow) {
+          const row = existingLocationRow;
           if (row) {
             row.dataset.search = `${loc.name} ${loc.state} ${loc.airport_code || ''}`.toLowerCase();
             row.cells[0].innerHTML = `<strong>${loc.name}</strong>`;
@@ -10845,6 +10932,10 @@ window.saveAdminLocation = async function (e) {
 
         // Sync portal dropdowns and memory with updated/new locations
         await window.syncAllLocationDropdowns();
+        locationSearchCache.clear();
+        if (typeof window.refreshLocationSearchRequests === 'function') {
+          await window.refreshLocationSearchRequests();
+        }
         if (typeof window.refreshDiscoveredLocations === 'function') {
           await window.refreshDiscoveredLocations();
         }
@@ -10929,6 +11020,104 @@ function updateDiscoveredPendingBadge(items) {
   pendingBadge.textContent = count;
   pendingBadge.style.display = count > 0 ? 'inline-block' : 'none';
 }
+
+function updateLocationSearchRequestBadge(items) {
+  const badge = document.getElementById('admin-badge-location-requests');
+  if (!badge) return;
+  const pending = Array.isArray(items) ? items.filter(item => item.status === 'pending').length : 0;
+  badge.textContent = pending;
+  badge.style.display = pending > 0 ? 'inline-block' : 'none';
+}
+
+function renderLocationSearchRequests(items) {
+  const tbody = document.getElementById('admin-location-search-requests-tbody');
+  if (!tbody) return;
+
+  if (!Array.isArray(items) || items.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:18px; color:#94a3b8;">No unresolved customer searches.</td></tr>';
+    updateLocationSearchRequestBadge([]);
+    return;
+  }
+
+  tbody.innerHTML = items.map(item => {
+    const status = item.status || 'unresolved';
+    const statusStyle = status === 'pending'
+      ? 'background:#fef3c7; color:#b45309;'
+      : (status === 'resolved' ? 'background:#dcfce7; color:#15803d;' : 'background:#e0f2fe; color:#0369a1;');
+    const statusLabel = status === 'pending'
+      ? 'Customer requested'
+      : (status === 'resolved' ? 'Added to service locations' : 'Not found');
+    const lastSearched = item.last_seen_at ? new Date(item.last_seen_at).toLocaleString() : '—';
+    const action = status === 'resolved'
+      ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditLocationModal(${Number(item.service_location_id)})">Edit Location</button>`
+      : `<div class="admin-action-btn-group" style="justify-content:flex-end; gap:6px;">
+           <button type="button" class="btn btn-sm btn-primary location-search-add-btn" data-request-id="${Number(item.id)}" data-request-query="${escapeLocationHtml(item.query)}">Add Location</button>
+           <button type="button" class="btn btn-sm btn-outline location-search-dismiss-btn" data-request-id="${Number(item.id)}">Dismiss</button>
+         </div>`;
+
+    return `<tr id="admin-location-search-request-${Number(item.id)}">
+      <td><strong>${escapeLocationHtml(item.query)}</strong></td>
+      <td><span class="admin-badge" style="${statusStyle}">${statusLabel}</span></td>
+      <td>${Number(item.search_count || 0)} API misses / ${Number(item.cache_hits || 0)} cached / ${Number(item.request_count || 0)} requests</td>
+      <td>${escapeLocationHtml(lastSearched)}</td>
+      <td style="text-align:right;">${action}</td>
+    </tr>`;
+  }).join('');
+
+  tbody.querySelectorAll('.location-search-add-btn').forEach(button => {
+    button.addEventListener('click', () => window.openAddLocationModal(
+      button.dataset.requestId,
+      button.dataset.requestQuery
+    ));
+  });
+  tbody.querySelectorAll('.location-search-dismiss-btn').forEach(button => {
+    button.addEventListener('click', () => window.dismissLocationSearchRequest(button.dataset.requestId, button));
+  });
+  updateLocationSearchRequestBadge(items);
+}
+
+window.refreshLocationSearchRequests = async function () {
+  try {
+    const response = await fetch('/api/admin/location-search-requests', {
+      headers: { 'Accept': 'application/json' },
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      showToast(data?.message || 'Could not load customer location searches.', 'warning');
+      return;
+    }
+    renderLocationSearchRequests(data.location_search_requests || []);
+  } catch (error) {
+    console.error('Failed to refresh customer location searches:', error);
+    showToast('Network error while loading customer location searches.', 'warning');
+  }
+};
+
+window.dismissLocationSearchRequest = async function (id, button) {
+  if (!window.confirm('Dismiss this unresolved location search?')) return;
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(`/api/admin/location-search-requests/${id}/dismiss`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      showToast(data?.message || 'Could not dismiss this location search.', 'danger');
+      if (button) button.disabled = false;
+      return;
+    }
+    showToast(data.message, 'info');
+    await window.refreshLocationSearchRequests();
+  } catch (error) {
+    console.error('Dismiss location search error:', error);
+    showToast('Network error while dismissing this location search.', 'warning');
+    if (button) button.disabled = false;
+  }
+};
 
 function renderDiscoveredCitiesTable(items) {
   const tbody = document.getElementById('admin-discovered-cities-tbody');
@@ -13831,25 +14020,25 @@ window.saveAdminVehicle = async function (e) {
 };
 
 window.approveDriverVehicle = async function (id) {
-      try {
-        const res = await fetch(`/ api / admin / vehicles / ${ id }/approve`, {
-            method: 'POST',
-              headers: {
-              'Accept': 'application/json',
-                'X-CSRF-TOKEN': getAdminCsrfToken()
-            }
-          });
-          const data = await res.json();
-          if (data.success) {
-            showToast(data.message, 'success');
-            updateVehicleRowStatusInDOM(id, 'Approved');
-          } else {
-            showToast(data.message || 'Failed to approve vehicle.', 'danger');
-          }
-        } catch (err) {
-          showToast('Failed to approve vehicle.', 'warning');
-        }
-      };
+  try {
+    const res = await fetch(`/api/admin/vehicles/${id}/approve`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      }
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message, 'success');
+      updateVehicleRowStatusInDOM(id, 'Approved');
+    } else {
+      showToast(data.message || 'Failed to approve vehicle.', 'danger');
+    }
+  } catch (err) {
+    showToast('Failed to approve vehicle.', 'warning');
+  }
+};
 
       window.rejectDriverVehicle = async function (id) {
         const reason = prompt('Please specify the reason for rejection (e.g. Invalid RC or expired fitness certificate):', 'Expired commercial taxi fitness certificate');
@@ -14802,9 +14991,6 @@ window.approveDriverVehicle = async function (id) {
           phone: document.getElementById('driver-edit-phone')?.value.trim(),
           email: document.getElementById('driver-edit-email')?.value.trim() || undefined,
           avatar: document.getElementById('driver-edit-avatar')?.value.trim() || '👨🏽‍✈️',
-          vehicle_model: document.getElementById('driver-edit-model')?.value.trim(),
-          vehicle_plate: document.getElementById('driver-edit-plate')?.value.trim().toUpperCase(),
-          fleet_category: document.getElementById('driver-edit-category')?.value,
           city: document.getElementById('driver-edit-city')?.value.trim(),
         };
 

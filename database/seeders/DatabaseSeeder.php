@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\AirportHub;
 use App\Models\BerthRoute;
 use App\Models\Booking;
+use App\Models\BookingTypeCarRate;
 use App\Models\CarType;
 use App\Models\Coupon;
 use App\Models\Driver;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Models\WorkflowStage;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class DatabaseSeeder extends Seeder
 {
@@ -59,14 +61,16 @@ class DatabaseSeeder extends Seeder
             RouteFare::firstOrCreate(['from_city' => $r['from_city'], 'to_city' => $r['to_city']], $r);
         }
 
-        // 2. Seed Verified Drivers
-        $drivers = [
-            ['name' => 'Ramesh Patil', 'phone' => '+91 98220 11920', 'avatar' => '👨🏽‍✈️', 'vehicle_model' => 'Toyota Innova Crysta (White)', 'vehicle_plate' => 'MH 12 QX 4920', 'fleet_category' => 'suv', 'rating' => 4.90, 'trips_count' => 840, 'wallet_balance' => 14500.00],
-            ['name' => 'Ajay Solanki', 'phone' => '+91 98221 44821', 'avatar' => '🧔🏻‍♂️', 'vehicle_model' => 'Maruti Ertiga Hybrid (Silver)', 'vehicle_plate' => 'MH 14 BT 8812', 'fleet_category' => 'suv', 'rating' => 4.80, 'trips_count' => 512, 'wallet_balance' => 8200.00],
-            ['name' => 'Vikram Deshmukh', 'phone' => '+91 98222 77319', 'avatar' => '👨🏻‍🦱', 'vehicle_model' => 'Honda City ZX (Golden Sand)', 'vehicle_plate' => 'MH 02 CK 1009', 'fleet_category' => 'prime', 'rating' => 4.95, 'trips_count' => 1240, 'wallet_balance' => 22000.00],
-        ];
-        foreach ($drivers as $d) {
-            Driver::firstOrCreate(['vehicle_plate' => $d['vehicle_plate']], $d);
+        // Demo drivers and the regional synthetic fleet are not production supply.
+        if (config('demo.enabled')) {
+            $drivers = [
+                ['name' => 'Ramesh Patil', 'phone' => '+91 98220 11920', 'avatar' => '👨🏽‍✈️', 'vehicle_model' => 'Toyota Innova Crysta (White)', 'vehicle_plate' => 'MH 12 QX 4920', 'fleet_category' => 'suv', 'rating' => 4.90, 'trips_count' => 840, 'wallet_balance' => 14500.00],
+                ['name' => 'Ajay Solanki', 'phone' => '+91 98221 44821', 'avatar' => '🧔🏻‍♂️', 'vehicle_model' => 'Maruti Ertiga Hybrid (Silver)', 'vehicle_plate' => 'MH 14 BT 8812', 'fleet_category' => 'suv', 'rating' => 4.80, 'trips_count' => 512, 'wallet_balance' => 8200.00],
+                ['name' => 'Vikram Deshmukh', 'phone' => '+91 98222 77319', 'avatar' => '👨🏻‍🦱', 'vehicle_model' => 'Honda City ZX (Golden Sand)', 'vehicle_plate' => 'MH 02 CK 1009', 'fleet_category' => 'prime', 'rating' => 4.95, 'trips_count' => 1240, 'wallet_balance' => 22000.00],
+            ];
+            foreach ($drivers as $d) {
+                Driver::firstOrCreate(['vehicle_plate' => $d['vehicle_plate']], $d);
+            }
         }
 
         // 3. Seed Seat Layouts (Volvo Sleeper Coach from screen.png)
@@ -343,67 +347,69 @@ class DatabaseSeeder extends Seeder
             SeatLayout::firstOrCreate(['coach_code' => $vb['coach_code'], 'berth_number' => $vb['berth_number']], $vb);
         }
 
-        // 11. Seed Driver Vehicles (Driver Listed Vehicles & Pending Approvals)
-        $ramesh = Driver::first();
-        DriverVehicle::firstOrCreate(
-            ['vehicle_plate' => 'MH 12 QX 4920'],
-            [
-                'driver_id' => $ramesh ? $ramesh->id : null,
-                'driver_name' => 'Ramesh Patil',
-                'driver_phone' => '+91 98220 11920',
-                'vehicle_model' => 'Toyota Innova Crysta (White)',
-                'fleet_category' => 'suv',
-                'seating_capacity' => 7,
-                'berth_capacity' => 0,
-                'coach_code' => null,
-                'fuel_type' => 'Diesel',
-                'model_year' => '2023',
-                'rc_number' => 'RC-MH12-984129',
-                'status' => 'Approved',
-                'admin_notes' => 'Verified commercial taxi permit and fastag active.',
-                'is_active' => true,
-            ]
-        );
+        // 11. Demo vehicle records are not production fleet or approval data.
+        if (config('demo.enabled')) {
+            $ramesh = Driver::first();
+            DriverVehicle::firstOrCreate(
+                ['vehicle_plate' => 'MH 12 QX 4920'],
+                [
+                    'driver_id' => $ramesh ? $ramesh->id : null,
+                    'driver_name' => 'Ramesh Patil',
+                    'driver_phone' => '+91 98220 11920',
+                    'vehicle_model' => 'Toyota Innova Crysta (White)',
+                    'fleet_category' => 'suv',
+                    'seating_capacity' => 7,
+                    'berth_capacity' => 0,
+                    'coach_code' => null,
+                    'fuel_type' => 'Diesel',
+                    'model_year' => '2023',
+                    'rc_number' => 'RC-MH12-984129',
+                    'status' => 'Approved',
+                    'admin_notes' => 'Verified commercial taxi permit and fastag active.',
+                    'is_active' => true,
+                ]
+            );
 
-        DriverVehicle::firstOrCreate(
-            ['vehicle_plate' => 'MH 12 TS 9901'],
-            [
-                'driver_id' => $ramesh ? $ramesh->id : null,
-                'driver_name' => 'Suniel Jadhav',
-                'driver_phone' => '+91 98225 33412',
-                'vehicle_model' => 'Toyota Fortuner 4x4 (Black)',
-                'fleet_category' => 'luxury',
-                'seating_capacity' => 7,
-                'berth_capacity' => 0,
-                'coach_code' => null,
-                'fuel_type' => 'Diesel',
-                'model_year' => '2024',
-                'rc_number' => 'RC-MH12-110022',
-                'status' => 'Pending',
-                'admin_notes' => 'Uploaded RC copy and insurance certificate pending physical inspection.',
-                'is_active' => false,
-            ]
-        );
+            DriverVehicle::firstOrCreate(
+                ['vehicle_plate' => 'MH 12 TS 9901'],
+                [
+                    'driver_id' => $ramesh ? $ramesh->id : null,
+                    'driver_name' => 'Suniel Jadhav',
+                    'driver_phone' => '+91 98225 33412',
+                    'vehicle_model' => 'Toyota Fortuner 4x4 (Black)',
+                    'fleet_category' => 'luxury',
+                    'seating_capacity' => 7,
+                    'berth_capacity' => 0,
+                    'coach_code' => null,
+                    'fuel_type' => 'Diesel',
+                    'model_year' => '2024',
+                    'rc_number' => 'RC-MH12-110022',
+                    'status' => 'Pending',
+                    'admin_notes' => 'Uploaded RC copy and insurance certificate pending physical inspection.',
+                    'is_active' => false,
+                ]
+            );
 
-        DriverVehicle::firstOrCreate(
-            ['vehicle_plate' => 'MH 14 CL 7720'],
-            [
-                'driver_id' => null,
-                'driver_name' => 'Manoj Kumar',
-                'driver_phone' => '+91 98900 12345',
-                'vehicle_model' => 'Force Urbania Berth Van (Executive)',
-                'fleet_category' => 'sleeper_van',
-                'seating_capacity' => 9,
-                'berth_capacity' => 7,
-                'coach_code' => '5510',
-                'fuel_type' => 'Diesel',
-                'model_year' => '2023',
-                'rc_number' => 'RC-MH14-883921',
-                'status' => 'Pending',
-                'admin_notes' => '7 sleeper berths fitted. Pending berth safety certificate check.',
-                'is_active' => false,
-            ]
-        );
+            DriverVehicle::firstOrCreate(
+                ['vehicle_plate' => 'MH 14 CL 7720'],
+                [
+                    'driver_id' => null,
+                    'driver_name' => 'Manoj Kumar',
+                    'driver_phone' => '+91 98900 12345',
+                    'vehicle_model' => 'Force Urbania Berth Van (Executive)',
+                    'fleet_category' => 'sleeper_van',
+                    'seating_capacity' => 9,
+                    'berth_capacity' => 7,
+                    'coach_code' => '5510',
+                    'fuel_type' => 'Diesel',
+                    'model_year' => '2023',
+                    'rc_number' => 'RC-MH14-883921',
+                    'status' => 'Pending',
+                    'admin_notes' => '7 sleeper berths fitted. Pending berth safety certificate check.',
+                    'is_active' => false,
+                ]
+            );
+        }
 
         // 12. Seed Platform Settings (Policy URLs & Feature Toggles)
         PlatformSetting::set('privacy_policy_url', '/privacy-policy');
@@ -650,8 +656,8 @@ class DatabaseSeeder extends Seeder
         ];
         foreach ($carTypes as $ct) {
             $carType = CarType::firstOrCreate(['category_key' => $ct['category_key']], $ct);
-            if (\Illuminate\Support\Facades\Schema::hasTable('booking_type_car_rates')) {
-                \App\Models\BookingTypeCarRate::firstOrCreate(
+            if (Schema::hasTable('booking_type_car_rates')) {
+                BookingTypeCarRate::firstOrCreate(
                     [
                         'booking_type' => 'oneway',
                         'car_type_id' => $carType->id,
@@ -667,7 +673,9 @@ class DatabaseSeeder extends Seeder
             }
         }
 
-        // 16. Seed Regional Fleet Scale-Out (100 partner drivers / 500 cars with amenities)
-        $this->call(FleetSeeder::class);
+        // The synthetic regional fleet is demo content, not production supply.
+        if (config('demo.enabled')) {
+            $this->call(FleetSeeder::class);
+        }
     }
 }

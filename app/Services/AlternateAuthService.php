@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Driver;
+use App\Models\DriverVehicle;
+use App\Models\PlatformSetting;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -19,8 +21,8 @@ class AlternateAuthService
     {
         $firebaseConfig = config('services.firebase');
         $clerkConfig = config('services.clerk');
-        $clerkPub = \App\Models\PlatformSetting::get('clerk_publishable_key') ?: ($clerkConfig['publishable_key'] ?? '');
-        $clerkEnabled = (\App\Models\PlatformSetting::get('clerk_login_enabled', '0') ?? '0') === '1';
+        $clerkPub = PlatformSetting::get('clerk_publishable_key') ?: ($clerkConfig['publishable_key'] ?? '');
+        $clerkEnabled = (PlatformSetting::get('clerk_login_enabled', '0') ?? '0') === '1';
 
         $isFirebaseConfigured = ! empty($firebaseConfig['api_key']) && ! empty($firebaseConfig['project_id']);
         $isClerkConfigured = ! empty($clerkPub);
@@ -132,6 +134,12 @@ class AlternateAuthService
             'password' => $payload['password'] ?? null,
             'vehicle_model' => $payload['vehicle_model'] ?? null,
             'vehicle_plate' => $payload['vehicle_plate'] ?? null,
+            'fleet_category' => $payload['fleet_category'] ?? null,
+            'seating_capacity' => $payload['seating_capacity'] ?? null,
+            'fuel_type' => $payload['fuel_type'] ?? null,
+            'model_year' => $payload['model_year'] ?? null,
+            'rc_number' => $payload['rc_number'] ?? null,
+            'driving_licence_number' => $payload['driving_licence_number'] ?? null,
         ]);
     }
 
@@ -466,7 +474,7 @@ class AlternateAuthService
         $avatar = ! empty($payload['avatar']) ? $payload['avatar'] : ($role === 'driver' ? '👨🏽‍✈️' : '👤');
 
         // Optional Clerk backend verification if secret key is configured
-        $secretKey = \App\Models\PlatformSetting::get('clerk_secret_key') ?: config('services.clerk.secret_key');
+        $secretKey = PlatformSetting::get('clerk_secret_key') ?: config('services.clerk.secret_key');
         if (! empty($payload['session_id']) && ! empty($secretKey) && ! app()->environment('testing')) {
             try {
                 $clerkRes = Http::withToken($secretKey)
@@ -493,6 +501,12 @@ class AlternateAuthService
             'avatar' => $avatar,
             'vehicle_model' => $payload['vehicle_model'] ?? null,
             'vehicle_plate' => $payload['vehicle_plate'] ?? null,
+            'fleet_category' => $payload['fleet_category'] ?? null,
+            'seating_capacity' => $payload['seating_capacity'] ?? null,
+            'fuel_type' => $payload['fuel_type'] ?? null,
+            'model_year' => $payload['model_year'] ?? null,
+            'rc_number' => $payload['rc_number'] ?? null,
+            'driving_licence_number' => $payload['driving_licence_number'] ?? null,
         ]);
     }
 
@@ -523,6 +537,13 @@ class AlternateAuthService
         }
 
         if ($user) {
+            if ($user->role === 'driver' && ! Driver::where('phone', $user->phone)->exists()) {
+                return [
+                    'success' => false,
+                    'message' => 'No driver profile is linked to this account. Complete Driver Partner registration before signing in.',
+                ];
+            }
+
             // Update auth provider information if not linked
             $user->auth_provider = $provider;
             if ($provider === 'firebase' && empty($user->firebase_id)) {
@@ -547,8 +568,50 @@ class AlternateAuthService
         } else {
             // Auto-provision new user in local database with usable credentials
             $role = $userData['role'];
-            $phone = $userData['phone'] ?? '+91 '.rand(7000000000, 9999999999);
-            $rawPassword = ! empty($userData['password']) ? trim($userData['password']) : 'password123';
+
+            if ($role === 'driver' && trim((string) ($userData['phone'] ?? '')) === '') {
+                return [
+                    'success' => false,
+                    'message' => 'A phone number is required to register as a driver.',
+                ];
+            }
+
+            if ($role === 'driver') {
+                $requiredVehicleFields = [
+                    'phone',
+                    'vehicle_model',
+                    'vehicle_plate',
+                    'fleet_category',
+                    'seating_capacity',
+                    'fuel_type',
+                    'model_year',
+                ];
+                foreach ($requiredVehicleFields as $field) {
+                    if (trim((string) ($userData[$field] ?? '')) === '') {
+                        return [
+                            'success' => false,
+                            'message' => 'Driver registration requires your contact and vehicle details so the vehicle can be reviewed.',
+                        ];
+                    }
+                }
+
+                if (
+                    Driver::where('vehicle_plate', strtoupper(trim((string) $userData['vehicle_plate'])))->exists()
+                    || DriverVehicle::where('vehicle_plate', strtoupper(trim((string) $userData['vehicle_plate'])))->exists()
+                ) {
+                    return [
+                        'success' => false,
+                        'message' => 'This vehicle plate is already registered. Please check the plate number.',
+                    ];
+                }
+            }
+
+            $phone = isset($userData['phone']) && trim((string) $userData['phone']) !== ''
+                ? trim((string) $userData['phone'])
+                : null;
+            $rawPassword = ! empty($userData['password'])
+                ? trim($userData['password'])
+                : bin2hex(random_bytes(32));
 
             $user = User::create([
                 'name' => $userData['name'],
@@ -565,23 +628,9 @@ class AlternateAuthService
                 $user->forceFill(['email_verified_at' => now()])->save();
             }
 
-            // If registering as driver, ensure driver record exists
             if ($role === 'driver') {
-                Driver::firstOrCreate(
-                    ['phone' => $phone],
-                    [
-                        'name' => $user->name,
-                        'avatar' => '👨🏽‍✈️',
-                        'vehicle_model' => $userData['vehicle_model'] ?? 'Toyota Innova Crysta',
-                        'vehicle_plate' => $userData['vehicle_plate'] ?? ('WB 02 '.rand(10, 99).' '.rand(1000, 9999)),
-                        'fleet_category' => 'suv',
-                        'rating' => 4.90,
-                        'trips_count' => 0,
-                        'wallet_balance' => 0,
-                        'is_verified' => true,
-                        'is_online' => true,
-                    ]
-                );
+                $registered = app(DriverRegistrationService::class)->register($user, $userData);
+                app(NotificationService::class)->vehicleSubmitted($registered['vehicle']);
             }
         }
 

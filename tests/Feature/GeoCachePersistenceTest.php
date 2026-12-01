@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\GeoPlaceCache;
 use App\Models\GeoRouteCache;
+use App\Models\LocationSearchRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -236,6 +237,15 @@ class GeoCachePersistenceTest extends TestCase
 
     public function test_prune_command_removes_only_expired_rows(): void
     {
+        LocationSearchRequest::create([
+            'query_key' => hash('sha256', 'location-search|oldtown'),
+            'query' => 'Oldtown',
+            'status' => 'unresolved',
+            'search_count' => 1,
+            'first_seen_at' => now()->subDays(3),
+            'last_seen_at' => now()->subDays(3),
+            'last_geocode_attempt_at' => now()->subDays(3),
+        ]);
         GeoRouteCache::create([
             'route_key' => 'expired',
             'distance_km' => 10,
@@ -254,12 +264,22 @@ class GeoCachePersistenceTest extends TestCase
             'expires_at' => now()->addDay(),
         ]);
 
+        $this->assertDatabaseHas('location_search_requests', [
+            'query' => 'Oldtown',
+            'status' => 'unresolved',
+            'request_count' => 0,
+        ]);
+        $staleSearch = LocationSearchRequest::where('query', 'Oldtown')->firstOrFail();
+        $this->assertNotNull($staleSearch->last_geocode_attempt_at);
+        $this->assertTrue($staleSearch->last_geocode_attempt_at->lt(now()->subHours(24)));
+
         $this->artisan('geo:prune-cache')
             ->expectsOutputToContain('Pruned 1 expired route(s)')
             ->assertSuccessful();
 
         $this->assertDatabaseCount('geo_route_cache', 1);
         $this->assertDatabaseMissing('geo_route_cache', ['route_key' => 'expired']);
+        $this->assertDatabaseMissing('location_search_requests', ['query' => 'Oldtown']);
     }
 
     public function test_stats_command_reports_both_stores(): void

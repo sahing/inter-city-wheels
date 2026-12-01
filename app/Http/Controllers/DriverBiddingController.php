@@ -14,6 +14,7 @@ use App\Models\WalletTransaction;
 use App\Services\BookingReferenceGenerator;
 use App\Services\BookingWorkflow;
 use App\Services\DriverPaymentHistoryService;
+use App\Services\FareCalculatorService;
 use App\Services\NotificationService;
 use App\Services\RazorpayService;
 use App\Support\IndianPhone;
@@ -290,7 +291,7 @@ class DriverBiddingController extends Controller
                     if ($extraKmRate <= 0) {
                         $fleetKey = $locked->cab_type ?: 'sedan';
                         $btKey = $locked->trip_type ?: 'oneway';
-                        $extraKmRate = app(\App\Services\FareCalculatorService::class)
+                        $extraKmRate = app(FareCalculatorService::class)
                             ->extraKmRateForFleet($fleetKey, $btKey);
                     }
 
@@ -818,9 +819,9 @@ class DriverBiddingController extends Controller
                 'max:150',
                 Rule::unique('users', 'email')->ignore($currentUser?->id),
             ],
-            'vehicle_model' => 'required|string|max:100',
-            'vehicle_plate' => 'required|string|max:20',
-            'fleet_category' => 'required|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'vehicle_model' => 'prohibited',
+            'vehicle_plate' => 'prohibited',
+            'fleet_category' => 'prohibited',
             'driving_licence_number' => 'nullable|string|max:50',
             'avatar' => 'nullable|string|max:10',
             'city' => 'nullable|string|max:100',
@@ -835,9 +836,6 @@ class DriverBiddingController extends Controller
 
         $driver->name = trim($validated['name']);
         $driver->phone = IndianPhone::format($validated['phone']);
-        $driver->vehicle_model = trim($validated['vehicle_model']);
-        $driver->vehicle_plate = strtoupper(trim($validated['vehicle_plate']));
-        $driver->fleet_category = strtolower(trim($validated['fleet_category']));
         if (! empty($validated['avatar'])) {
             $driver->avatar = $validated['avatar'];
         }
@@ -985,6 +983,13 @@ class DriverBiddingController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'No driver profile is linked to this account.',
+            ], 403);
+        }
+
+        if (! $driver->is_verified) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your vehicle must be approved before you can go online.',
             ], 403);
         }
 

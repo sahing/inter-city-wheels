@@ -1,0 +1,136 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\LocationSearchRequest;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class LocationSearchCacheAndRequestsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'services.osm.enabled' => true,
+            'services.osm.db_cache' => true,
+            'services.osm.throttle' => false,
+            'services.osm.negative_cache_hours' => 24,
+        ]);
+        Http::preventStrayRequests();
+    }
+
+    public function test_failed_geocoder_search_is_cached_in_the_database_for_24_hours(): void
+    {
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::response([], 200),
+        ]);
+
+        $first = $this->getJson('/api/locations/search?q=Nowhereville');
+        $first->assertOk()
+            ->assertJsonPath('negative_cache_hit', false)
+            ->assertJsonPath('locations.0.needs_geocode', true);
+
+        $second = $this->getJson('/api/locations/search?q=Nowhereville');
+        $second->assertOk()
+            ->assertJsonPath('negative_cache_hit', true)
+            ->assertJsonPath('locations.0.needs_geocode', true);
+
+        Http::assertSentCount(1);
+        $this->assertDatabaseHas('location_search_requests', [
+            'query' => 'Nowhereville',
+            'status' => 'unresolved',
+            'search_count' => 1,
+            'cache_hits' => 1,
+        ]);
+    }
+
+    public function test_temporary_geocoder_errors_are_not_negative_cached(): void
+    {
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::sequence()
+                ->push([], 503)
+                ->push([], 200),
+        ]);
+
+        $this->getJson('/api/locations/search?q=Somewhereelse')
+            ->assertOk()
+            ->assertJsonPath('negative_cache_hit', false);
+        $this->assertDatabaseMissing('location_search_requests', [
+            'query' => 'Somewhereelse',
+        ]);
+
+        $this->getJson('/api/locations/search?q=Somewhereelse')
+            ->assertOk()
+            ->assertJsonPath('negative_cache_hit', false);
+        $this->assertDatabaseHas('location_search_requests', [
+            'query' => 'Somewhereelse',
+            'search_count' => 1,
+        ]);
+        Http::assertSentCount(2);
+    }
+
+    public function test_customer_can_request_an_unresolved_location_and_admin_can_add_it(): void
+    {
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::response([], 200),
+        ]);
+
+        $this->getJson('/api/locations/search?q=Newtown')->assertOk();
+        $this->postJson('/api/locations/requests', ['query' => 'Newtown'])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $request = LocationSearchRequest::query()->firstOrFail();
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/location-search-requests')
+            ->assertOk()
+            ->assertJsonPath('location_search_requests.0.status', 'pending')
+            ->assertJsonPath('location_search_requests.0.query', 'Newtown');
+
+        $this->actingAs($admin)
+            ->get('/?tab=admin&section=locations')
+            ->assertOk()
+            ->assertSee('admin-location-search-requests-table', false)
+            ->assertSee('Unresolved Customer Location Searches')
+            ->assertSee('admin-location-request-id', false);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/location-search-requests/{$request->id}/resolve", [
+                'name' => 'Newtown',
+                'state' => 'West Bengal',
+                'latitude' => 22.9,
+                'longitude' => 88.4,
+                'is_active' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('location.name', 'Newtown')
+            ->assertJsonPath('request.status', 'resolved');
+
+        $this->assertDatabaseHas('service_locations', [
+            'name' => 'Newtown',
+            'state' => 'West Bengal',
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('location_search_requests', [
+            'id' => $request->id,
+            'status' => 'resolved',
+        ]);
+    }
+
+    public function test_non_admin_cannot_read_unresolved_location_searches(): void
+    {
+        $customer = User::factory()->create(['role' => 'customer']);
+
+        $this->actingAs($customer)
+            ->getJson('/api/admin/location-search-requests')
+            ->assertForbidden();
+    }
+}

@@ -167,7 +167,7 @@ class RegionalLocationService
     /**
      * Search both registered database locations and comprehensive regional locations.
      */
-    public static function search(string $query): array
+    public static function search(string $query, bool $allowGeocoding = true): array
     {
         $q = trim($query);
         $cleanQ = trim(explode(',', $q)[0]);
@@ -286,7 +286,7 @@ class RegionalLocationService
             }
 
             // Also attempt fast Nominatim lookup if not yet in registered, regional, or city list cache
-            if (! $hasExact && count($results) < 3) {
+            if ($allowGeocoding && ! $hasExact && count($results) < 3) {
                 $geoResults = self::geocodeNominatim($cleanQ);
                 foreach ($geoResults as $geo) {
                     $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($geo['name']));

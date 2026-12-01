@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 class VehicleAdminController extends Controller
 {
     public function __construct(private readonly NotificationService $notifications) {}
+
     // Driver submits their car for approval
     public function driverStore(Request $request)
     {
@@ -21,29 +22,36 @@ class VehicleAdminController extends Controller
             'seating_capacity' => 'required|integer|min:2|max:60',
             'berth_capacity' => 'nullable|integer|min:0|max:40',
             'coach_code' => 'nullable|string|max:30',
-            'fuel_type' => 'nullable|string|max:40',
-            'model_year' => 'nullable|string|max:10',
+            'fuel_type' => 'required|string|in:Diesel,Petrol,EV,CNG',
+            'model_year' => 'required|integer|min:1950|max:'.(date('Y') + 1),
             'rc_number' => 'nullable|string|max:60',
             'features' => 'nullable|array',
             'features.*' => 'string|max:60',
         ]);
 
-        $currentUser = auth()->user();
-        $driver = Driver::where('phone', $currentUser?->phone)->first();
+        $currentUser = $request->user();
+        $driver = $currentUser?->driverProfile();
+
+        if (! $driver) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No driver profile is linked to this account.',
+            ], 403);
+        }
 
         $vehicle = DriverVehicle::create([
-            'driver_id' => $driver?->id,
-            'user_id' => $currentUser?->id,
-            'driver_name' => $currentUser?->name ?? 'Partner Driver',
-            'driver_phone' => $currentUser?->phone ?? '+91 98220 11920',
+            'driver_id' => $driver->id,
+            'user_id' => $currentUser->id,
+            'driver_name' => $currentUser->name,
+            'driver_phone' => $currentUser->phone,
             'vehicle_model' => $validated['vehicle_model'],
             'vehicle_plate' => strtoupper($validated['vehicle_plate']),
             'fleet_category' => $validated['fleet_category'],
             'seating_capacity' => $validated['seating_capacity'],
             'berth_capacity' => $validated['berth_capacity'] ?? 0,
             'coach_code' => $validated['coach_code'] ?? null,
-            'fuel_type' => $validated['fuel_type'] ?? 'Diesel',
-            'model_year' => $validated['model_year'] ?? date('Y'),
+            'fuel_type' => $validated['fuel_type'],
+            'model_year' => (string) $validated['model_year'],
             'rc_number' => $validated['rc_number'] ?? null,
             'features' => $this->normaliseFeatures($request->input('features')),
             'status' => 'Pending', // Pending admin approval!
@@ -111,7 +119,8 @@ class VehicleAdminController extends Controller
         ]);
 
         $validated['vehicle_plate'] = strtoupper($validated['vehicle_plate']);
-        $validated['is_active'] = $request->boolean('is_active', $vehicle->is_active);
+        $validated['is_active'] = $validated['status'] === 'Approved'
+            && $request->boolean('is_active', $vehicle->is_active);
 
         // Only rewrite amenities when the admin form sent them, so a partial
         // update from another surface never silently drops the feature list.
@@ -120,6 +129,7 @@ class VehicleAdminController extends Controller
         }
 
         $vehicle->update($validated);
+        $this->syncDriverApprovalStatus($vehicle);
 
         return response()->json([
             'success' => true,
@@ -139,11 +149,7 @@ class VehicleAdminController extends Controller
             'is_active' => true,
             'admin_notes' => $notes,
         ]);
-
-        // If driver exists, ensure driver is marked verified
-        if ($vehicle->driver_id) {
-            Driver::where('id', $vehicle->driver_id)->update(['is_verified' => true]);
-        }
+        $this->syncDriverApprovalStatus($vehicle);
 
         $this->notifications->vehicleStatusChanged($vehicle, 'Approved');
 
@@ -165,6 +171,7 @@ class VehicleAdminController extends Controller
             'is_active' => false,
             'admin_notes' => $notes,
         ]);
+        $this->syncDriverApprovalStatus($vehicle);
 
         $this->notifications->vehicleStatusChanged($vehicle, 'Rejected');
 
@@ -225,5 +232,40 @@ class VehicleAdminController extends Controller
         }
 
         return $features;
+    }
+
+    private function syncDriverApprovalStatus(DriverVehicle $vehicle): void
+    {
+        if (! $vehicle->driver_id) {
+            return;
+        }
+
+        $driver = Driver::find($vehicle->driver_id);
+        if (! $driver) {
+            return;
+        }
+
+        $approvedVehicle = DriverVehicle::query()
+            ->where('driver_id', $driver->id)
+            ->where('status', 'Approved')
+            ->where('is_active', true)
+            ->latest('id')
+            ->first();
+
+        if ($approvedVehicle) {
+            $driver->update([
+                'vehicle_model' => $approvedVehicle->vehicle_model,
+                'vehicle_plate' => $approvedVehicle->vehicle_plate,
+                'fleet_category' => $approvedVehicle->fleet_category,
+                'is_verified' => true,
+            ]);
+
+            return;
+        }
+
+        $driver->update([
+            'is_verified' => false,
+            'is_online' => false,
+        ]);
     }
 }

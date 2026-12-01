@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\LocationDetectionService;
+use App\Services\LocationSearchCacheService;
 use App\Services\RegionalLocationService;
 use Illuminate\Http\Request;
 
@@ -12,20 +13,37 @@ class LocationSearchController extends Controller
     /**
      * Search both registered service locations and regional desired locations.
      */
-    public function search(Request $request)
+    public function search(Request $request, LocationSearchCacheService $searchCache)
     {
-        $query = (string) $request->query('q', '');
+        $query = mb_substr(trim((string) $request->query('q', '')), 0, 120);
         $requestId = $request->filled('request_id')
             ? mb_substr(trim((string) $request->query('request_id')), 0, 64)
             : null;
-        $locations = RegionalLocationService::search($query);
+        $negativeCacheHit = $searchCache->hasRecentFailure($query);
+        $locations = RegionalLocationService::search($query, ! $negativeCacheHit);
 
         return response()->json([
             'success' => true,
             'request_id' => $requestId,
             'query' => $query,
             'count' => count($locations),
+            'negative_cache_hit' => $negativeCacheHit,
             'locations' => $locations,
+        ]);
+    }
+
+    public function requestLocation(Request $request, LocationSearchCacheService $searchCache)
+    {
+        $validated = $request->validate([
+            'query' => 'required|string|min:3|max:120',
+        ]);
+
+        $locationRequest = $searchCache->requestLocation($validated['query']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Thanks! We have sent this location to our team for review.',
+            'request' => $locationRequest,
         ]);
     }
 

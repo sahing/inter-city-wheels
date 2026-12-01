@@ -278,6 +278,72 @@ class AdminFleetAndBerthManagementTest extends TestCase
         $this->assertDatabaseMissing('driver_vehicles', ['id' => $veh->id]);
     }
 
+    public function test_vehicle_approval_controls_driver_eligibility_and_requires_admin(): void
+    {
+        $driverUser = User::factory()->create([
+            'name' => 'Fleet Review Driver',
+            'role' => 'driver',
+            'phone' => '+91 98888 12345',
+        ]);
+        $driver = Driver::create([
+            'name' => $driverUser->name,
+            'phone' => $driverUser->phone,
+            'vehicle_model' => 'Initial Vehicle',
+            'vehicle_plate' => 'MH 99 AA 1234',
+            'fleet_category' => 'suv',
+            'rating' => 0,
+            'trips_count' => 0,
+            'wallet_balance' => 0,
+            'is_verified' => false,
+            'is_online' => false,
+        ]);
+        $vehicle = DriverVehicle::create([
+            'driver_id' => $driver->id,
+            'user_id' => $driverUser->id,
+            'driver_name' => $driverUser->name,
+            'driver_phone' => $driverUser->phone,
+            'vehicle_model' => 'Toyota Innova Hycross',
+            'vehicle_plate' => 'MH 99 BB 5678',
+            'fleet_category' => 'suv',
+            'seating_capacity' => 7,
+            'berth_capacity' => 0,
+            'fuel_type' => 'Hybrid',
+            'model_year' => '2025',
+            'status' => 'Pending',
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($driverUser)
+            ->postJson("/api/admin/vehicles/{$vehicle->id}/approve")
+            ->assertForbidden();
+        $this->assertSame('Pending', $vehicle->fresh()->status);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/admin/vehicles/{$vehicle->id}/approve")
+            ->assertOk()
+            ->assertJsonPath('vehicle.status', 'Approved')
+            ->assertJsonPath('vehicle.is_active', true);
+
+        $this->assertDatabaseHas('drivers', [
+            'id' => $driver->id,
+            'is_verified' => true,
+            'vehicle_model' => 'Toyota Innova Hycross',
+            'vehicle_plate' => 'MH 99 BB 5678',
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/admin/vehicles/{$vehicle->id}/reject")
+            ->assertOk()
+            ->assertJsonPath('vehicle.status', 'Rejected')
+            ->assertJsonPath('vehicle.is_active', false);
+
+        $this->assertDatabaseHas('drivers', [
+            'id' => $driver->id,
+            'is_verified' => false,
+            'is_online' => false,
+        ]);
+    }
+
     public function test_admin_panel_renders_new_setup_sections_and_links(): void
     {
         $response = $this->actingAs($this->adminUser)->get('/');
