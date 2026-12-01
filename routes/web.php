@@ -31,6 +31,7 @@ use App\Http\Controllers\NotificationController;
 use App\Models\AirportHub;
 use App\Models\CarType;
 use App\Models\LocalPackage;
+use App\Models\PlatformSetting;
 use App\Models\ServiceLocation;
 use Illuminate\Support\Facades\Route;
 
@@ -119,6 +120,9 @@ Route::prefix('api')->group(function () {
 
     Route::get('/routes/calculate', [RouteCalculationController::class, 'calculate'])->name('api.routes.calculate');
     Route::get('/locations/search', [LocationSearchController::class, 'search'])->name('api.locations.search');
+    Route::post('/locations/requests', [LocationSearchController::class, 'requestLocation'])
+        ->middleware('throttle:6,1')
+        ->name('api.locations.requests.store');
     Route::get('/locations/detect', [LocationSearchController::class, 'detect'])->name('api.locations.detect');
     Route::get('/locations', function () {
         return response()->json([
@@ -349,6 +353,9 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/discovered-locations/{id}/approve', [LocationAdminController::class, 'approveDiscovered'])->name('api.admin.discoveredLocations.approve');
     Route::post('/admin/discovered-locations/{id}/dismiss', [LocationAdminController::class, 'dismissDiscovered'])->name('api.admin.discoveredLocations.dismiss');
     Route::delete('/admin/discovered-locations/{id}', [LocationAdminController::class, 'dismissDiscovered'])->name('api.admin.discoveredLocations.destroy');
+    Route::get('/admin/location-search-requests', [LocationAdminController::class, 'searchRequests'])->name('api.admin.locationSearchRequests.index');
+    Route::post('/admin/location-search-requests/{id}/resolve', [LocationAdminController::class, 'resolveSearchRequest'])->name('api.admin.locationSearchRequests.resolve');
+    Route::post('/admin/location-search-requests/{id}/dismiss', [LocationAdminController::class, 'dismissSearchRequest'])->name('api.admin.locationSearchRequests.dismiss');
 
     // Berth Routes
     Route::get('/admin/berth-routes', [BerthRouteAdminController::class, 'index'])->name('api.admin.berthRoutes.index');
@@ -421,7 +428,7 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
 */
 
 Route::get('/privacy-policy', function () {
-    $legal = \App\Models\PlatformSetting::legalSettings();
+    $legal = PlatformSetting::legalSettings();
 
     return view('legal', [
         'pageTitle' => 'Privacy Policy',
@@ -434,7 +441,7 @@ Route::get('/privacy-policy', function () {
 })->name('privacy.policy');
 
 Route::get('/terms-conditions', function () {
-    $legal = \App\Models\PlatformSetting::legalSettings();
+    $legal = PlatformSetting::legalSettings();
 
     return view('legal', [
         'pageTitle' => 'Terms & Conditions (T&Cs)',
@@ -447,7 +454,7 @@ Route::get('/terms-conditions', function () {
 })->name('terms.conditions');
 
 Route::get('/about-us', function () {
-    $legal = \App\Models\PlatformSetting::legalSettings();
+    $legal = PlatformSetting::legalSettings();
 
     return view('legal', [
         'pageTitle' => 'About Us',

@@ -3344,6 +3344,7 @@
                                             <span class="admin-nav-text">Service Locations &amp; Hubs</span>
                                             <span class="admin-nav-badge badge-primary" id="admin-badge-locations-count">{{ count($serviceLocations) }}</span>
                                             <span class="admin-nav-badge" id="admin-badge-discovered-pending" style="background:#f59e0b; color:#fff; margin-left:4px; {{ $pendingDiscoveredCount > 0 ? '' : 'display:none;' }}" title="Beyond-region cities pending approval">{{ $pendingDiscoveredCount }}</span>
+                                            <span class="admin-nav-badge" id="admin-badge-location-requests" style="background:#0ea5e9; color:#fff; margin-left:4px; display:none;" title="Unresolved customer location requests">0</span>
                                         </a>
                                     </li>
                                     <li>
@@ -6761,6 +6762,37 @@
                         <!-- 5. SERVICE LOCATIONS SETUP (Admin)                       -->
                         <!-- ======================================================== -->
                         <div class="admin-section" id="admin-sec-locations">
+                            <div class="card" id="admin-location-requests-card" style="margin-bottom:20px; border-left:4px solid #0ea5e9;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px; vertical-align:middle;">location_searching</span>
+                                            <span>Unresolved Customer Location Searches</span>
+                                        </h3>
+                                        <p class="card-subtitle">Repeated unsuccessful searches are cached for 24 hours to avoid extra map API calls. Add verified coordinates here to make a location available to customers.</p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline" onclick="refreshLocationSearchRequests()">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
+                                        <span>Refresh Requests</span>
+                                    </button>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="admin-table" id="admin-location-search-requests-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Search Term</th>
+                                                <th>Status</th>
+                                                <th>API Misses / Cached / Requests</th>
+                                                <th>Last Searched</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-location-search-requests-tbody">
+                                            <tr><td colspan="5" style="text-align:center; padding:18px; color:#94a3b8;">Open this section to load customer search requests.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
                             <div class="card" id="admin-discovered-cities-card" style="margin-bottom:20px; border-left:4px solid #f59e0b;">
                                 <div class="card-header" style="flex-wrap:wrap; gap:12px;">
                                     <div>
@@ -9388,6 +9420,7 @@
         <div class="modal-body" style="padding:16px 20px;">
             <form id="admin-location-form" onsubmit="saveAdminLocation(event)">
                 <input type="hidden" id="admin-loc-id" value="">
+                <input type="hidden" id="admin-location-request-id" value="">
 
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
                     <div class="form-group">

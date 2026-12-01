@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\GeoPlaceCache;
+use App\Models\LocationSearchRequest;
 use App\Models\ServiceLocation;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class LocationAdminController extends Controller
 {
@@ -129,6 +130,83 @@ class LocationAdminController extends Controller
         return response()->json([
             'success' => true,
             'discovered_locations' => $items,
+        ]);
+    }
+
+    public function searchRequests()
+    {
+        $items = LocationSearchRequest::query()
+            ->where('status', '!=', 'dismissed')
+            ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'unresolved' THEN 1 ELSE 2 END")
+            ->orderByDesc('last_seen_at')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'location_search_requests' => $items,
+        ]);
+    }
+
+    public function resolveSearchRequest(Request $request, $id)
+    {
+        $searchRequest = LocationSearchRequest::findOrFail($id);
+        $validated = $request->validate([
+            'name' => 'required|string|max:80',
+            'state' => 'required|string|max:80',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+            'airport_code' => 'nullable|string|max:10',
+            'has_airport_service' => 'nullable|boolean',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $location = DB::transaction(function () use ($validated, $request, $searchRequest) {
+            $values = [
+                'name' => trim($validated['name']),
+                'state' => trim($validated['state']),
+                'latitude' => (float) $validated['latitude'],
+                'longitude' => (float) $validated['longitude'],
+                'airport_code' => $validated['airport_code'] ?? null,
+                'has_airport_service' => $request->boolean('has_airport_service'),
+                'is_active' => $request->boolean('is_active', true),
+            ];
+            $location = ServiceLocation::query()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($values['name'])])
+                ->first();
+
+            if ($location) {
+                $location->update($values);
+            } else {
+                $location = ServiceLocation::create($values);
+            }
+
+            $searchRequest->update([
+                'status' => 'resolved',
+                'service_location_id' => $location->id,
+                'resolved_at' => now(),
+            ]);
+
+            return $location;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "'{$location->name}' was added to service locations.",
+            'location' => $location,
+            'request' => $searchRequest->fresh(),
+        ]);
+    }
+
+    public function dismissSearchRequest($id)
+    {
+        $searchRequest = LocationSearchRequest::findOrFail($id);
+        $searchRequest->update(['status' => 'dismissed']);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Location request '{$searchRequest->query}' dismissed.",
+            'request' => $searchRequest,
         ]);
     }
 

@@ -34,9 +34,12 @@ class OsmGeoService
     /** Durable store for places and routes, checked before the network. */
     private readonly GeoCacheService $geoCache;
 
-    public function __construct(?GeoCacheService $geoCache = null)
+    private readonly LocationSearchCacheService $locationSearchCache;
+
+    public function __construct(?GeoCacheService $geoCache = null, ?LocationSearchCacheService $locationSearchCache = null)
     {
         $this->geoCache = $geoCache ?? new GeoCacheService;
+        $this->locationSearchCache = $locationSearchCache ?? new LocationSearchCacheService;
     }
 
     public function enabled(): bool
@@ -90,6 +93,10 @@ class OsmGeoService
             ], $stored);
         }
 
+        if ($this->locationSearchCache->hasRecentFailure($query)) {
+            return [];
+        }
+
         if (! $this->enabled()) {
             return [];
         }
@@ -106,28 +113,41 @@ class OsmGeoService
         }
 
         $fresh = $this->fetchSearch($query, $limit);
+        if ($fresh === null) {
+            return [];
+        }
+        $hasDirectMatch = collect($fresh)->contains(function (array $place) use ($lowerQuery): bool {
+            $name = mb_strtolower(trim((string) $place['name']));
 
-        if ($fresh !== []) {
-            foreach ($fresh as $place) {
-                $lat = (float) $place['latitude'];
-                $lng = (float) $place['longitude'];
-                $beyondRegion = ! RegionalLocationService::isWithinServiceRegion($lat, $lng, (string) $place['name']);
+            return $name === $lowerQuery || str_starts_with($name, $lowerQuery);
+        });
+        if (! $hasDirectMatch) {
+            $this->locationSearchCache->recordUnresolvedSearch($query, true);
+        }
 
-                $this->geoCache->rememberPlace((string) $place['name'], [
-                    'lat' => $lat,
-                    'lng' => $lng,
-                    'name' => (string) $place['name'],
-                    'state' => $place['state'] ?? null,
-                    'display_name' => $place['display_name'] ?? null,
-                    'is_beyond_region' => $beyondRegion,
-                ]);
-            }
+        if ($fresh === []) {
+            return [];
+        }
 
-            try {
-                Cache::put($cacheKey, $fresh, $this->ttl('cache_ttl', 604800));
-            } catch (\Throwable $e) {
-                Log::warning('OpenStreetMap cache write failed: '.$e->getMessage());
-            }
+        foreach ($fresh as $place) {
+            $lat = (float) $place['latitude'];
+            $lng = (float) $place['longitude'];
+            $beyondRegion = ! RegionalLocationService::isWithinServiceRegion($lat, $lng, (string) $place['name']);
+
+            $this->geoCache->rememberPlace((string) $place['name'], [
+                'lat' => $lat,
+                'lng' => $lng,
+                'name' => (string) $place['name'],
+                'state' => $place['state'] ?? null,
+                'display_name' => $place['display_name'] ?? null,
+                'is_beyond_region' => $beyondRegion,
+            ]);
+        }
+
+        try {
+            Cache::put($cacheKey, $fresh, $this->ttl('cache_ttl', 604800));
+        } catch (\Throwable $e) {
+            Log::warning('OpenStreetMap cache write failed: '.$e->getMessage());
         }
 
         return $fresh;
@@ -347,7 +367,7 @@ class OsmGeoService
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function fetchSearch(string $query, int $limit): array
+    private function fetchSearch(string $query, int $limit): ?array
     {
         $payload = $this->request($this->config('nominatim_url'), '/search', [
             'format' => 'jsonv2',
@@ -358,8 +378,8 @@ class OsmGeoService
             'accept-language' => 'en',
         ]);
 
-        if ($payload === null) {
-            return [];
+        if ($payload === null || isset($payload['error'])) {
+            return null;
         }
 
         $results = [];

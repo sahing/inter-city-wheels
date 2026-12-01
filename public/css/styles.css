@@ -8248,6 +8248,38 @@ dialog.driver-auction-sheet-dialog::backdrop {
   flex-shrink: 0;
 }
 
+.city-picker-request-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 4px;
+  margin-top: 4px;
+  border-top: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 12px;
+}
+
+.city-picker-request-btn {
+  border: 0;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.city-picker-request-btn:hover {
+  background: #bae6fd;
+}
+
+.city-picker-request-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
 /* CTA Explore Cabs Button */
 .rental-cta-container {
   display: flex;

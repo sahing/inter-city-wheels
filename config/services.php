@@ -98,6 +98,7 @@ return [
         'db_cache' => (bool) env('OSM_DB_CACHE', true),
         'route_ttl_days' => (int) env('OSM_ROUTE_TTL_DAYS', 30),
         'place_ttl_days' => (int) env('OSM_PLACE_TTL_DAYS', 90),
+        'negative_cache_hours' => (int) env('OSM_NEGATIVE_CACHE_HOURS', 24),
     ],
 
     /*

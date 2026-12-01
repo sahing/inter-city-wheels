@@ -402,13 +402,14 @@ class GeoCacheService
     /**
      * Delete expired rows.
      *
-     * @return array{routes: int, places: int}
+     * @return array{routes: int, places: int, searches: int}
      */
     public function prune(): array
     {
         return [
             'routes' => GeoRouteCache::query()->whereNotNull('expires_at')->where('expires_at', '<', now())->delete(),
             'places' => GeoPlaceCache::query()->whereNotNull('expires_at')->where('expires_at', '<', now())->delete(),
+            'searches' => (new LocationSearchCacheService)->pruneExpiredSearches(),
         ];
     }
 
