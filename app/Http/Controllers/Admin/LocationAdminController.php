@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\GeoPlaceCache;
 use App\Models\LocationSearchRequest;
 use App\Models\ServiceLocation;
+use App\Services\LocationSearchCacheService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -26,8 +27,8 @@ class LocationAdminController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:80|unique:service_locations,name',
             'state' => 'required|string|max:80',
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'airport_code' => 'nullable|string|max:10',
             'has_airport_service' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
@@ -37,7 +38,8 @@ class LocationAdminController extends Controller
         $validated['is_active'] = $request->boolean('is_active', true);
 
         $location = ServiceLocation::create($validated);
-        $this->purgeGeoPlaceCacheForCity($location->name);
+        $this->purgeGeoPlaceCacheForCity($location->name, $location->id);
+        $this->resolveMatchingSearchRequests($location);
 
         return response()->json([
             'success' => true,
@@ -63,8 +65,8 @@ class LocationAdminController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:80|unique:service_locations,name,'.$id,
             'state' => 'required|string|max:80',
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'airport_code' => 'nullable|string|max:10',
             'has_airport_service' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
@@ -79,6 +81,7 @@ class LocationAdminController extends Controller
         if (strtolower($previousName) !== strtolower((string) $location->name)) {
             $this->purgeGeoPlaceCacheForCity($previousName);
         }
+        $this->resolveMatchingSearchRequests($location);
 
         return response()->json([
             'success' => true,
@@ -190,6 +193,8 @@ class LocationAdminController extends Controller
             return $location;
         });
 
+        $this->purgeGeoPlaceCacheForCity($location->name, $location->id);
+
         return response()->json([
             'success' => true,
             'message' => "'{$location->name}' was added to service locations.",
@@ -298,6 +303,30 @@ class LocationAdminController extends Controller
             'discovered' => $snapshot,
             'deleted_from_cache' => true,
         ]);
+    }
+
+    /**
+     * Mark matching unresolved/pending search requests as resolved when an active location is saved.
+     */
+    private function resolveMatchingSearchRequests(ServiceLocation $location): void
+    {
+        if (! $location->is_active) {
+            return;
+        }
+
+        $key = app(LocationSearchCacheService::class)->queryKey((string) $location->name);
+        if ($key === null) {
+            return;
+        }
+
+        LocationSearchRequest::query()
+            ->where('query_key', $key)
+            ->whereIn('status', ['unresolved', 'pending'])
+            ->update([
+                'status' => 'resolved',
+                'service_location_id' => $location->id,
+                'resolved_at' => now(),
+            ]);
     }
 
     /**

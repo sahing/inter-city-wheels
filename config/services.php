@@ -113,4 +113,11 @@ return [
         'timeout' => (float) env('GEOIP_TIMEOUT', 3.0),
     ],
 
+    'razorpay' => [
+        'key_id' => env('RAZORPAY_KEY_ID'),
+        'key_secret' => env('RAZORPAY_KEY_SECRET'),
+        'webhook_secret' => env('RAZORPAY_WEBHOOK_SECRET'),
+        'account_number' => env('RAZORPAYX_ACCOUNT_NUMBER'),
+    ],
+
 ];

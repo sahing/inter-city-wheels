@@ -137,6 +137,11 @@
                         <input type="password" name="password" id="portal-signup-password" class="form-control" placeholder="At least 6 characters" minlength="6" required>
                     </div>
 
+                    <div class="form-group" style="margin-bottom:10px;">
+                        <label class="form-label" for="portal-signup-referral-code">Referral Code (Optional)</label>
+                        <input type="text" name="referral_code" id="portal-signup-referral-code" class="form-control" value="{{ old('referral_code', request()->query('ref', '')) }}" placeholder="e.g. ICWREFXXXXXX" style="text-transform:uppercase;">
+                    </div>
+
                     @if($portalRole === 'driver')
                     <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; margin-bottom:12px;">
                         <div style="font-size:11.5px; font-weight:700; color:#0f172a; margin-bottom:8px; display:flex; align-items:center; gap:4px;">

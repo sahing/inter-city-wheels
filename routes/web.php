@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\VehicleAdminController;
 use App\Http\Controllers\Admin\WorkflowConfigController;
 use App\Http\Controllers\Api\BiddingController;
 use App\Http\Controllers\Api\LocationSearchController;
+use App\Http\Controllers\Api\RazorpayWebhookController;
 use App\Http\Controllers\Api\RouteCalculationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BiddingPageController;
@@ -82,6 +83,7 @@ Route::middleware('demo')->group(function () {
 Route::match(['get', 'post'], '/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::middleware('auth')->group(function () {
+    Route::get('/bookings/{reference}/edit', [BookingController::class, 'editPage'])->name('bookings.edit');
     Route::get('/notifications', [NotificationController::class, 'page'])->name('notifications.index');
     Route::post('/notifications/bulk-delete', [NotificationController::class, 'bulkDeleteRead'])->name('notifications.bulkDelete');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markPageRead'])->name('notifications.markRead');
@@ -183,6 +185,7 @@ Route::prefix('api')->middleware(['auth'])->group(function () {
     // owned by an account. Guests are sent to the one-tap login gate.
     Route::get('/customer/trips', [BookingController::class, 'myTrips'])->name('api.customer.trips');
     Route::post('/bookings', [BookingController::class, 'store'])->name('api.bookings.store');
+    Route::post('/bookings/{reference}/modification-request', [BookingController::class, 'requestModification'])->name('api.bookings.modificationRequest');
     Route::post('/bookings/{reference}/upi-utr', [BookingController::class, 'submitUpiUtr'])->name('api.bookings.upiUtr');
     Route::post('/bookings/{reference}/razorpay/order', [BookingController::class, 'createRazorpayOrder'])->name('api.bookings.razorpay.order');
     Route::post('/bookings/{reference}/razorpay/verify', [BookingController::class, 'verifyRazorpayPayment'])->name('api.bookings.razorpay.verify');
@@ -200,6 +203,7 @@ Route::prefix('api')->middleware(['auth', 'role:customer,admin'])->group(functio
     Route::post('/bids/accept', [DriverBiddingController::class, 'acceptBid'])->name('api.bids.accept');
     Route::get('/customer/profile', [CustomerProfileController::class, 'show'])->name('api.customer.profile.show');
     Route::post('/customer/profile', [CustomerProfileController::class, 'updateProfile'])->name('api.customer.profile.update');
+    Route::get('/customer/referrals', [CustomerProfileController::class, 'referrals'])->name('api.customer.referrals');
     Route::get('/customer/travellers', [CustomerProfileController::class, 'listTravellers'])->name('api.customer.travellers.index');
     Route::post('/customer/travellers', [CustomerProfileController::class, 'storeTraveller'])->name('api.customer.travellers.store');
     Route::put('/customer/travellers/{id}', [CustomerProfileController::class, 'updateTraveller'])->name('api.customer.travellers.update');
@@ -223,6 +227,8 @@ Route::get('/bid/{token}', [BiddingPageController::class, 'show'])
 Route::prefix('api')->group(function () {
     Route::get('/bidding/{token}', [BiddingController::class, 'show'])
         ->name('api.bidding.show');
+    Route::post('/webhooks/razorpay', [RazorpayWebhookController::class, 'handle'])
+        ->name('api.webhooks.razorpay');
 });
 
 Route::prefix('api')->middleware(['auth', 'role:driver,admin'])->group(function () {
@@ -267,14 +273,20 @@ Route::prefix('api')->middleware(['auth', 'role:driver,admin'])->group(function 
 |--------------------------------------------------------------------------
 */
 
+Route::middleware(['auth', 'role:admin'])->group(function () {
+    Route::get('/admin/bookings/{id}', [BookingAdminController::class, 'editPage'])->name('admin.bookings.edit');
+});
+
 Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     // Booking Management
     Route::get('/admin/bookings', [BookingAdminController::class, 'index'])->name('api.admin.bookings.index');
     Route::post('/admin/bookings', [BookingAdminController::class, 'store'])->name('api.admin.bookings.store');
     Route::get('/admin/bookings/{id}', [BookingAdminController::class, 'show'])->name('api.admin.bookings.show');
     Route::put('/admin/bookings/{id}', [BookingAdminController::class, 'update'])->name('api.admin.bookings.update');
+    Route::post('/admin/bookings/{id}/modifications/{modId}/review', [BookingAdminController::class, 'reviewModification'])->name('api.admin.bookings.modifications.review');
     Route::post('/admin/bookings/{id}/allot-driver', [BookingAdminController::class, 'allotDriver'])->name('api.admin.bookings.allotDriver');
     Route::post('/admin/bookings/{id}/verify-payment', [BookingAdminController::class, 'verifyPayment'])->name('api.admin.bookings.verifyPayment');
+    Route::post('/admin/bookings/{id}/resend-email', [BookingAdminController::class, 'resendEmail'])->name('api.admin.bookings.resendEmail');
     Route::get('/admin/bookings/{id}/invoice', [BookingAdminController::class, 'invoice'])->name('api.admin.bookings.invoice');
 
     // Users & Drivers Directory
@@ -391,11 +403,14 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/settings/payment-options', [PlatformSettingAdminController::class, 'updatePaymentSettings'])->name('api.admin.settings.paymentOptions');
     Route::post('/admin/settings/upi-qr', [PlatformSettingAdminController::class, 'uploadUpiQr'])->name('api.admin.settings.upiQr');
     Route::post('/admin/settings/invoice-template', [PlatformSettingAdminController::class, 'updateInvoiceSettings'])->name('api.admin.settings.invoiceTemplate');
+    Route::post('/admin/settings/invoice-asset', [PlatformSettingAdminController::class, 'uploadInvoiceAsset'])->name('api.admin.settings.invoiceAsset');
     Route::post('/admin/settings/legal-pages', [PlatformSettingAdminController::class, 'updateLegalPages'])->name('api.admin.settings.legalPages');
     Route::post('/admin/settings/clerk-auth', [PlatformSettingAdminController::class, 'updateClerkAuth'])->name('api.admin.settings.clerkAuth');
     Route::post('/admin/settings/email', [PlatformSettingAdminController::class, 'updateEmailSettings'])->name('api.admin.settings.email');
+    Route::post('/admin/settings/referrals', [PlatformSettingAdminController::class, 'updateReferralSettings'])->name('api.admin.settings.referrals');
     Route::post('/admin/settings/email/test', [PlatformSettingAdminController::class, 'sendTestEmail'])->name('api.admin.settings.emailTest');
     Route::get('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'emailLogs'])->name('api.admin.settings.emailLogs');
+    Route::post('/admin/settings/email/logs/{id}/resend', [PlatformSettingAdminController::class, 'resendEmailLog'])->name('api.admin.settings.emailLogsResend');
     Route::delete('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'clearEmailLogs'])->name('api.admin.settings.emailLogsClear');
     Route::post('/admin/users/{id}/verify-email', [UserAdminController::class, 'toggleEmailVerification'])->name('api.admin.users.verifyEmail');
 

@@ -96,12 +96,21 @@ class FareCalculatorService
 
         if ($tripType === 'local') {
             $package = $this->resolveLocalPackage($input['local_package'] ?? null);
+            $localStops = $this->normalizeLocalStops($input['local_stops'] ?? []);
+            $measuredStopsKm = $this->measureLocalStopsDistanceKm(
+                $localStops,
+                is_array($input['local_stops_coords'] ?? null) ? $input['local_stops_coords'] : []
+            );
+            $effectiveKm = max((int) $package->included_km, $measuredStopsKm);
 
             return [
                 'trip_type' => 'local',
                 'from_city' => $cleanFrom,
                 'to_city' => $cleanTo,
                 'distance_km' => (int) $package->included_km,
+                'local_stops' => $localStops,
+                'local_stops_measured_km' => $measuredStopsKm,
+                'local_stops_extra_km' => max(0, $effectiveKm - (int) $package->included_km),
                 'estimated_time' => $package->duration_hours.' hrs',
                 'base_toll' => 0.0,
                 'roundtrip_discount_pct' => 0.0,
@@ -158,6 +167,7 @@ class FareCalculatorService
         }
 
         $route = $this->resolveRoute($cleanFrom, $cleanTo);
+        $extraStops = $this->normalizeLocalStops($input['local_stops'] ?? []);
 
         if ($route) {
             return [
@@ -165,6 +175,7 @@ class FareCalculatorService
                 'from_city' => $cleanFrom,
                 'to_city' => $cleanTo,
                 'distance_km' => (int) $route->distance_km,
+                'local_stops' => $extraStops,
                 'estimated_time' => (string) $route->estimated_time,
                 'base_toll' => (float) $route->base_toll,
                 'roundtrip_discount_pct' => (float) ($route->roundtrip_discount_pct ?? 0),
@@ -207,6 +218,7 @@ class FareCalculatorService
             'from_in_region' => $fromInRegion,
             'to_in_region' => $toInRegion,
             'distance_km' => (int) $metrics['distance_km'],
+            'local_stops' => $extraStops,
             'estimated_time' => (string) $metrics['estimated_time'],
             'base_toll' => (float) $metrics['base_toll'],
             'roundtrip_discount_pct' => 0.0,
@@ -253,10 +265,17 @@ class FareCalculatorService
                 $bookedKm = (int) $package->included_km;
                 $baseFare = $this->localPackageFare($package, $fleet, $rateConfig);
                 $tollFare = 0.0;
+                $localStopsList = is_array($trip['local_stops'] ?? null) ? $trip['local_stops'] : [];
+                $stopLabel = count($localStopsList) > 0
+                    ? $package->name.' ('.$package->included_km.' km, '.count($localStopsList).' stop'.(count($localStopsList) > 1 ? 's' : '').')'
+                    : $package->name.' ('.$package->included_km.' km)';
                 $lineItems[] = [
-                    'label' => $package->name.' ('.$package->included_km.' km)',
+                    'label' => $stopLabel,
                     'amount' => $baseFare,
                 ];
+                if (($options['actual_km'] ?? null) === null && ($options['extra_km'] ?? null) === null && (int) ($trip['local_stops_extra_km'] ?? 0) > 0) {
+                    $options['actual_km'] = (int) ($trip['local_stops_measured_km'] ?? ($bookedKm + (int) $trip['local_stops_extra_km']));
+                }
                 break;
 
             case 'airport':
@@ -456,6 +475,7 @@ class FareCalculatorService
             'line_items' => $lineItems,
             'distance_source' => $trip['source'] ?? 'unknown',
             'trip_type' => $trip['trip_type'],
+            'local_stops' => $trip['local_stops'] ?? [],
             'beyond_region' => (bool) ($trip['beyond_region'] ?? false),
             'availability_guaranteed' => (bool) ($trip['availability_guaranteed'] ?? true),
             'region_note' => $trip['region_note'] ?? null,
@@ -1488,6 +1508,79 @@ class FareCalculatorService
                 'sedan_fare' => 2000,
                 'suv_fare' => 2448,
             ]);
+    }
+
+    /**
+     * @param  mixed  $rawStops
+     * @return list<string>
+     */
+    private function normalizeLocalStops(mixed $rawStops): array
+    {
+        if (is_string($rawStops)) {
+            $decoded = json_decode($rawStops, true);
+            $rawStops = is_array($decoded) ? $decoded : explode('|', $rawStops);
+        }
+
+        if (! is_array($rawStops)) {
+            return [];
+        }
+
+        $stops = [];
+        foreach ($rawStops as $stop) {
+            $clean = trim(preg_replace('/\s+/', ' ', (string) $stop) ?? '');
+            if ($clean !== '') {
+                $stops[] = mb_substr($clean, 0, 200);
+            }
+        }
+
+        return array_slice($stops, 0, 12);
+    }
+
+    /**
+     * Measure total distance across consecutive local stops when coordinates are
+     * supplied or resolve via the curated location dataset.
+     *
+     * @param  list<string>  $stops
+     * @param  array<int, mixed>  $coordsList
+     */
+    private function measureLocalStopsDistanceKm(array $stops, array $coordsList = []): int
+    {
+        if (count($stops) < 2) {
+            return 0;
+        }
+
+        $resolvedPoints = [];
+        foreach ($stops as $idx => $stopName) {
+            $coord = $coordsList[$idx] ?? null;
+            if (is_array($coord) && isset($coord['lat'], $coord['lng']) && is_numeric($coord['lat']) && is_numeric($coord['lng'])) {
+                $resolvedPoints[] = ['lat' => (float) $coord['lat'], 'lng' => (float) $coord['lng']];
+
+                continue;
+            }
+
+            $cityPart = trim(explode(',', $stopName)[0]);
+            $strict = RegionalLocationService::resolveCoordinatesStrict($cityPart);
+            if ($strict !== null) {
+                $resolvedPoints[] = ['lat' => (float) $strict['lat'], 'lng' => (float) $strict['lng']];
+            }
+        }
+
+        if (count($resolvedPoints) < 2) {
+            return 0;
+        }
+
+        $totalKm = 0;
+        for ($i = 0; $i < count($resolvedPoints) - 1; $i++) {
+            $p1 = $resolvedPoints[$i];
+            $p2 = $resolvedPoints[$i + 1];
+            if ($p1['lat'] === $p2['lat'] && $p1['lng'] === $p2['lng']) {
+                continue;
+            }
+            $metrics = RegionalLocationService::computeRouteMetrics($p1['lat'], $p1['lng'], $p2['lat'], $p2['lng']);
+            $totalKm += (int) ($metrics['distance_km'] ?? 0);
+        }
+
+        return $totalKm;
     }
 
     private function resolveAirportHub(string $from, string $to): ?AirportHub

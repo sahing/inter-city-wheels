@@ -118,10 +118,26 @@ class PlatformSetting extends Model
         $secret = static::get('razorpay_key_secret', '');
         $resolved['razorpay_secret_configured'] = ($secret !== null && trim($secret) !== '') ? '1' : '0';
 
+        $webhookSecret = static::razorpayWebhookSecret();
+        $resolved['razorpay_webhook_secret_configured'] = $webhookSecret !== '' ? '1' : '0';
+
         $rzpCreds = static::razorpayCredentials();
         $resolved['razorpay_active'] = ($rzpCreds['enabled'] && $rzpCreds['key_id'] !== '' && $rzpCreds['key_secret'] !== '') ? '1' : '0';
 
         return $resolved;
+    }
+
+    /**
+     * Server-only Razorpay Webhook Secret. Never serialize to views.
+     */
+    public static function razorpayWebhookSecret(): string
+    {
+        $stored = trim((string) (static::get('razorpay_webhook_secret', '') ?? ''));
+        if ($stored !== '') {
+            return $stored;
+        }
+
+        return trim((string) (config('services.razorpay.webhook_secret') ?? ''));
     }
 
     /**
@@ -175,6 +191,9 @@ class PlatformSetting extends Model
             'invoice_sgst_pct' => '2.5',
             'invoice_show_stamp' => '1',
             'invoice_show_otp' => '1',
+            'invoice_show_seal' => '1',
+            'invoice_seal_url' => '',
+            'invoice_signature_url' => '',
             'invoice_terms' => "1. This is a computer-generated tax invoice and complies with Section 31 of CGST Act 2017.\n2. All tolls and state border permits are included per the scheduled booking agreement.\n3. Disputes are subject to Pune, Maharashtra jurisdiction.",
             'invoice_signatory_name' => 'IntercityWheels Mobility Services',
             'invoice_signatory_label' => 'Authorized Signatory',
@@ -460,6 +479,39 @@ class PlatformSetting extends Model
                 'default_subject' => 'Verify Your Email Address — {app_name}',
                 'default_body' => "Please verify your email address for {app_name} by clicking the verification link below.\n\nOnce verified, you will receive booking confirmations, chauffeur assignments, ride OTP alerts, and receipts.",
             ],
+            'booking_modification_requested' => [
+                'event' => 'booking.modification_requested',
+                'label' => 'Booking Route/Schedule Modification Requested',
+                'recipient' => 'Verified Customer & Verified Admins',
+                'default_roles' => 'customer,admin',
+                'supported_roles' => ['customer', 'admin'],
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'booking_modification_updated' => [
+                'event' => 'booking.modification_updated',
+                'label' => 'Booking Route/Schedule Modified or Reviewed',
+                'recipient' => 'Verified Customer',
+                'default_roles' => 'customer',
+                'supported_roles' => ['customer'],
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{booking_reference}', '{route}', '{status}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
+            'referral_reward_issued' => [
+                'event' => 'referral.reward_issued',
+                'label' => 'Referral Reward Coupon Issued',
+                'recipient' => 'Verified Customer',
+                'default_roles' => 'customer',
+                'supported_roles' => ['customer'],
+                'default_enabled' => '1',
+                'placeholders' => ['{app_name}', '{recipient_name}', '{title}', '{message}', '{details}', '{coupon_code}'],
+                'default_subject' => '{title} — {app_name}',
+                'default_body' => "{message}\n\n{details}",
+            ],
         ];
     }
 
@@ -687,6 +739,41 @@ class PlatformSetting extends Model
     }
 
     /**
+     * Default referral program and auto-issued reward coupon configuration.
+     *
+     * @return array<string, string>
+     */
+    public static function referralDefaults(): array
+    {
+        return [
+            'referral_enabled' => '1',
+            'referral_qualifying_event' => 'trip_completed',
+            'referral_coupon_type' => 'flat',
+            'referral_coupon_value' => '200',
+            'referral_coupon_max_discount' => '',
+            'referral_coupon_min_spend' => '1000',
+            'referral_coupon_expiry_days' => '30',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function referralSettings(): array
+    {
+        $defaults = static::referralDefaults();
+        $stored = static::whereIn('key', array_keys($defaults))->pluck('value', 'key')->all();
+
+        $resolved = [];
+        foreach ($defaults as $key => $default) {
+            $val = $stored[$key] ?? null;
+            $resolved[$key] = ($val !== null && $val !== '') ? (string) $val : $default;
+        }
+
+        return $resolved;
+    }
+
+    /**
      * Load all platform settings exposed to the admin & customer UI.
      *
      * @return array<string, string>
@@ -707,6 +794,6 @@ class PlatformSetting extends Model
             'clerk_login_enabled' => static::get('clerk_login_enabled', '0') ?? '0',
             'clerk_publishable_key' => static::get('clerk_publishable_key', '') ?? (config('services.clerk.publishable_key') ?? ''),
             'clerk_secret_configured' => $clerkSecretSet,
-        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings());
+        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings(), static::referralSettings());
     }
 }

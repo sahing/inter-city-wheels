@@ -20,6 +20,7 @@ class Booking extends Model
     protected $casts = [
         'passengers' => 'array',
         'selected_units' => 'array',
+        'local_stops' => 'array',
         'dynamic_fields_data' => 'array',
         'fare_breakdown' => 'array',
         'departure_time' => 'datetime',
@@ -90,6 +91,11 @@ class Booking extends Model
     public function paymentAttempts()
     {
         return $this->hasMany(PaymentAttempt::class)->latest('id');
+    }
+
+    public function modifications()
+    {
+        return $this->hasMany(BookingModification::class)->latest('id');
     }
 
     /**

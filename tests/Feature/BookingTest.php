@@ -45,7 +45,7 @@ class BookingTest extends TestCase
         $response->assertSee('admin-table-compact', false);
         $response->assertSee('admin-allot-driver-modal', false);
         $response->assertSee('admin-view-booking-modal', false);
-        $response->assertSee('admin-edit-booking-modal', false);
+        $response->assertDontSee('admin-edit-booking-modal', false);
         $response->assertSee('admin-add-booking-modal', false);
         $response->assertSee('add-dynamic-field-modal', false);
     }
@@ -325,7 +325,7 @@ class BookingTest extends TestCase
             'to_city' => 'Goa',
             'pickup_location' => 'Koregaon Park, Pune',
             'drop_location' => 'Candolim Beach, Goa',
-            'departure_time' => '2026-12-01 07:30:00',
+            'departure_time' => now(config('app.timezone'))->addDays(5)->format('Y-m-d') . ' 07:30:00',
             'customer_name' => 'Rohit Sharma',
             'customer_phone' => '+91 98888 77777',
             'fleet_category' => 'suv',

@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\InvalidBookingTransition;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Models\BookingModification;
+use App\Models\CarType;
 use App\Models\Driver;
+use App\Models\LocalPackage;
 use App\Models\PaymentAttempt;
 use App\Models\PlatformSetting;
 use App\Services\BiddingService;
@@ -13,8 +16,10 @@ use App\Services\BookingReferenceGenerator;
 use App\Services\BookingWorkflow;
 use App\Services\FareCalculatorService;
 use App\Services\NotificationService;
+use App\Services\ReferralService;
 use App\Support\IndianPhone;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -222,6 +227,29 @@ class BookingAdminController extends Controller
     }
 
     /**
+     * Dedicated Booking Details & Edit page (/admin/bookings/{id}).
+     */
+    public function editPage($id)
+    {
+        $booking = Booking::with([
+            'driver',
+            'customer',
+            'upiVerifier',
+            'assignedBid',
+            'biddingSessions',
+            'paymentAttempts.user',
+            'modifications.actor',
+            'modifications.reviewer',
+        ])->findOrFail($id);
+
+        $allDrivers = Driver::orderBy('name')->get();
+        $allCarTypes = CarType::where('is_active', true)->orderBy('order_index')->get();
+        $localPackages = LocalPackage::where('is_active', true)->orderBy('duration_hours')->get();
+
+        return view('admin.booking-edit', compact('booking', 'allDrivers', 'allCarTypes', 'localPackages'));
+    }
+
+    /**
      * Show single booking details with driver.
      */
     public function show($id)
@@ -233,6 +261,8 @@ class BookingAdminController extends Controller
             'assignedBid',
             'biddingSessions',
             'paymentAttempts.user',
+            'modifications.actor',
+            'modifications.reviewer',
         ])->findOrFail($id);
 
         return response()->json([
@@ -255,10 +285,13 @@ class BookingAdminController extends Controller
             'pickup_location' => 'sometimes|required|string',
             'drop_location' => 'sometimes|required|string',
             'route_summary' => 'sometimes|nullable|string',
+            'local_stops' => 'sometimes|nullable|array|max:12',
+            'local_stops.*' => 'nullable|string|max:200',
             'service_type' => 'sometimes|required|in:cab,bus',
             'cab_type' => 'sometimes|nullable|string|max:30',
             'trip_type' => 'sometimes|nullable|string',
             'departure_time' => 'nullable|string',
+            'notify_customer' => 'nullable|boolean',
             'base_fare' => 'sometimes|numeric|min:0',
             'toll_fare' => 'sometimes|numeric|min:0',
             'addon_fare' => 'sometimes|numeric|min:0',
@@ -328,12 +361,46 @@ class BookingAdminController extends Controller
             $validated['selected_units'] = [strtolower(trim($cabType))];
         }
 
-        if (! empty($validated['departure_time'])) {
-            $validated['departure_time'] = date('Y-m-d H:i:s', strtotime($validated['departure_time']));
+        $notifyCustomer = $request->has('notify_customer') ? $request->boolean('notify_customer') : true;
+        unset($validated['notify_customer']);
+
+        if (array_key_exists('local_stops', $validated)) {
+            $cleanStops = array_values(array_filter(array_map(
+                static fn ($s) => trim(preg_replace('/\s+/', ' ', (string) $s) ?? ''),
+                (array) ($validated['local_stops'] ?? [])
+            )));
+            $validated['local_stops'] = $cleanStops !== [] ? array_slice($cleanStops, 0, 12) : null;
         }
 
+        if (array_key_exists('departure_time', $validated)) {
+            if (! empty($validated['departure_time'])) {
+                $tz = (string) config('app.timezone', 'UTC');
+                try {
+                    $validated['departure_time'] = Carbon::parse((string) $validated['departure_time'], $tz)
+                        ->setTimezone($tz)
+                        ->format('Y-m-d H:i:s');
+                } catch (\Throwable) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Please provide a valid scheduled departure date and time.',
+                    ], 422);
+                }
+            } else {
+                $validated['departure_time'] = null;
+            }
+        }
+
+        $oldSnapshot = [
+            'route_summary' => (string) $booking->route_summary,
+            'pickup_location' => (string) $booking->pickup_location,
+            'drop_location' => (string) $booking->drop_location,
+            'local_stops' => is_array($booking->local_stops) ? $booking->local_stops : [],
+            'departure_time' => $booking->departure_time ? $booking->departure_time->format('Y-m-d H:i:s') : '',
+            'status' => (string) $booking->status,
+        ];
+
         $previousStatus = (string) $booking->status;
-        $previousDriverId = $booking->assigned_driver_id;
+        $previousDriverId = $booking->assigned_driver_id !== null ? (int) $booking->assigned_driver_id : null;
         $newStatus = $validated['status'] ?? null;
 
         if ($newStatus === null) {
@@ -377,27 +444,177 @@ class BookingAdminController extends Controller
             }
         }
 
-        $booking->load('driver');
+        $booking->load(['driver', 'modifications']);
+        $currentDriverId = $booking->assigned_driver_id !== null ? (int) $booking->assigned_driver_id : null;
+        $driverChanged = $currentDriverId !== $previousDriverId;
 
-        if ($booking->assigned_driver_id !== null && $booking->assigned_driver_id !== $previousDriverId) {
+        // Audit trail for admin-edited route / stops / schedule / status
+        $adminUser = $request->user();
+        $newSnapshot = [
+            'route_summary' => (string) $booking->route_summary,
+            'pickup_location' => (string) $booking->pickup_location,
+            'drop_location' => (string) $booking->drop_location,
+            'local_stops' => is_array($booking->local_stops) ? $booking->local_stops : [],
+            'departure_time' => $booking->departure_time ? $booking->departure_time->format('Y-m-d H:i:s') : '',
+            'status' => (string) $booking->status,
+        ];
+
+        $routeOrScheduleChanges = [];
+        foreach (['route_summary', 'pickup_location', 'drop_location', 'departure_time', 'status'] as $auditedField) {
+            if ($oldSnapshot[$auditedField] !== $newSnapshot[$auditedField]) {
+                BookingModification::create([
+                    'booking_id' => $booking->id,
+                    'changed_by' => $adminUser?->id,
+                    'changed_by_name' => $adminUser?->name ?? 'Admin',
+                    'role' => 'admin',
+                    'field_changed' => $auditedField,
+                    'old_value' => $oldSnapshot[$auditedField] !== '' ? $oldSnapshot[$auditedField] : 'Not set',
+                    'new_value' => $newSnapshot[$auditedField] !== '' ? $newSnapshot[$auditedField] : 'Not set',
+                    'status' => BookingModification::STATUS_APPROVED,
+                    'reviewed_by' => $adminUser?->id,
+                    'reviewed_at' => now(),
+                ]);
+                if ($auditedField !== 'status') {
+                    $routeOrScheduleChanges[] = ucfirst(str_replace('_', ' ', $auditedField)).': '
+                        .($oldSnapshot[$auditedField] !== '' ? $oldSnapshot[$auditedField] : 'Not set')
+                        .' → '.($newSnapshot[$auditedField] !== '' ? $newSnapshot[$auditedField] : 'Not set');
+                }
+            }
+        }
+        if ($oldSnapshot['local_stops'] !== $newSnapshot['local_stops']) {
+            $oldStopsText = $oldSnapshot['local_stops'] !== [] ? implode(' → ', $oldSnapshot['local_stops']) : 'None';
+            $newStopsText = $newSnapshot['local_stops'] !== [] ? implode(' → ', $newSnapshot['local_stops']) : 'None';
+            BookingModification::create([
+                'booking_id' => $booking->id,
+                'changed_by' => $adminUser?->id,
+                'changed_by_name' => $adminUser?->name ?? 'Admin',
+                'role' => 'admin',
+                'field_changed' => 'local_stops',
+                'old_value' => $oldStopsText,
+                'new_value' => $newStopsText,
+                'status' => BookingModification::STATUS_APPROVED,
+                'reviewed_by' => $adminUser?->id,
+                'reviewed_at' => now(),
+            ]);
+            $routeOrScheduleChanges[] = "Stops: {$oldStopsText} → {$newStopsText}";
+        }
+
+        if ($currentDriverId !== null && $driverChanged) {
             $this->applyDriverAutoCouponIfEligible($booking);
             $booking->load('driver');
         }
 
-        if ($booking->assigned_driver_id !== null || $booking->status === BookingWorkflow::DRIVER_ASSIGNED) {
-            $this->bidding->syncWithDriverAllotment($booking, $booking->assigned_driver_id);
+        if ($currentDriverId !== null || $booking->status === BookingWorkflow::DRIVER_ASSIGNED) {
+            $this->bidding->syncWithDriverAllotment($booking, $currentDriverId);
         }
 
-        if ($booking->assigned_driver_id !== $previousDriverId) {
-            $this->notifications->driverAllotted($booking, $booking->driver);
-        } elseif ($newStatus !== null && $previousStatus !== (string) $booking->status) {
-            $this->notifications->bookingStatusChanged($booking, $previousStatus, (string) $booking->status);
+        $statusChanged = $newStatus !== null && $previousStatus !== (string) $booking->status;
+
+        $dispatchNotifications = function () use ($booking, $driverChanged, $statusChanged, $previousStatus, $routeOrScheduleChanges, $notifyCustomer): void {
+            if ($driverChanged) {
+                $this->notifications->driverAllotted($booking, $booking->driver);
+            }
+
+            if ($statusChanged && (
+                ! $driverChanged
+                || ! in_array((string) $booking->status, [BookingWorkflow::DRIVER_ASSIGNED, BookingWorkflow::CONFIRMED], true)
+            )) {
+                $this->notifications->bookingStatusChanged($booking, $previousStatus, (string) $booking->status);
+            }
+
+            if ($routeOrScheduleChanges !== [] && ! $driverChanged && ! $statusChanged) {
+                $this->notifications->bookingModifiedByAdmin($booking, $routeOrScheduleChanges, $notifyCustomer);
+            }
+        };
+
+        if ($notifyCustomer) {
+            $dispatchNotifications();
+        } else {
+            $this->notifications->withoutCustomerEmail($dispatchNotifications);
+        }
+
+        if ($statusChanged) {
+            app(ReferralService::class)->handleBookingQualifyingEvent($booking);
         }
 
         return response()->json([
             'success' => true,
             'message' => 'Booking updated successfully!',
-            'booking' => $booking,
+            'booking' => $booking->fresh(['driver', 'modifications.actor', 'modifications.reviewer']),
+        ]);
+    }
+
+    /**
+     * Approve or reject a customer-requested booking modification.
+     */
+    public function reviewModification(Request $request, $id, $modId)
+    {
+        $booking = Booking::findOrFail($id);
+        $modification = BookingModification::where('booking_id', $booking->id)
+            ->whereKey($modId)
+            ->firstOrFail();
+
+        if ($modification->status !== BookingModification::STATUS_PENDING) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This modification request has already been reviewed.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'action' => 'required|string|in:approve,reject',
+            'admin_note' => 'nullable|string|max:255',
+            'notify_customer' => 'nullable|boolean',
+        ]);
+
+        $adminUser = $request->user();
+        $approved = $validated['action'] === 'approve';
+        $notifyCustomer = $request->has('notify_customer') ? $request->boolean('notify_customer') : true;
+
+        DB::transaction(function () use ($booking, $modification, $approved, $validated, $adminUser) {
+            if ($approved) {
+                $field = (string) $modification->field_changed;
+                $newVal = $modification->new_value;
+
+                if (in_array($field, ['route_summary', 'pickup_location', 'drop_location'], true)) {
+                    $booking->forceFill([$field => (string) $newVal])->save();
+                } elseif ($field === 'local_stops') {
+                    $stops = ($newVal === null || $newVal === '' || $newVal === 'None')
+                        ? null
+                        : array_values(array_filter(array_map('trim', explode('→', (string) $newVal))));
+                    $booking->forceFill(['local_stops' => $stops])->save();
+                } elseif ($field === 'departure_time' && $newVal !== null && $newVal !== '') {
+                    $tz = (string) config('app.timezone', 'UTC');
+                    $booking->forceFill([
+                        'departure_time' => Carbon::parse((string) $newVal, $tz)->setTimezone($tz)->format('Y-m-d H:i:s'),
+                    ])->save();
+                }
+            }
+
+            $modification->forceFill([
+                'status' => $approved ? BookingModification::STATUS_APPROVED : BookingModification::STATUS_REJECTED,
+                'reviewed_by' => $adminUser?->id,
+                'reviewed_at' => now(),
+                'admin_note' => ! empty($validated['admin_note']) ? trim((string) $validated['admin_note']) : null,
+            ])->save();
+        });
+
+        $freshBooking = $booking->fresh(['driver', 'modifications.actor', 'modifications.reviewer']);
+        $freshMod = $modification->fresh(['actor', 'reviewer']);
+
+        if ($notifyCustomer) {
+            $this->notifications->bookingModificationReviewed($freshBooking, $freshMod);
+        } else {
+            $this->notifications->withoutCustomerEmail(function () use ($freshBooking, $freshMod): void {
+                $this->notifications->bookingModificationReviewed($freshBooking, $freshMod);
+            });
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $approved ? 'Modification request approved and applied.' : 'Modification request rejected.',
+            'modification' => $freshMod,
+            'booking' => $freshBooking,
         ]);
     }
 
@@ -415,6 +632,8 @@ class BookingAdminController extends Controller
 
         $driverId = $validated['driver_id'] ?? null;
         $driverId = $driverId === null ? null : (int) $driverId;
+        $previousStatus = (string) $booking->status;
+        $previousDriverId = $booking->assigned_driver_id !== null ? (int) $booking->assigned_driver_id : null;
 
         $requestedStatus = $validated['status'] ?? null;
 
@@ -457,13 +676,48 @@ class BookingAdminController extends Controller
         }
 
         $booking->load('driver');
-        $this->notifications->driverAllotted($booking, $booking->driver);
+        $driverChanged = $driverId !== $previousDriverId;
+        $statusChanged = $previousStatus !== (string) $booking->status;
+
+        if ($driverChanged || (string) $booking->status === BookingWorkflow::DRIVER_ASSIGNED || ! $statusChanged) {
+            $this->notifications->driverAllotted($booking, $booking->driver);
+        }
+
+        if ($statusChanged && (
+            ! $driverChanged
+            || ! in_array((string) $booking->status, [BookingWorkflow::DRIVER_ASSIGNED, BookingWorkflow::CONFIRMED], true)
+        )) {
+            $this->notifications->bookingStatusChanged($booking, $previousStatus, (string) $booking->status);
+        }
 
         return response()->json([
             'success' => true,
             'message' => $driverId ? 'Driver allotted successfully!' : 'Driver allotment removed.',
             'booking' => $booking,
         ]);
+    }
+
+    /**
+     * Manually resend a booking's notification email (for its current stage or chosen event).
+     */
+    public function resendEmail(Request $request, $id)
+    {
+        $booking = Booking::with(['customer', 'driver'])->findOrFail($id);
+
+        $validated = $request->validate([
+            'event' => 'nullable|string|in:auto,booking.created,booking.driver_assigned,booking.driver_unassigned,booking.status_updated,booking.cancelled,trip.started,trip.completed,booking.payment_verified,booking.payment_driver_collect',
+            'target' => 'nullable|string|in:all,customer,driver',
+        ]);
+
+        $admin = $request->user();
+        $result = $this->notifications->resendBookingEmail(
+            $booking,
+            (string) ($validated['event'] ?? 'auto'),
+            $admin,
+            (string) ($validated['target'] ?? 'all')
+        );
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 
     /**
@@ -663,6 +917,9 @@ class BookingAdminController extends Controller
                 'sgst_pct' => $sgstPct,
                 'show_stamp' => ($tpl['invoice_show_stamp'] ?? '1') === '1',
                 'show_otp' => ($tpl['invoice_show_otp'] ?? '1') === '1',
+                'show_seal' => ($tpl['invoice_show_seal'] ?? '1') === '1',
+                'seal_url' => $tpl['invoice_seal_url'] ?? '',
+                'signature_url' => $tpl['invoice_signature_url'] ?? '',
                 'terms' => $termsLines,
                 'signatory_name' => $tpl['invoice_signatory_name'] ?? 'IntercityWheels Mobility Services',
                 'signatory_label' => $tpl['invoice_signatory_label'] ?? 'Authorized Signatory',

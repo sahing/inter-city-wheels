@@ -3,7 +3,7 @@
  * Provides offline caching, background sync, and push-notification support.
  */
 
-const CACHE_VERSION = 'icw-v1';
+const CACHE_VERSION = 'icw-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 

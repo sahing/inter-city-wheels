@@ -24,12 +24,14 @@ class PlatformAlertNotification extends Notification
         public readonly ?string $actionLabel = null,
         public readonly ?string $actionUrl = null,
         public readonly bool $sendEmail = true,
+        public readonly bool $bypassEventToggle = false,
+        public readonly bool $useRawContent = false,
     ) {}
 
     /**
      * Deliver in-app database notification always (except email-only verification link),
      * and deliver email ONLY when:
-     *   1) $this->sendEmail is true AND Admin settings enable this event, AND
+     *   1) $this->sendEmail is true AND Admin settings enable this event (or manual resend bypasses toggle), AND
      *   2) the recipient email address is verified (anti-spam gate).
      *
      * @return list<string>
@@ -37,7 +39,7 @@ class PlatformAlertNotification extends Notification
     public function via(object $notifiable): array
     {
         $isVerificationMail = $this->event === 'auth.email_verification';
-        $eventEmailAllowed = $this->sendEmail && PlatformSetting::isEmailEventEnabled($this->event);
+        $eventEmailAllowed = $this->sendEmail && ($this->bypassEventToggle || PlatformSetting::isEmailEventEnabled($this->event));
 
         if ($notifiable instanceof AnonymousNotifiable) {
             if (! $eventEmailAllowed) {
@@ -82,13 +84,24 @@ class PlatformAlertNotification extends Notification
             'route' => (string) ($this->meta['route_summary'] ?? $this->meta['route'] ?? ''),
         ]);
 
-        $rendered = PlatformSetting::resolveEmailTemplate(
-            $this->event,
-            $tokens,
-            $this->title,
-            $this->message,
-            $this->lines
-        );
+        if ($this->useRawContent) {
+            $rawLines = array_values(array_filter(array_map(
+                static fn ($l) => trim((string) $l),
+                $this->lines
+            )));
+            $rendered = [
+                'subject' => trim($this->title) !== '' ? $this->title : config('app.name', 'Intercity Wheels'),
+                'lines' => $rawLines !== [] ? $rawLines : [$this->message],
+            ];
+        } else {
+            $rendered = PlatformSetting::resolveEmailTemplate(
+                $this->event,
+                $tokens,
+                $this->title,
+                $this->message,
+                $this->lines
+            );
+        }
 
         $mail = (new MailMessage)
             ->subject($rendered['subject'])

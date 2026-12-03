@@ -4259,7 +4259,8 @@ h4,
 }
 
 .invoice-paper-card[data-invoice-style="compact_receipt"] .signatory-stamp {
-  display: none;
+  width: 48px;
+  height: 48px;
 }
 
 /* --- Admin Invoice Template Picker Grid --- */
@@ -4544,6 +4545,15 @@ h4,
 
 .invoice-signatory {
   text-align: center;
+  min-width: 170px;
+}
+
+.signatory-auth-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 6px;
 }
 
 .signatory-stamp {
@@ -4554,8 +4564,62 @@ h4,
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto 6px;
+  margin: 0;
   background: #fffbeb;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.signatory-stamp.has-custom-seal {
+  width: 68px;
+  height: 68px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.signatory-seal-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.signatory-signature-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 150px;
+  max-height: 52px;
+}
+
+.signatory-signature-img {
+  max-width: 150px;
+  max-height: 48px;
+  object-fit: contain;
+}
+
+.signatory-rule {
+  width: 160px;
+  max-width: 100%;
+  border-top: 1px solid #cbd5e1;
+  margin: 4px auto 5px;
+}
+
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+label:has(> .visually-hidden:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* Print Specific Rules */
@@ -12053,9 +12117,22 @@ td[data-booking-part].notif-part-highlight {
     grid-row: 3;
   }
 
-  #rental-form-roundtrip .rental-field-box {
+  #rental-form-roundtrip .rental-field-box,
+  #rental-form-local .rental-field-box {
     min-width: 0;
     max-width: none !important;
+  }
+
+  #rental-form-local .rental-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px 10px;
+  }
+
+  #rental-form-local .rental-route-origin,
+  #rental-form-local .rental-route-destination {
+    grid-column: 1 / -1;
   }
 
   #rental-form-oneway .rental-schedule-field {
@@ -12981,5 +13058,395 @@ body.admin-active-view #site-global-footer {
     justify-content: flex-end;
     gap: 6px;
     width: 100%;
+  }
+}
+
+/* Custom Scrollable Time Picker & Multi-Stop Local Trip Builder */
+.icw-time-picker-wrap {
+  position: relative;
+}
+
+.icw-time-native-select {
+  position: absolute !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+.icw-time-picker-trigger {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  padding: 2px 4px 2px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icw-time-picker-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  min-width: 150px;
+  max-height: 220px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  z-index: 1200;
+  padding: 4px;
+  display: none;
+}
+
+.icw-time-picker-popover.open,
+.icw-time-picker-popover.is-open {
+  display: block;
+}
+
+.icw-time-slot-btn,
+.icw-time-picker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+  text-align: left;
+}
+
+.icw-time-slot-btn:hover:not(:disabled),
+.icw-time-picker-option:hover:not(:disabled) {
+  background: #f0f9ff;
+  color: #0284c7;
+}
+
+.icw-time-slot-btn.active,
+.icw-time-picker-option.is-selected {
+  background: #f97316;
+  color: #ffffff;
+}
+
+.icw-time-slot-btn:disabled,
+.icw-time-picker-option:disabled,
+.icw-time-picker-option.is-disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.local-stops-builder {
+  margin-top: 14px;
+}
+
+.local-stops-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 18px;
+}
+
+.local-stop-field-box {
+  min-width: 0;
+}
+
+.local-stop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.local-stop-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.local-stop-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.local-stop-btn,
+.local-stop-icon-btn {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.local-stop-btn:hover:not(:disabled),
+.local-stop-icon-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.local-stop-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.local-stop-btn-remove:hover {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.trip-mod-log {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+.trip-mod-log-row {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 4px;
+}
+
+.trip-mod-log-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.trip-mod-log-diff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.trip-mod-log-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.trip-mod-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.trip-mod-badge-approved {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.trip-mod-badge-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.trip-mod-badge-rejected {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.trip-mod-info-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.trip-mod-info-btn {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  gap: 5px;
+}
+
+.trip-mod-info-btn:hover,
+.trip-mod-info-btn:focus-visible {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1e40af;
+}
+
+.trip-mod-info-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.trip-mod-info-count {
+  font-size: 10.5px;
+  font-weight: 800;
+  background: #ffffff;
+  color: #1d4ed8;
+  border-radius: 999px;
+  padding: 0 5px;
+  line-height: 1.4;
+}
+
+.trip-mod-hover-preview {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  width: 300px;
+  max-width: min(300px, calc(100vw - 32px));
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+  z-index: 60;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(4px);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trip-mod-hover-preview {
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  }
+}
+
+.trip-mod-info-wrap:hover .trip-mod-hover-preview,
+.trip-mod-info-wrap:focus-within .trip-mod-hover-preview {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.trip-mod-hover-title {
+  font-weight: 800;
+  font-size: 11.5px;
+  color: #f5d061;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.trip-mod-hover-item {
+  padding: 5px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  display: grid;
+  gap: 2px;
+}
+
+.trip-mod-hover-hint {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+dialog.trip-mod-dialog {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0;
+  max-width: 560px;
+  width: calc(100% - 24px);
+  margin: auto;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.24);
+}
+
+dialog.trip-mod-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.trip-mod-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.trip-mod-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.trip-mod-dialog-body {
+  padding: 14px 18px;
+  display: grid;
+  gap: 10px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.trip-mod-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+@media (max-width: 768px) {
+  .icw-time-picker-popover {
+    max-height: 200px;
+    left: auto;
+    right: 0;
+    min-width: 160px;
   }
 }

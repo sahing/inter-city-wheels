@@ -23,7 +23,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // attaches the X-CSRF-TOKEN header from <meta name="csrf-token"> in
         // public/js/app.js, so the SPA and plain form posts both keep working.
         // Do not add browser-reachable paths back to this list.
-        $middleware->validateCsrfTokens(except: []);
+        // External server-to-server Razorpay webhooks are authenticated by HMAC-SHA256 X-Razorpay-Signature.
+        $middleware->validateCsrfTokens(except: [
+            'api/webhooks/razorpay',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

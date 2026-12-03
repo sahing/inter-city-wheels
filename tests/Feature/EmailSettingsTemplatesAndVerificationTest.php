@@ -495,4 +495,307 @@ class EmailSettingsTemplatesAndVerificationTest extends TestCase
             ->assertJsonPath('deleted', 3)
             ->assertJsonPath('stats.total', 0);
     }
+
+    public function test_booking_state_changes_dispatch_emails_and_log_unverified_skips(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'name' => 'Ops Admin',
+            'email' => 'ops.state@example.com',
+            'phone' => '9800000011',
+            'email_verified_at' => now(),
+        ]);
+
+        $customer = User::factory()->create([
+            'role' => 'customer',
+            'name' => 'State Rider',
+            'email' => 'rider.state@example.com',
+            'phone' => '9811100099',
+            'email_verified_at' => now(),
+        ]);
+
+        $driverUser = User::factory()->create([
+            'role' => 'driver',
+            'name' => 'State Chauffeur',
+            'email' => 'driver.state@example.com',
+            'phone' => '9822200099',
+            'email_verified_at' => now(),
+        ]);
+
+        $driver = Driver::create([
+            'name' => 'State Chauffeur',
+            'phone' => '9822200099',
+            'vehicle_model' => 'Innova',
+            'vehicle_plate' => 'WB01ST1234',
+            'fleet_category' => 'sedan',
+            'is_verified' => true,
+            'is_online' => true,
+            'wallet_balance' => 0,
+        ]);
+
+        // 1. Booking created -> customer + admin get booking.created email
+        $bookRes = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Murshidabad',
+            'pickup_location' => 'Salt Lake',
+            'drop_location' => 'Berhampore',
+            'customer_name' => 'State Rider',
+            'customer_phone' => '9811100099',
+            'customer_email' => 'rider.state@example.com',
+            'fleet_category' => 'sedan',
+        ])->assertOk();
+
+        $bookingId = $bookRes->json('booking.id');
+        $bookingRef = $bookRes->json('booking.booking_reference');
+        $otp = (string) $bookRes->json('booking.start_otp');
+
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'booking.created',
+            'recipient_email' => 'rider.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'booking.created',
+            'recipient_email' => 'ops.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+
+        // 2. Admin allots driver -> customer & driver both get booking.driver_assigned email
+        $this->actingAs($admin)->postJson("/api/admin/bookings/{$bookingId}/allot-driver", [
+            'driver_id' => $driver->id,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'booking.driver_assigned',
+            'recipient_email' => 'rider.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'booking.driver_assigned',
+            'recipient_email' => 'driver.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+
+        // 3. Driver starts trip -> customer & admin get trip.started email
+        $this->actingAs($driverUser)->postJson("/api/driver/trips/{$bookingId}/verify-otp", [
+            'otp' => $otp,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'trip.started',
+            'recipient_email' => 'rider.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'trip.started',
+            'recipient_email' => 'ops.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+
+        // 4. Driver completes trip -> customer, driver & admin get trip.completed email
+        $this->actingAs($driverUser)->postJson("/api/driver/trips/{$bookingId}/complete")
+            ->assertOk();
+
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'trip.completed',
+            'recipient_email' => 'rider.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'trip.completed',
+            'recipient_email' => 'driver.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'trip.completed',
+            'recipient_email' => 'ops.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+
+        // 5. Admin updates booking status to Cancelled -> customer & driver get booking.cancelled email
+        $this->actingAs($admin)->putJson("/api/admin/bookings/{$bookingId}", [
+            'status' => 'Cancelled',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'booking.cancelled',
+            'recipient_email' => 'rider.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $bookingRef,
+            'event' => 'booking.cancelled',
+            'recipient_email' => 'driver.state@example.com',
+            'status' => EmailLog::STATUS_SENT,
+        ]);
+
+        // 6. Guest booking with unverified email records a skipped EmailLog entry instead of dropping silently
+        $guestRes = $this->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Murshidabad',
+            'pickup_location' => 'Esplanade',
+            'drop_location' => 'Lalbagh',
+            'customer_name' => 'Guest Rider',
+            'customer_phone' => '9899900011',
+            'customer_email' => 'guest.unverified@example.com',
+            'fleet_category' => 'sedan',
+        ])->assertOk();
+
+        $guestRef = $guestRes->json('booking.booking_reference');
+        $this->assertDatabaseHas('email_logs', [
+            'booking_reference' => $guestRef,
+            'event' => 'booking.created',
+            'recipient_email' => 'guest.unverified@example.com',
+            'status' => EmailLog::STATUS_SKIPPED,
+        ]);
+    }
+
+    public function test_admin_can_resend_email_from_email_logs_and_from_booking_modal(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'name' => 'Resend Admin',
+            'email' => 'resend.admin@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        $customer = User::factory()->create([
+            'role' => 'customer',
+            'name' => 'Resend Rider',
+            'email' => 'resend.rider@example.com',
+            'phone' => '9811199900',
+            'email_verified_at' => now(),
+        ]);
+
+        $driverUser = User::factory()->create([
+            'role' => 'driver',
+            'name' => 'Resend Chauffeur',
+            'email' => 'resend.driver@example.com',
+            'phone' => '9822299900',
+            'email_verified_at' => now(),
+        ]);
+
+        $driver = Driver::create([
+            'name' => 'Resend Chauffeur',
+            'phone' => '9822299900',
+            'vehicle_model' => 'Dzire',
+            'vehicle_plate' => 'WB02RS7777',
+            'fleet_category' => 'sedan',
+            'is_verified' => true,
+            'is_online' => true,
+        ]);
+
+        $bookRes = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Murshidabad',
+            'pickup_location' => 'Howrah',
+            'drop_location' => 'Berhampore',
+            'customer_name' => 'Resend Rider',
+            'customer_phone' => '9811199900',
+            'customer_email' => 'resend.rider@example.com',
+            'fleet_category' => 'sedan',
+        ])->assertOk();
+
+        $bookingId = $bookRes->json('booking.id');
+        $bookingRef = $bookRes->json('booking.booking_reference');
+
+        // Cannot resend driver_assigned before a driver is allotted
+        $this->actingAs($admin)
+            ->postJson("/api/admin/bookings/{$bookingId}/resend-email", ['event' => 'booking.driver_assigned'])
+            ->assertStatus(422);
+
+        // Allot driver
+        $this->actingAs($admin)->postJson("/api/admin/bookings/{$bookingId}/allot-driver", [
+            'driver_id' => $driver->id,
+        ])->assertOk();
+
+        // Non-admin blocked from both resend endpoints
+        $this->actingAs($customer)
+            ->postJson("/api/admin/bookings/{$bookingId}/resend-email", ['event' => 'auto'])
+            ->assertStatus(403);
+
+        // Admin resends booking's current stage email (auto -> booking.driver_assigned) to customer only
+        $resendBooking = $this->actingAs($admin)->postJson("/api/admin/bookings/{$bookingId}/resend-email", [
+            'event' => 'auto',
+            'target' => 'customer',
+        ]);
+        $resendBooking->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('event', 'booking.driver_assigned')
+            ->assertJsonPath('sent_count', 1);
+
+        // Admin resends failed EmailLog entry
+        $failedLog = EmailLog::create([
+            'event' => 'booking.driver_assigned',
+            'event_label' => 'Chauffeur Assigned / Allotted',
+            'status' => EmailLog::STATUS_FAILED,
+            'recipient_user_id' => $driverUser->id,
+            'recipient_name' => $driverUser->name,
+            'recipient_email' => $driverUser->email,
+            'subject' => "Trip Allotted: {$bookingRef}",
+            'body_text' => "You have been assigned Kolkata → Murshidabad.\nReference: {$bookingRef}",
+            'booking_reference' => $bookingRef,
+            'error_message' => 'Temporary SMTP timeout',
+            'sent_at' => now()->subMinutes(5),
+        ]);
+
+        $this->actingAs($customer)
+            ->postJson("/api/admin/settings/email/logs/{$failedLog->id}/resend")
+            ->assertStatus(403);
+
+        $resendLogRes = $this->actingAs($admin)
+            ->postJson("/api/admin/settings/email/logs/{$failedLog->id}/resend");
+        $resendLogRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('status', 'sent')
+            ->assertJsonPath('log.recipient_email', 'resend.driver@example.com');
+
+        // Anti-spam gate prevents resending EmailLog to an unverified email address
+        $unverifiedLog = EmailLog::create([
+            'event' => 'booking.created',
+            'event_label' => 'Booking Created / Confirmed',
+            'status' => EmailLog::STATUS_SKIPPED,
+            'recipient_email' => 'unverified.resend@example.com',
+            'subject' => 'Booking Confirmed',
+            'body_text' => 'Body',
+            'sent_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/settings/email/logs/{$unverifiedLog->id}/resend")
+            ->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('status', 'skipped');
+
+        // Admin HTML & JS expose Resend Email controls in both Email Logs and Booking Modal
+        $html = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="view-booking-resend-email-box"', $html);
+        $this->assertStringContainsString('id="view-booking-resend-btn"', $html);
+        $this->assertStringContainsString('id="email-log-detail-resend-btn"', $html);
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('resendBookingNotificationEmail', $jsContent);
+        $this->assertStringContainsString('resendAdminEmailLog', $jsContent);
+        $this->assertStringContainsString('resendCurrentAdminEmailLog', $jsContent);
+    }
 }

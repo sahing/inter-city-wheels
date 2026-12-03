@@ -82,14 +82,17 @@ class HomeController extends Controller
         $adminDueSettlements = collect();
         $adminEmailLogs = collect();
         $adminEmailLogStats = ['total' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0];
+        $referralSummary = null;
+        $referralSettings = \App\Models\PlatformSetting::referralSettings();
 
         if ($currentUser && $currentUser->role === 'customer') {
             $customerTravellers = $currentUser->travellers()->get();
+            $referralSummary = app(\App\Services\ReferralService::class)->summaryForUser($currentUser);
             $digits = preg_replace('/[^0-9]/', '', (string) $currentUser->phone) ?? '';
             $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
             $email = strtolower(trim((string) $currentUser->email));
 
-            $customerBookings = Booking::with('driver')
+            $customerBookings = Booking::with(['driver', 'modifications'])
                 ->where(function ($query) use ($currentUser, $last10, $email) {
                     $query->where('customer_user_id', $currentUser->id);
 
@@ -195,7 +198,9 @@ class HomeController extends Controller
             'allCarTypes',
             'bookingTypeRates',
             'platformSettings',
-            'isSchedulesEnabled'
+            'isSchedulesEnabled',
+            'referralSummary',
+            'referralSettings'
         ));
     }
 }

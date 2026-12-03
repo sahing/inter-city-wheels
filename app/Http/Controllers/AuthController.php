@@ -200,11 +200,21 @@ class AuthController extends Controller
             'model_year' => "{$vehicleRequired}|integer|min:1950|max:".(date('Y') + 1),
             'rc_number' => 'nullable|string|max:60',
             'driving_licence_number' => 'nullable|string|max:50',
+            'referral_code' => 'nullable|string|max:30',
         ]);
+
+        $rawReferralCode = strtoupper(trim((string) ($validated['referral_code'] ?? '')));
+        if ($rawReferralCode !== '' && ! User::whereRaw('UPPER(referral_code) = ?', [$rawReferralCode])->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The entered referral code is invalid.',
+                'errors' => ['referral_code' => ['Invalid referral code. Leave blank or enter a valid member code.']],
+            ], 422);
+        }
 
         $phone = IndianPhone::format($validated['phone']);
 
-        [$user, $vehicle] = DB::transaction(function () use ($validated, $phone, $role) {
+        [$user, $vehicle] = DB::transaction(function () use ($validated, $phone, $role, $rawReferralCode) {
             $user = User::create([
                 'name' => trim($validated['name']),
                 'email' => strtolower(trim($validated['email'])),
@@ -213,6 +223,32 @@ class AuthController extends Controller
                 'role' => $role,
                 'avatar' => $role === 'driver' ? '👨🏽‍✈️' : '👤',
             ]);
+
+            app(\App\Services\ReferralService::class)->attachReferralOnRegistration($user, $rawReferralCode);
+
+            if ($role === 'customer') {
+                $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+                $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
+                $userEmail = strtolower(trim((string) $user->email));
+
+                \App\Models\Booking::whereNull('customer_user_id')
+                    ->where(function ($query) use ($userEmail, $last10) {
+                        if ($userEmail !== '') {
+                            $query->whereRaw('LOWER(customer_email) = ?', [$userEmail]);
+                        }
+                        if (strlen($last10) === 10) {
+                            $method = $userEmail !== '' ? 'orWhere' : 'where';
+                            $query->{$method}(function ($pq) use ($last10) {
+                                $pq->where('customer_phone', 'like', '%'.$last10.'%')
+                                    ->orWhereRaw(
+                                        "REPLACE(REPLACE(REPLACE(REPLACE(customer_phone, ' ', ''), '-', ''), '+', ''), '(', '') LIKE ?",
+                                        ['%'.$last10]
+                                    );
+                            });
+                        }
+                    })
+                    ->update(['customer_user_id' => $user->id]);
+            }
 
             $vehicle = null;
             if ($role === 'driver') {

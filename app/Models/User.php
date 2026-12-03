@@ -8,6 +8,8 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -29,6 +31,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'auth_provider',
         'auth_provider_id',
         'firebase_id',
+        'referral_code',
+        'referred_by_user_id',
     ];
 
     /**
@@ -72,6 +76,41 @@ class User extends Authenticatable implements MustVerifyEmail
     public function travellers()
     {
         return $this->hasMany(CustomerTraveller::class)->orderByDesc('is_default')->orderBy('id');
+    }
+
+    public function referralsMade()
+    {
+        return $this->hasMany(Referral::class, 'referrer_user_id')->latest('id');
+    }
+
+    public function referredBy()
+    {
+        return $this->belongsTo(User::class, 'referred_by_user_id');
+    }
+
+    public function referralRecord()
+    {
+        return $this->hasOne(Referral::class, 'referred_user_id');
+    }
+
+    public function ensureReferralCode(): ?string
+    {
+        if (! Schema::hasColumn('users', 'referral_code')) {
+            return null;
+        }
+
+        $existing = trim((string) ($this->referral_code ?? ''));
+        if ($existing !== '') {
+            return $existing;
+        }
+
+        do {
+            $candidate = 'ICWREF'.strtoupper(Str::random(6));
+        } while (static::where('referral_code', $candidate)->exists());
+
+        $this->forceFill(['referral_code' => $candidate])->save();
+
+        return $candidate;
     }
 
     /**

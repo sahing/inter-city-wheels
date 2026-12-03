@@ -77,7 +77,7 @@ class DriverAuctionFeedTest extends TestCase
             'customer_email' => 'priya@example.com',
             'fleet_category' => 'suv',
             'include_tolls' => true,
-            'departure_time' => '2026-12-01 06:30:00',
+            'departure_time' => now(config('app.timezone'))->addDays(5)->setTime(6, 30)->format('Y-m-d H:i:s'),
         ])->assertStatus(200);
 
         return Booking::where('booking_reference', $response->json('booking.booking_reference'))->firstOrFail();
@@ -311,10 +311,11 @@ class DriverAuctionFeedTest extends TestCase
     public function test_the_bidding_page_shows_the_departure_date_and_time(): void
     {
         $session = $this->openSession($this->booking());
+        $expectedLabel = now(config('app.timezone'))->addDays(5)->setTime(6, 30)->format('d M Y, h:i A');
 
         $this->get("/bid/{$session->token}")
             ->assertStatus(200)
-            ->assertSee('01 Dec 2026, 06:30 AM');
+            ->assertSee($expectedLabel);
     }
 
     public function test_admin_has_full_access_to_driver_auctions_and_bidding(): void

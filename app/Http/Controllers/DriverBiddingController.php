@@ -453,6 +453,7 @@ class DriverBiddingController extends Controller
             ]);
         }
         $this->notifications->tripCompleted($completedFresh, (float) $payout);
+        app(\App\Services\ReferralService::class)->handleBookingQualifyingEvent($completedFresh);
 
         $breakdown = $this->paymentHistory->buildTripBreakdown($completedFresh, $completedFresh->assigned_driver_id);
 
@@ -732,42 +733,18 @@ class DriverBiddingController extends Controller
             return response()->json(['success' => false, 'message' => 'Payment signature verification failed.'], 422);
         }
 
-        $updated = DB::transaction(function () use ($settlement, $driver, $validated) {
-            $locked = DriverDueSettlement::whereKey($settlement->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status === DriverDueSettlement::STATUS_PAID) {
-                return $locked;
-            }
-
-            $lockedDriver = Driver::whereKey($driver->id)->lockForUpdate()->firstOrFail();
-            $lockedDriver->wallet_balance = round((float) $lockedDriver->wallet_balance + (float) $locked->amount, 2);
-            $lockedDriver->save();
-
-            $tx = WalletTransaction::create([
-                'driver_id' => $lockedDriver->id,
-                'booking_id' => null,
-                'type' => WalletTransaction::TYPE_CREDIT,
-                'reason' => WalletTransaction::REASON_ADJUSTMENT,
-                'amount' => (float) $locked->amount,
-                'balance_after' => $lockedDriver->wallet_balance,
-                'description' => "Company due settled via Payment Gateway {$locked->settlement_reference} (Pay ID {$validated['razorpay_payment_id']})",
-            ]);
-
-            $locked->forceFill([
-                'status' => DriverDueSettlement::STATUS_PAID,
-                'razorpay_payment_id' => $validated['razorpay_payment_id'],
-                'razorpay_signature' => $validated['razorpay_signature'],
-                'wallet_transaction_id' => $tx->id,
-                'verified_at' => now(),
-            ])->save();
-
-            return $locked->fresh('driver');
-        });
-
-        $this->notifications->dueSettlementVerified($updated, true);
+        $result = $this->razorpay->completeDueSettlementPayment(
+            $settlement,
+            $validated['razorpay_payment_id'],
+            $validated['razorpay_signature'],
+        );
+        $updated = $result['settlement'];
 
         return response()->json([
             'success' => true,
-            'message' => 'Payment verified! ₹'.number_format((float) $updated->amount, 2).' credited to your wallet.',
+            'message' => $result['already_verified']
+                ? 'Company due settlement already verified.'
+                : 'Payment verified! ₹'.number_format((float) $updated->amount, 2).' credited to your wallet.',
             'settlement' => $updated,
             'wallet_balance' => round((float) ($updated->driver?->wallet_balance ?? 0), 2),
         ]);

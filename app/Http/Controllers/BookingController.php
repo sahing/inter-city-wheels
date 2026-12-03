@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\BerthUnavailable;
 use App\Exceptions\DistanceUnresolvable;
 use App\Models\Booking;
+use App\Models\BookingModification;
 use App\Models\CustomerTraveller;
 use App\Models\PaymentAttempt;
 use App\Models\PlatformSetting;
@@ -17,8 +18,10 @@ use App\Services\FareCalculatorService;
 use App\Services\GeoCacheService;
 use App\Services\NotificationService;
 use App\Services\RazorpayService;
+use App\Services\ReferralService;
 use App\Support\IndianPhone;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -59,6 +62,9 @@ class BookingController extends Controller
             'departure_time' => 'nullable|string',
             'return_time' => 'nullable|string',
             'local_package' => 'nullable|string|max:20',
+            'local_stops' => 'nullable|array|max:12',
+            'local_stops.*' => 'nullable|string|max:200',
+            'local_stops_coords' => 'nullable|array|max:12',
             'airport_type' => 'nullable|string|in:pickup,drop',
             'flight_number' => 'nullable|string|max:30',
             'passengers' => 'nullable|array',
@@ -94,6 +100,39 @@ class BookingController extends Controller
 
         $tripType = $validated['trip_type'] ?? 'oneway';
         $toCity = $validated['to_city'] ?? ($tripType === 'local' ? ($validated['from_city'].' Local') : 'Destination');
+
+        $tz = (string) config('app.timezone', 'UTC');
+        $parsedDeparture = null;
+        if (! empty($validated['departure_time'])) {
+            try {
+                $parsedDeparture = Carbon::parse((string) $validated['departure_time'], $tz)->setTimezone($tz);
+            } catch (\Throwable) {
+                throw ValidationException::withMessages([
+                    'departure_time' => 'Please enter a valid pickup date and time.',
+                ]);
+            }
+            if ($parsedDeparture->lt(now($tz)->subMinutes(5))) {
+                throw ValidationException::withMessages([
+                    'departure_time' => 'Pickup date and time cannot be in the past.',
+                ]);
+            }
+        }
+
+        if (! empty($validated['return_time'])) {
+            try {
+                $parsedReturn = Carbon::parse((string) $validated['return_time'], $tz)->setTimezone($tz);
+            } catch (\Throwable) {
+                throw ValidationException::withMessages([
+                    'return_time' => 'Please enter a valid return date and time.',
+                ]);
+            }
+            if ($parsedDeparture && $parsedReturn->lt($parsedDeparture)) {
+                throw ValidationException::withMessages([
+                    'return_time' => 'Return date and time must be after pickup date and time.',
+                ]);
+            }
+        }
+
         $dropLocation = $validated['drop_location']
             ?? ($tripType === 'local' ? 'Local City Sightseeing & Transit' : 'Drop Address');
 
@@ -123,6 +162,8 @@ class BookingController extends Controller
                 'to_city' => $toCity,
                 'trip_type' => $tripType,
                 'local_package' => $validated['local_package'] ?? null,
+                'local_stops' => $validated['local_stops'] ?? [],
+                'local_stops_coords' => $validated['local_stops_coords'] ?? [],
                 'airport_type' => $validated['airport_type'] ?? 'pickup',
                 'from_lat' => $validated['from_lat'] ?? null,
                 'from_lng' => $validated['from_lng'] ?? null,
@@ -244,7 +285,8 @@ class BookingController extends Controller
                 $configuredAdvancePct,
                 $useRazorpay,
                 $upiUtr,
-                $wantsDriverCollect
+                $wantsDriverCollect,
+                $parsedDeparture
             ) {
                 $berths = new Collection;
 
@@ -330,6 +372,11 @@ class BookingController extends Controller
                     ? $submittedCustomerEmail
                     : ($customerProfileEmail ?: null);
 
+                $localStops = is_array($trip['local_stops'] ?? null) ? $trip['local_stops'] : [];
+                $routeSummary = ($tripType === 'local' && count($localStops) > 0)
+                    ? "{$validated['from_city']} Local (".count($localStops).' stop'.(count($localStops) > 1 ? 's' : '').')'
+                    : "{$validated['from_city']} → {$toCity}";
+
                 $booking = $this->workflow->create([
                     'booking_reference' => $this->references->generate(),
                     'customer_user_id' => auth()->id(),
@@ -338,12 +385,11 @@ class BookingController extends Controller
                     'is_beyond_region' => $isBeyondRegion,
                     'availability_status' => $isBeyondRegion ? 'unconfirmed' : 'guaranteed',
                     'region_note' => $trip['region_note'] ?? null,
-                    'route_summary' => "{$validated['from_city']} → {$toCity}",
+                    'route_summary' => $routeSummary,
                     'pickup_location' => $validated['pickup_location'],
                     'drop_location' => $dropLocation,
-                    'departure_time' => ! empty($validated['departure_time'])
-                        ? date('Y-m-d H:i:s', strtotime($validated['departure_time']))
-                        : null,
+                    'local_stops' => $localStops !== [] ? $localStops : null,
+                    'departure_time' => $parsedDeparture?->format('Y-m-d H:i:s'),
                     'customer_name' => $validated['customer_name'],
                     'customer_phone' => IndianPhone::format($validated['customer_phone']),
                     'customer_email' => $resolvedCustomerEmail,
@@ -378,6 +424,7 @@ class BookingController extends Controller
                         'addon_fare' => $quote['addon_fare'],
                         'custom_price_fields_fare' => $quote['custom_price_fields_fare'] ?? 0,
                         'applied_price_fields' => $quote['applied_price_fields'] ?? [],
+                        'local_stops' => $localStops,
                         'discount_fare' => $quote['discount_fare'],
                         'coupon' => $quote['coupon'] ?? null,
                         'total_amount' => $totalAmount,
@@ -473,6 +520,7 @@ class BookingController extends Controller
             }
 
             $this->notifications->bookingCreated($booking, 'customer', $beyondCities ?? []);
+            app(ReferralService::class)->handleBookingQualifyingEvent($booking);
         }
 
         // Track payment attempt under the authenticated user
@@ -776,66 +824,26 @@ class BookingController extends Controller
             ], 422);
         }
 
-        if (in_array($booking->payment_status, ['paid', 'partial_paid'], true)
-            && $booking->razorpay_payment_id === $validated['razorpay_payment_id']) {
+        $result = $this->razorpay->completeBookingPayment(
+            $booking,
+            $validated['razorpay_order_id'],
+            $validated['razorpay_payment_id'],
+            $validated['razorpay_signature'],
+            $request->user()?->id,
+        );
+
+        if ($result['already_verified']) {
             return response()->json([
                 'success' => true,
                 'message' => 'Payment already verified.',
-                'booking' => $booking->fresh(),
+                'booking' => $result['booking'],
             ]);
         }
-
-        $confirmedBooking = DB::transaction(function () use ($booking, $validated) {
-            $locked = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
-            $targetStatus = ($locked->status === BookingWorkflow::REQUESTED && ! $locked->is_beyond_region)
-                ? BookingWorkflow::CONFIRMED
-                : (string) $locked->status;
-
-            $paidStatus = $locked->payment_mode === 'part_pay' ? 'partial_paid' : 'paid';
-
-            return $this->workflow->transition($locked, $targetStatus, [
-                'payment_gateway' => 'razorpay',
-                'payment_status' => $paidStatus,
-                'razorpay_payment_id' => $validated['razorpay_payment_id'],
-                'razorpay_signature' => $validated['razorpay_signature'],
-            ]);
-        });
-
-        $attempt = PaymentAttempt::where('booking_id', $confirmedBooking->id)
-            ->where('gateway_order_id', $validated['razorpay_order_id'])
-            ->latest('id')
-            ->first();
-        if ($attempt) {
-            $attempt->forceFill([
-                'status' => 'verified',
-                'gateway_payment_id' => $validated['razorpay_payment_id'],
-                'resolved_at' => now(),
-            ])->save();
-        } else {
-            PaymentAttempt::create([
-                'booking_id' => $confirmedBooking->id,
-                'user_id' => $request->user()?->id,
-                'payment_mode' => (string) ($confirmedBooking->payment_mode ?: 'full_online'),
-                'payment_channel' => 'razorpay',
-                'amount' => (float) ($confirmedBooking->advance_amount ?? $confirmedBooking->total_amount),
-                'status' => 'verified',
-                'gateway_order_id' => $validated['razorpay_order_id'],
-                'gateway_payment_id' => $validated['razorpay_payment_id'],
-                'attempted_at' => now(),
-                'resolved_at' => now(),
-            ]);
-        }
-
-        if ($confirmedBooking->service_type !== 'bus') {
-            $this->bidding->openForNewBooking($confirmedBooking);
-        }
-
-        $this->notifications->bookingCreated($confirmedBooking, 'razorpay');
 
         return response()->json([
             'success' => true,
             'message' => 'Payment verified via Razorpay! Trip confirmed.',
-            'booking' => $confirmedBooking->fresh(),
+            'booking' => $result['booking'],
         ]);
     }
 
@@ -853,7 +861,7 @@ class BookingController extends Controller
         $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
         $email = strtolower(trim((string) $user->email));
 
-        $bookings = Booking::with('driver')
+        $bookings = Booking::with(['driver', 'modifications'])
             ->where(function ($query) use ($user, $last10, $email) {
                 $query->where('customer_user_id', $user->id);
 
@@ -887,7 +895,7 @@ class BookingController extends Controller
      */
     public function show(Request $request, string $reference)
     {
-        $booking = Booking::with('driver')->where('booking_reference', $reference)->first();
+        $booking = Booking::with(['driver', 'modifications'])->where('booking_reference', $reference)->first();
 
         if (! $booking) {
             return response()->json([
@@ -943,6 +951,187 @@ class BookingController extends Controller
             'success' => true,
             'booking' => $booking,
         ]);
+    }
+
+    /**
+     * Render the dedicated customer booking edit page (/bookings/{reference}/edit).
+     */
+    public function editPage(Request $request, string $reference)
+    {
+        $booking = Booking::with(['driver', 'modifications'])
+            ->where('booking_reference', strtoupper(trim($reference)))
+            ->firstOrFail();
+
+        if (! $booking->isOwnedBy($request->user())) {
+            abort(403, 'You are not authorized to edit this booking.');
+        }
+
+        return view('bookings.edit', compact('booking'));
+    }
+
+    /**
+     * Allow an authenticated booking owner to request a route or schedule modification.
+     */
+    public function requestModification(Request $request, string $reference)
+    {
+        $booking = Booking::where('booking_reference', strtoupper(trim($reference)))->firstOrFail();
+
+        if (! $booking->isOwnedBy($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You are not authorized to request modifications for this booking.',
+            ], 403);
+        }
+
+        if (in_array((string) $booking->status, [BookingWorkflow::COMPLETED, BookingWorkflow::CANCELLED], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Modifications can only be made before the trip is completed or cancelled.',
+            ], 422);
+        }
+
+        $isPreConfirmation = in_array(
+            strtolower(trim((string) $booking->status)),
+            ['requested', 'bidding', 'pending'],
+            true
+        );
+
+        $validated = $request->validate([
+            'route_summary' => 'nullable|string|max:255',
+            'pickup_location' => 'nullable|string|max:255',
+            'drop_location' => 'nullable|string|max:255',
+            'local_stops' => 'nullable|array|max:12',
+            'local_stops.*' => 'nullable|string|max:200',
+            'departure_time' => 'nullable|string',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $tz = (string) config('app.timezone', 'UTC');
+        $existingDepartureFormatted = $booking->departure_time ? $booking->departure_time->format('Y-m-d H:i:s') : null;
+        $newDepartureFormatted = null;
+        if (! empty($validated['departure_time'])) {
+            try {
+                $parsed = Carbon::parse((string) $validated['departure_time'], $tz)->setTimezone($tz);
+            } catch (\Throwable) {
+                throw ValidationException::withMessages([
+                    'departure_time' => 'Enter a valid requested date and time.',
+                ]);
+            }
+            $candidateFormatted = $parsed->format('Y-m-d H:i:s');
+            if ($candidateFormatted !== $existingDepartureFormatted && $parsed->lt(now($tz)->subMinutes(5))) {
+                throw ValidationException::withMessages([
+                    'departure_time' => 'Requested pickup date and time cannot be in the past.',
+                ]);
+            }
+            $newDepartureFormatted = $candidateFormatted;
+        }
+
+        $user = $request->user();
+        $reason = isset($validated['reason']) ? trim((string) $validated['reason']) : null;
+        $candidates = [];
+
+        if (! empty($validated['route_summary'])) {
+            $newRoute = trim((string) $validated['route_summary']);
+            if ($newRoute !== (string) $booking->route_summary) {
+                $candidates[] = ['field' => 'route_summary', 'old' => (string) $booking->route_summary, 'new' => $newRoute];
+            }
+        }
+        if (! empty($validated['pickup_location'])) {
+            $newPickup = trim((string) $validated['pickup_location']);
+            if ($newPickup !== (string) $booking->pickup_location) {
+                $candidates[] = ['field' => 'pickup_location', 'old' => (string) $booking->pickup_location, 'new' => $newPickup];
+            }
+        }
+        if (! empty($validated['drop_location'])) {
+            $newDrop = trim((string) $validated['drop_location']);
+            if ($newDrop !== (string) $booking->drop_location) {
+                $candidates[] = ['field' => 'drop_location', 'old' => (string) $booking->drop_location, 'new' => $newDrop];
+            }
+        }
+        if (array_key_exists('local_stops', $validated) && is_array($validated['local_stops'])) {
+            $cleanStops = array_values(array_filter(array_map(static fn ($s) => trim((string) $s), $validated['local_stops'])));
+            $oldStops = is_array($booking->local_stops) ? $booking->local_stops : [];
+            if ($cleanStops !== $oldStops) {
+                $candidates[] = [
+                    'field' => 'local_stops',
+                    'old' => $oldStops !== [] ? implode(' → ', $oldStops) : 'None',
+                    'new' => $cleanStops !== [] ? implode(' → ', $cleanStops) : 'None',
+                ];
+            }
+        }
+        if ($newDepartureFormatted !== null) {
+            $oldDep = $booking->departure_time ? $booking->departure_time->format('Y-m-d H:i:s') : 'Not scheduled';
+            if ($newDepartureFormatted !== $oldDep) {
+                $candidates[] = ['field' => 'departure_time', 'old' => $oldDep, 'new' => $newDepartureFormatted];
+            }
+        }
+
+        if ($candidates === []) {
+            throw ValidationException::withMessages([
+                'route_summary' => 'Please change at least one route, stop, or pickup date/time field to request a modification.',
+            ]);
+        }
+
+        $created = [];
+        $appliedDirectly = false;
+
+        DB::transaction(function () use ($booking, $candidates, $user, $reason, $isPreConfirmation, $validated, $newDepartureFormatted, &$created, &$appliedDirectly) {
+            if ($isPreConfirmation) {
+                $updates = [];
+                foreach ($candidates as $c) {
+                    if (in_array($c['field'], ['route_summary', 'pickup_location', 'drop_location'], true)) {
+                        $updates[$c['field']] = $c['new'];
+                    } elseif ($c['field'] === 'local_stops') {
+                        $cleanStops = array_values(array_filter(array_map(static fn ($s) => trim((string) $s), (array) ($validated['local_stops'] ?? []))));
+                        $updates['local_stops'] = $cleanStops !== [] ? $cleanStops : null;
+                    } elseif ($c['field'] === 'departure_time' && $newDepartureFormatted !== null) {
+                        $updates['departure_time'] = $newDepartureFormatted;
+                    }
+                }
+                if ($updates !== []) {
+                    $booking->forceFill($updates)->save();
+                    $appliedDirectly = true;
+                }
+            }
+
+            foreach ($candidates as $c) {
+                $created[] = BookingModification::create([
+                    'booking_id' => $booking->id,
+                    'changed_by' => $user?->id,
+                    'changed_by_name' => $user?->name ?? $booking->customer_name,
+                    'role' => 'customer',
+                    'field_changed' => $c['field'],
+                    'old_value' => $c['old'],
+                    'new_value' => $c['new'],
+                    'reason' => $reason !== '' ? $reason : null,
+                    'status' => $appliedDirectly ? BookingModification::STATUS_APPROVED : BookingModification::STATUS_PENDING,
+                    'reviewed_by' => $appliedDirectly ? $user?->id : null,
+                    'reviewed_at' => $appliedDirectly ? now() : null,
+                ]);
+            }
+        });
+
+        $freshBooking = $booking->fresh(['driver', 'modifications']);
+        if ($appliedDirectly) {
+            $summaries = array_map(
+                static fn (BookingModification $m): string => ucfirst(str_replace('_', ' ', (string) $m->field_changed)).": {$m->old_value} → {$m->new_value}",
+                $created
+            );
+            $this->notifications->bookingModificationRequested($freshBooking, $created);
+            $this->notifications->bookingModifiedByAdmin($freshBooking, $summaries, true);
+        } else {
+            $this->notifications->bookingModificationRequested($freshBooking, $created);
+        }
+
+        return response()->json([
+            'success' => true,
+            'direct_applied' => $appliedDirectly,
+            'message' => $appliedDirectly
+                ? 'Booking updated successfully before confirmation!'
+                : 'Modification request submitted! Admin will review your changes shortly.',
+            'modifications' => $freshBooking->modifications()->get(),
+            'booking' => $freshBooking,
+        ], $appliedDirectly ? 200 : 201);
     }
 
     /**

@@ -125,6 +125,44 @@ class LocationSearchCacheAndRequestsTest extends TestCase
         ]);
     }
 
+    public function test_adding_service_location_directly_resolves_unresolved_search_and_returns_coordinates(): void
+    {
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::response([], 200),
+        ]);
+
+        $this->getJson('/api/locations/search?q=Kalna')
+            ->assertOk()
+            ->assertJsonPath('locations.0.needs_geocode', true);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/locations', [
+                'name' => 'Kalna',
+                'state' => 'West Bengal',
+                'latitude' => 23.2226,
+                'longitude' => 88.3666,
+                'is_active' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseHas('location_search_requests', [
+            'query' => 'Kalna',
+            'status' => 'resolved',
+        ]);
+
+        $after = $this->getJson('/api/locations/search?q=Kalna')
+            ->assertOk()
+            ->assertJsonPath('locations.0.name', 'Kalna')
+            ->assertJsonPath('locations.0.is_registered', true)
+            ->assertJsonPath('locations.0.latitude', 23.2226)
+            ->assertJsonPath('locations.0.longitude', 88.3666);
+
+        $this->assertArrayNotHasKey('needs_geocode', $after->json('locations.0'));
+    }
+
     public function test_non_admin_cannot_read_unresolved_location_searches(): void
     {
         $customer = User::factory()->create(['role' => 'customer']);

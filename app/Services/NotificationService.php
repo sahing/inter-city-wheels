@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\BiddingSession;
 use App\Models\Booking;
+use App\Models\BookingModification;
+use App\Models\Coupon;
 use App\Models\Driver;
 use App\Models\DriverPayoutRequest;
 use App\Models\DriverVehicle;
@@ -14,11 +16,30 @@ use App\Notifications\PlatformAlertNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Throwable;
 
 class NotificationService
 {
+    /**
+     * @var array{target: string, triggered_by: string}|null
+     */
+    private ?array $resendContext = null;
+
+    private bool $suppressCustomerEmail = false;
+
+    public function withoutCustomerEmail(callable $callback): mixed
+    {
+        $prev = $this->suppressCustomerEmail;
+        $this->suppressCustomerEmail = true;
+
+        try {
+            return $callback();
+        } finally {
+            $this->suppressCustomerEmail = $prev;
+        }
+    }
     public function bookingCreated(Booking $booking, string $source = 'customer', array $beyondCities = []): void
     {
         $booking->loadMissing('customer', 'driver');
@@ -431,6 +452,171 @@ class NotificationService
         }
     }
 
+    public function bookingModificationRequested(Booking $booking, array $modifications): void
+    {
+        $booking->loadMissing('customer');
+        $fields = array_values(array_unique(array_map(
+            static fn (BookingModification $m) => str_replace('_', ' ', (string) $m->field_changed),
+            $modifications
+        )));
+        $fieldSummary = implode(', ', $fields);
+        $lines = [
+            "Reference: {$booking->booking_reference}",
+            "Current Route: {$booking->route_summary}",
+            'Requested Changes:',
+        ];
+        foreach ($modifications as $mod) {
+            $lines[] = '- '.ucfirst(str_replace('_', ' ', (string) $mod->field_changed)).": {$mod->old_value} → {$mod->new_value}";
+        }
+        $reason = $modifications[0]->reason ?? null;
+        if ($reason) {
+            $lines[] = "Reason: {$reason}";
+        }
+
+        $emailOn = PlatformSetting::isEmailEventEnabled('booking.modification_requested');
+
+        $this->notifyBookingCustomer($booking, new PlatformAlertNotification(
+            event: 'booking.modification_requested',
+            title: "Modification Request Logged: {$booking->booking_reference}",
+            message: "Your request to update {$fieldSummary} for {$booking->booking_reference} has been sent to Admin for review.",
+            category: 'booking',
+            meta: [
+                'booking_id' => $booking->id,
+                'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
+                'status' => $booking->status,
+                'tab' => 'my-bookings',
+                'focus' => 'status',
+            ],
+            lines: $lines,
+            actionLabel: 'View My Trip',
+            actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=status'),
+            sendEmail: $emailOn,
+        ));
+
+        $this->notifyAdmins(new PlatformAlertNotification(
+            event: 'booking.modification_requested',
+            title: "Modification Request: {$booking->booking_reference}",
+            message: "{$booking->customer_name} requested a change ({$fieldSummary}) on {$booking->booking_reference}.",
+            category: 'booking',
+            meta: [
+                'booking_id' => $booking->id,
+                'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
+                'status' => $booking->status,
+                'tab' => 'admin',
+                'section' => 'bookings',
+            ],
+            lines: $lines,
+            actionLabel: 'Review Request',
+            actionUrl: url('/admin/bookings/'.$booking->id),
+            sendEmail: $emailOn,
+        ));
+    }
+
+    public function bookingModificationReviewed(Booking $booking, BookingModification $modification): void
+    {
+        $booking->loadMissing('customer');
+        $approved = $modification->status === BookingModification::STATUS_APPROVED;
+        $label = ucfirst(str_replace('_', ' ', (string) $modification->field_changed));
+        $statusWord = $approved ? 'Approved' : 'Rejected';
+        $lines = [
+            "Reference: {$booking->booking_reference}",
+            "Field: {$label}",
+            "Previous: {$modification->old_value}",
+            "Requested: {$modification->new_value}",
+            "Decision: {$statusWord}",
+        ];
+        if (! empty($modification->admin_note)) {
+            $lines[] = "Admin Note: {$modification->admin_note}";
+        }
+
+        $this->notifyBookingCustomer($booking, new PlatformAlertNotification(
+            event: 'booking.modification_updated',
+            title: "Modification {$statusWord}: {$booking->booking_reference}",
+            message: $approved
+                ? "Your {$label} change request for {$booking->booking_reference} was approved and applied."
+                : "Your {$label} change request for {$booking->booking_reference} was rejected.",
+            category: 'booking',
+            meta: [
+                'booking_id' => $booking->id,
+                'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
+                'status' => $booking->status,
+                'tab' => 'my-bookings',
+                'focus' => 'status',
+            ],
+            lines: $lines,
+            actionLabel: 'View Updated Booking',
+            actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=status'),
+            sendEmail: PlatformSetting::isEmailEventEnabled('booking.modification_updated'),
+        ));
+    }
+
+    /**
+     * Notify customer when admin directly updates route/schedule/details on the booking edit page.
+     *
+     * @param  list<string>  $changeSummaries
+     */
+    public function bookingModifiedByAdmin(Booking $booking, array $changeSummaries, bool $sendCustomerEmail = true): void
+    {
+        $booking->loadMissing('customer');
+        $lines = array_merge([
+            "Reference: {$booking->booking_reference}",
+            "Route: {$booking->route_summary}",
+            'Scheduled Departure: '.($booking->departure_time ? $booking->departure_time->format('d M Y, h:i A') : 'Scheduled'),
+        ], $changeSummaries);
+
+        $this->notifyBookingCustomer($booking, new PlatformAlertNotification(
+            event: 'booking.modification_updated',
+            title: "Booking Details Updated: {$booking->booking_reference}",
+            message: "Admin updated your booking {$booking->booking_reference} ({$booking->route_summary}).",
+            category: 'booking',
+            meta: [
+                'booking_id' => $booking->id,
+                'booking_reference' => $booking->booking_reference,
+                'route_summary' => $booking->route_summary,
+                'status' => $booking->status,
+                'tab' => 'my-bookings',
+                'focus' => 'status',
+            ],
+            lines: $lines,
+            actionLabel: 'View Booking',
+            actionUrl: url('/?tab=my-bookings&booking='.urlencode((string) $booking->booking_reference).'&focus=status'),
+            sendEmail: $sendCustomerEmail && PlatformSetting::isEmailEventEnabled('booking.modification_updated'),
+        ));
+    }
+
+    public function referralRewardIssued(User $referrer, Coupon $coupon, ?User $referred = null): void
+    {
+        $discountText = $coupon->type === 'percentage'
+            ? rtrim(rtrim(number_format((float) $coupon->value, 2), '0'), '.').'% OFF'
+            : '₹'.number_format((float) $coupon->value, 0).' OFF';
+        $expiryText = $coupon->expires_at ? $coupon->expires_at->format('d M Y') : 'No expiry';
+
+        $this->notifyUser($referrer, new PlatformAlertNotification(
+            event: 'referral.reward_issued',
+            title: "Referral Coupon Unlocked: {$coupon->code}",
+            message: ($referred ? "{$referred->name} completed the qualifying trip! " : '')."Use coupon {$coupon->code} ({$discountText}) on your next booking.",
+            category: 'referral',
+            meta: [
+                'coupon_code' => $coupon->code,
+                'discount' => $discountText,
+                'expires_at' => $expiryText,
+                'tab' => 'customer-profile',
+            ],
+            lines: [
+                "Coupon Code: {$coupon->code}",
+                "Discount: {$discountText}",
+                'Minimum Booking: ₹'.number_format((float) ($coupon->min_spend ?? 0), 0),
+                "Valid Until: {$expiryText}",
+            ],
+            actionLabel: 'Book With Coupon',
+            actionUrl: url('/?tab=cabs'),
+            sendEmail: PlatformSetting::isEmailEventEnabled('referral.reward_issued'),
+        ));
+    }
+
     public function tripStarted(Booking $booking): void
     {
         $booking->loadMissing('customer', 'driver');
@@ -476,7 +662,7 @@ class NotificationService
                 'focus' => 'status',
             ],
             actionUrl: url('/?tab=admin&section=bookings&booking='.urlencode((string) $booking->booking_reference)),
-            sendEmail: false,
+            sendEmail: PlatformSetting::isEmailEventEnabled('trip.started'),
         ));
     }
 
@@ -587,7 +773,7 @@ class NotificationService
                         'focus' => 'payment',
                     ],
                     actionUrl: url('/?tab=driver-trips&booking='.urlencode((string) $booking->booking_reference).'&focus=payment'),
-                    sendEmail: false,
+                    sendEmail: PlatformSetting::isEmailEventEnabled($isDriverCollect ? 'trip.collect_required' : 'trip.payment_verified'),
                 ));
             }
         }
@@ -667,7 +853,7 @@ class NotificationService
                 'focus' => 'status',
             ],
             actionUrl: url('/?tab=admin&section=bookings&booking='.urlencode((string) $booking->booking_reference)),
-            sendEmail: false,
+            sendEmail: PlatformSetting::isEmailEventEnabled('trip.completed'),
         ));
     }
 
@@ -1062,6 +1248,24 @@ class NotificationService
 
     public function notifyBookingCustomer(Booking $booking, PlatformAlertNotification $notification): void
     {
+        if ($this->resendContext !== null && $this->resendContext['target'] === 'driver') {
+            return;
+        }
+
+        if ($this->suppressCustomerEmail && $notification->sendEmail) {
+            $notification = new PlatformAlertNotification(
+                event: $notification->event,
+                title: $notification->title,
+                message: $notification->message,
+                category: $notification->category,
+                meta: $notification->meta,
+                lines: $notification->lines,
+                actionLabel: $notification->actionLabel,
+                actionUrl: $notification->actionUrl,
+                sendEmail: false,
+            );
+        }
+
         $customerUser = $this->resolveCustomerUser($booking);
         $bookingEmail = strtolower(trim((string) $booking->customer_email));
 
@@ -1071,7 +1275,7 @@ class NotificationService
 
         if ($bookingEmail !== '' && filter_var($bookingEmail, FILTER_VALIDATE_EMAIL)) {
             $userEmail = $customerUser ? strtolower(trim((string) $customerUser->email)) : '';
-            if ($userEmail !== $bookingEmail && $this->isEmailAddressVerified($bookingEmail)) {
+            if ($userEmail !== $bookingEmail) {
                 $this->notifyEmailAddress($bookingEmail, $notification);
             }
         }
@@ -1079,14 +1283,33 @@ class NotificationService
 
     public function notifyAdmins(PlatformAlertNotification $notification): void
     {
+        if ($this->resendContext !== null && in_array($this->resendContext['target'], ['customer', 'driver'], true)) {
+            return;
+        }
+
         $admins = User::where('role', 'admin')->get();
         foreach ($admins as $admin) {
             $this->notifyUser($admin, $notification);
         }
     }
 
-    public function notifyUser(User $user, PlatformAlertNotification $notification): void
+    public function notifyUser(User $user, PlatformAlertNotification $notification, array $extraMeta = []): void
     {
+        if ($this->resendContext !== null) {
+            $target = $this->resendContext['target'];
+            $role = strtolower((string) ($user->role ?? 'customer'));
+            if ($target === 'driver' && $role !== 'driver') {
+                return;
+            }
+            if ($target === 'customer' && $role === 'driver') {
+                return;
+            }
+            $extraMeta = array_merge([
+                'manual_resend' => true,
+                'triggered_by' => $this->resendContext['triggered_by'],
+            ], $extraMeta);
+        }
+
         $channels = $notification->via($user);
         $willEmail = in_array('mail', $channels, true);
 
@@ -1099,11 +1322,14 @@ class NotificationService
                     EmailLog::STATUS_SENT,
                     (string) $user->email,
                     $user->name,
-                    $user->id
+                    $user->id,
+                    null,
+                    $extraMeta
                 );
             } elseif (trim((string) $user->email) !== '') {
                 $isTargetRoleDisabled = ! PlatformSetting::isRoleTargetEnabledForEvent($notification->event, (string) ($user->role ?? 'customer'));
-                $skipReason = (! $notification->sendEmail || ! PlatformSetting::isEmailEventEnabled($notification->event))
+                $eventDisabled = ! $notification->sendEmail || (! $notification->bypassEventToggle && ! PlatformSetting::isEmailEventEnabled($notification->event));
+                $skipReason = $eventDisabled
                     ? 'Disabled in Admin Email Settings'
                     : ($isTargetRoleDisabled
                         ? 'Role ('.ucfirst($user->role ?? 'customer').') unselected for this trigger'
@@ -1114,7 +1340,8 @@ class NotificationService
                     (string) $user->email,
                     $user->name,
                     $user->id,
-                    $skipReason
+                    $skipReason,
+                    $extraMeta
                 );
             }
         } catch (Throwable $e) {
@@ -1131,14 +1358,22 @@ class NotificationService
                     (string) $user->email,
                     $user->name,
                     $user->id,
-                    $e->getMessage()
+                    $e->getMessage(),
+                    $extraMeta
                 );
             }
         }
     }
 
-    public function notifyEmailAddress(string $email, PlatformAlertNotification $notification): void
+    public function notifyEmailAddress(string $email, PlatformAlertNotification $notification, array $extraMeta = []): void
     {
+        if ($this->resendContext !== null) {
+            $extraMeta = array_merge([
+                'manual_resend' => true,
+                'triggered_by' => $this->resendContext['triggered_by'],
+            ], $extraMeta);
+        }
+
         if (! $this->isEmailAddressVerified($email) && $notification->event !== 'auth.email_verification') {
             $this->recordNotificationEmailLog(
                 $notification,
@@ -1146,20 +1381,22 @@ class NotificationService
                 $email,
                 null,
                 null,
-                'Blocked by Anti-Spam Gate (recipient email unverified)'
+                'Blocked by Anti-Spam Gate (recipient email unverified)',
+                $extraMeta
             );
 
             return;
         }
 
-        if (! $notification->sendEmail || ! PlatformSetting::isEmailEventEnabled($notification->event)) {
+        if (! $notification->sendEmail || (! $notification->bypassEventToggle && ! PlatformSetting::isEmailEventEnabled($notification->event))) {
             $this->recordNotificationEmailLog(
                 $notification,
                 EmailLog::STATUS_SKIPPED,
                 $email,
                 null,
                 null,
-                'Disabled in Admin Email Settings'
+                'Disabled in Admin Email Settings',
+                $extraMeta
             );
 
             return;
@@ -1170,7 +1407,11 @@ class NotificationService
             $this->recordNotificationEmailLog(
                 $notification,
                 EmailLog::STATUS_SENT,
-                $email
+                $email,
+                null,
+                null,
+                null,
+                $extraMeta
             );
         } catch (Throwable $e) {
             Log::warning('Failed to deliver email notification.', [
@@ -1184,9 +1425,245 @@ class NotificationService
                 $email,
                 null,
                 null,
-                $e->getMessage()
+                $e->getMessage(),
+                $extraMeta
             );
         }
+    }
+
+    /**
+     * Resend a previously logged email entry (respects anti-spam verification gate).
+     *
+     * @return array{success: bool, status: string, message: string, log: ?EmailLog}
+     */
+    public function resendEmailLog(EmailLog $log, User $admin): array
+    {
+        $recipientEmail = strtolower(trim((string) $log->recipient_email));
+        if ($recipientEmail === '' || ! filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
+            return [
+                'success' => false,
+                'status' => EmailLog::STATUS_FAILED,
+                'message' => 'This email log entry does not have a valid recipient email address.',
+                'log' => null,
+            ];
+        }
+
+        $isVerificationMail = $log->event === 'auth.email_verification';
+        if (! $isVerificationMail && ! $this->isEmailAddressVerified($recipientEmail)) {
+            return [
+                'success' => false,
+                'status' => EmailLog::STATUS_SKIPPED,
+                'message' => "Cannot resend to {$recipientEmail}: recipient email is not verified (Anti-Spam Gate). Verify the user's email in Admin → Users first.",
+                'log' => null,
+            ];
+        }
+
+        $lines = preg_split("/\r\n|\n|\r/", (string) ($log->body_text ?? '')) ?: [];
+        $lines = array_values(array_filter(array_map('trim', $lines), static fn ($l) => $l !== ''));
+        $subject = trim((string) ($log->subject ?? '')) ?: ($log->event_label ?: 'Intercity Wheels Notification');
+        $actionUrl = is_array($log->meta) && ! empty($log->meta['action_url'])
+            ? (string) $log->meta['action_url']
+            : ($log->booking_reference ? url('/?tab=my-bookings&booking='.urlencode((string) $log->booking_reference)) : null);
+
+        $notification = new PlatformAlertNotification(
+            event: (string) $log->event,
+            title: $subject,
+            message: $lines[0] ?? $subject,
+            category: is_array($log->meta) && ! empty($log->meta['category']) ? (string) $log->meta['category'] : 'booking',
+            meta: array_filter([
+                'booking_reference' => $log->booking_reference,
+            ], static fn ($v) => $v !== null && $v !== ''),
+            lines: $lines,
+            actionLabel: $actionUrl ? 'View Details' : null,
+            actionUrl: $actionUrl,
+            sendEmail: true,
+            bypassEventToggle: true,
+            useRawContent: true,
+        );
+
+        $extraMeta = [
+            'manual_resend' => true,
+            'resent_from_log_id' => $log->id,
+            'triggered_by' => $admin->name,
+        ];
+
+        $beforeMaxId = Schema::hasTable('email_logs') ? (int) (EmailLog::max('id') ?? 0) : 0;
+
+        try {
+            Notification::route('mail', $recipientEmail)->notify($notification);
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_SENT,
+                $recipientEmail,
+                $log->recipient_name,
+                $log->recipient_user_id,
+                null,
+                $extraMeta,
+                $log->event_label ?: null
+            );
+
+            $newLog = Schema::hasTable('email_logs')
+                ? EmailLog::where('id', '>', $beforeMaxId)->latest('id')->first()
+                : null;
+
+            return [
+                'success' => true,
+                'status' => EmailLog::STATUS_SENT,
+                'message' => "Email resent to {$recipientEmail}.",
+                'log' => $newLog,
+            ];
+        } catch (Throwable $e) {
+            Log::warning('Failed to resend email log entry.', [
+                'email_log_id' => $log->id,
+                'email' => $recipientEmail,
+                'error' => $e->getMessage(),
+            ]);
+
+            $this->recordNotificationEmailLog(
+                $notification,
+                EmailLog::STATUS_FAILED,
+                $recipientEmail,
+                $log->recipient_name,
+                $log->recipient_user_id,
+                $e->getMessage(),
+                $extraMeta,
+                $log->event_label ?: null
+            );
+
+            $newLog = Schema::hasTable('email_logs')
+                ? EmailLog::where('id', '>', $beforeMaxId)->latest('id')->first()
+                : null;
+
+            return [
+                'success' => false,
+                'status' => EmailLog::STATUS_FAILED,
+                'message' => 'Failed to resend email: '.$e->getMessage(),
+                'log' => $newLog,
+            ];
+        }
+    }
+
+    /**
+     * Resend the notification email for a booking's current state (or specific event) as Admin.
+     *
+     * @return array{success: bool, event: string, message: string, sent_count: int, skipped_count: int, failed_count: int, logs: list<array<string, mixed>>}
+     */
+    public function resendBookingEmail(Booking $booking, string $eventKey, User $admin, string $target = 'all'): array
+    {
+        $booking->loadMissing('customer', 'driver');
+
+        $resolvedEvent = $eventKey === 'auto' || trim($eventKey) === ''
+            ? $this->defaultEmailEventForBooking($booking)
+            : trim($eventKey);
+
+        if ($resolvedEvent === 'booking.driver_assigned' && ! $booking->driver) {
+            return [
+                'success' => false,
+                'event' => $resolvedEvent,
+                'message' => 'No driver is currently allotted to this booking.',
+                'sent_count' => 0,
+                'skipped_count' => 0,
+                'failed_count' => 0,
+                'logs' => [],
+            ];
+        }
+
+        $beforeMaxId = Schema::hasTable('email_logs') ? (int) (EmailLog::max('id') ?? 0) : 0;
+
+        $this->resendContext = [
+            'target' => in_array($target, ['all', 'customer', 'driver'], true) ? $target : 'all',
+            'triggered_by' => $admin->name,
+        ];
+
+        try {
+            match ($resolvedEvent) {
+                'booking.created' => $this->bookingCreated($booking, 'admin_resend'),
+                'booking.driver_assigned' => $this->driverAllotted($booking, $booking->driver),
+                'booking.driver_unassigned' => $this->driverAllotted($booking, null),
+                'booking.cancelled' => $this->bookingStatusChanged($booking, (string) $booking->status, BookingWorkflow::CANCELLED),
+                'booking.status_updated' => $this->bookingStatusChanged($booking, BookingWorkflow::REQUESTED, (string) $booking->status),
+                'trip.started' => $this->tripStarted($booking),
+                'trip.completed' => $this->tripCompleted($booking, (float) ($booking->driver_payout_amount ?? ((float) $booking->total_amount * 0.85))),
+                'booking.payment_verified' => $this->paymentVerificationUpdated($booking, 'confirm_utr'),
+                'booking.payment_driver_collect' => $this->paymentVerificationUpdated($booking, 'reject_assign_driver'),
+                default => $this->bookingCreated($booking, 'admin_resend'),
+            };
+        } finally {
+            $this->resendContext = null;
+        }
+
+        $newLogs = Schema::hasTable('email_logs')
+            ? EmailLog::where('id', '>', $beforeMaxId)->orderBy('id')->get()
+            : collect();
+
+        $sent = $newLogs->where('status', EmailLog::STATUS_SENT);
+        $skipped = $newLogs->where('status', EmailLog::STATUS_SKIPPED);
+        $failed = $newLogs->where('status', EmailLog::STATUS_FAILED);
+
+        $sentCount = $sent->count();
+        $skippedCount = $skipped->count();
+        $failedCount = $failed->count();
+
+        $slug = PlatformSetting::emailEventSlug($resolvedEvent);
+        $label = PlatformSetting::emailEventsMeta()[$slug]['label'] ?? $resolvedEvent;
+
+        if ($newLogs->isEmpty()) {
+            $msg = "No eligible recipient email found for {$label} ({$booking->booking_reference}).";
+            if ($target === 'driver' && ! $booking->driver) {
+                $msg = 'No driver is currently allotted to this booking.';
+            } elseif ($target === 'driver' && $booking->driver && ! $this->resolveDriverUser($booking->driver)) {
+                $msg = "Allotted driver {$booking->driver->name} does not have a linked driver user account with an email address.";
+            }
+
+            return [
+                'success' => false,
+                'event' => $resolvedEvent,
+                'message' => $msg,
+                'sent_count' => 0,
+                'skipped_count' => 0,
+                'failed_count' => 0,
+                'logs' => [],
+            ];
+        }
+
+        $parts = [];
+        if ($sentCount > 0) {
+            $parts[] = "{$sentCount} sent (".implode(', ', $sent->pluck('recipient_email')->all()).')';
+        }
+        if ($skippedCount > 0) {
+            $firstReason = (string) ($skipped->first()?->error_message ?? 'Skipped');
+            $parts[] = "{$skippedCount} skipped ({$firstReason})";
+        }
+        if ($failedCount > 0) {
+            $firstErr = (string) ($failed->first()?->error_message ?? 'Failed');
+            $parts[] = "{$failedCount} failed ({$firstErr})";
+        }
+
+        return [
+            'success' => $sentCount > 0,
+            'event' => $resolvedEvent,
+            'message' => "{$label}: ".implode('; ', $parts).'.',
+            'sent_count' => $sentCount,
+            'skipped_count' => $skippedCount,
+            'failed_count' => $failedCount,
+            'logs' => $newLogs->map(fn (EmailLog $l) => [
+                'id' => $l->id,
+                'status' => $l->status,
+                'recipient_email' => $l->recipient_email,
+                'error_message' => $l->error_message,
+            ])->values()->all(),
+        ];
+    }
+
+    private function defaultEmailEventForBooking(Booking $booking): string
+    {
+        return match ((string) $booking->status) {
+            BookingWorkflow::DRIVER_ASSIGNED => $booking->driver ? 'booking.driver_assigned' : 'booking.driver_unassigned',
+            BookingWorkflow::STARTED => 'trip.started',
+            BookingWorkflow::COMPLETED => 'trip.completed',
+            BookingWorkflow::CANCELLED => 'booking.cancelled',
+            default => $booking->driver ? 'booking.driver_assigned' : 'booking.created',
+        };
     }
 
     /**
@@ -1215,13 +1692,24 @@ class NotificationService
             }
         }
 
-        $rendered = PlatformSetting::resolveEmailTemplate(
-            $notification->event,
-            $tokens,
-            $notification->title,
-            $notification->message,
-            $notification->lines
-        );
+        if ($notification->useRawContent) {
+            $rawLines = array_values(array_filter(array_map(
+                static fn ($l) => trim((string) $l),
+                $notification->lines
+            )));
+            $rendered = [
+                'subject' => trim($notification->title) !== '' ? $notification->title : (string) config('app.name', 'Intercity Wheels'),
+                'lines' => $rawLines !== [] ? $rawLines : [$notification->message],
+            ];
+        } else {
+            $rendered = PlatformSetting::resolveEmailTemplate(
+                $notification->event,
+                $tokens,
+                $notification->title,
+                $notification->message,
+                $notification->lines
+            );
+        }
 
         $slug = PlatformSetting::emailEventSlug($notification->event);
         $evMeta = PlatformSetting::emailEventsMeta()[$slug] ?? null;
@@ -1231,6 +1719,8 @@ class NotificationService
             'category' => $notification->category,
             'action_url' => $notification->actionUrl,
             'is_test' => $extraMeta['is_test'] ?? null,
+            'manual_resend' => $extraMeta['manual_resend'] ?? null,
+            'resent_from_log_id' => $extraMeta['resent_from_log_id'] ?? null,
             'triggered_by' => $extraMeta['triggered_by'] ?? null,
         ], fn ($v) => $v !== null && $v !== '');
 

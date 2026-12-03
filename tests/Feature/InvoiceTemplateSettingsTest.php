@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Booking;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class InvoiceTemplateSettingsTest extends TestCase
@@ -132,6 +133,131 @@ class InvoiceTemplateSettingsTest extends TestCase
                 'invoice_cgst_pct' => 2.5,
                 'invoice_sgst_pct' => 2.5,
             ])->assertOk()->assertJsonPath('settings.invoice_template_style', $style);
+        }
+    }
+
+    public function test_admin_can_upload_and_toggle_signature_and_seal_stamp(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $customer = User::factory()->create(['role' => 'customer']);
+
+        // Non-admin cannot upload invoice assets
+        $this->actingAs($customer)->postJson('/api/admin/settings/invoice-asset', [
+            'asset_type' => 'signature',
+        ])->assertStatus(403);
+
+        // Invalid asset type is rejected
+        $this->actingAs($admin)->postJson('/api/admin/settings/invoice-asset', [
+            'asset_type' => 'invalid_type',
+        ])->assertStatus(422);
+
+        $sigFile = UploadedFile::fake()->image('signature.png', 240, 80);
+        $sealFile = UploadedFile::fake()->image('seal.png', 160, 160);
+
+        $sigRes = $this->actingAs($admin)->post('/api/admin/settings/invoice-asset', [
+            'asset_type' => 'signature',
+            'asset_image' => $sigFile,
+        ], ['Accept' => 'application/json']);
+
+        $sigRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('asset_type', 'signature');
+        $sigUrl = (string) $sigRes->json('asset_url');
+        $this->assertStringStartsWith('/uploads/invoice-assets/signature-', $sigUrl);
+
+        $sealRes = $this->actingAs($admin)->post('/api/admin/settings/invoice-asset', [
+            'asset_type' => 'seal',
+            'asset_image' => $sealFile,
+        ], ['Accept' => 'application/json']);
+
+        $sealRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('asset_type', 'seal');
+        $sealUrl = (string) $sealRes->json('asset_url');
+        $this->assertStringStartsWith('/uploads/invoice-assets/seal-', $sealUrl);
+
+        try {
+            // Unsafe URL is rejected when saving template
+            $this->actingAs($admin)->postJson('/api/admin/settings/invoice-template', [
+                'invoice_template_style' => 'classic_gst',
+                'invoice_title' => 'TAX INVOICE',
+                'invoice_prefix' => 'INV',
+                'invoice_brand_name' => 'INTERCITY WHEELS',
+                'invoice_company_legal' => 'Intercity Wheels Pvt. Ltd.',
+                'invoice_company_address' => 'Kolkata, India',
+                'invoice_cgst_pct' => 2.5,
+                'invoice_sgst_pct' => 2.5,
+                'invoice_signature_url' => 'javascript:alert(1)',
+            ])->assertStatus(422)->assertJsonValidationErrors(['invoice_signature_url']);
+
+            // Save template keeping uploaded URLs and disabling seal stamp
+            $saveRes = $this->actingAs($admin)->postJson('/api/admin/settings/invoice-template', [
+                'invoice_template_style' => 'classic_gst',
+                'invoice_title' => 'TAX INVOICE',
+                'invoice_prefix' => 'INV',
+                'invoice_brand_name' => 'INTERCITY WHEELS',
+                'invoice_company_legal' => 'Intercity Wheels Pvt. Ltd.',
+                'invoice_company_address' => 'Kolkata, India',
+                'invoice_cgst_pct' => 2.5,
+                'invoice_sgst_pct' => 2.5,
+                'invoice_show_seal' => false,
+                'invoice_signature_url' => $sigUrl,
+                'invoice_seal_url' => $sealUrl,
+            ]);
+
+            $saveRes->assertOk()
+                ->assertJsonPath('settings.invoice_show_seal', '0')
+                ->assertJsonPath('settings.invoice_signature_url', $sigUrl)
+                ->assertJsonPath('settings.invoice_seal_url', $sealUrl);
+
+            $booking = Booking::create([
+                'booking_reference' => 'ICW-SIG01',
+                'service_type' => 'cab',
+                'trip_type' => 'oneway',
+                'route_summary' => 'Kolkata → Digha',
+                'pickup_location' => 'Salt Lake',
+                'drop_location' => 'Digha Beach',
+                'customer_name' => 'Meera Roy',
+                'customer_phone' => '9876543210',
+                'customer_email' => 'meera@example.com',
+                'base_fare' => 2000,
+                'toll_fare' => 200,
+                'addon_fare' => 0,
+                'discount_fare' => 0,
+                'total_amount' => 2200,
+                'status' => 'Confirmed',
+                'start_otp' => '1234',
+            ]);
+
+            $this->actingAs($admin)->getJson("/api/admin/bookings/{$booking->id}/invoice")
+                ->assertOk()
+                ->assertJsonPath('invoice.template.show_seal', false)
+                ->assertJsonPath('invoice.template.signature_url', $sigUrl)
+                ->assertJsonPath('invoice.template.seal_url', $sealUrl);
+
+            // Admin page renders upload inputs & invoice signatory elements
+            $this->actingAs($admin)->get('/')
+                ->assertOk()
+                ->assertSee('setting-inv-signature-file', false)
+                ->assertSee('setting-inv-seal-file', false)
+                ->assertSee('setting-inv-show-seal', false)
+                ->assertSee('inv-signature-img', false)
+                ->assertSee('inv-seal-img', false);
+
+            // Remove signature asset
+            $this->actingAs($admin)->postJson('/api/admin/settings/invoice-asset', [
+                'asset_type' => 'signature',
+                'remove' => true,
+            ])->assertOk()
+                ->assertJsonPath('asset_url', '')
+                ->assertJsonPath('settings.invoice_signature_url', '');
+        } finally {
+            foreach ([$sigUrl, $sealUrl] as $relPath) {
+                $fullPath = public_path(ltrim($relPath, '/'));
+                if ($relPath !== '' && is_file($fullPath)) {
+                    @unlink($fullPath);
+                }
+            }
         }
     }
 }

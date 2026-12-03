@@ -309,4 +309,106 @@ class PaymentOptionsSettingsTest extends TestCase
             ->assertJsonPath('requires_razorpay', false)
             ->assertJsonPath('booking.payment_status', 'pay_on_pickup');
     }
+
+    public function test_admin_can_configure_webhook_secret_and_signed_webhook_confirms_pending_booking(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $customer = User::factory()->create(['role' => 'customer', 'phone' => '9876543210']);
+
+        $saveRes = $this->actingAs($admin)->postJson('/api/admin/settings/payment-options', [
+            'payment_advance_pct' => 20,
+            'payment_show_full_online' => true,
+            'payment_show_part_pay' => true,
+            'payment_show_full_upi' => true,
+            'payment_show_cash' => false,
+            'payment_gateway' => 'razorpay',
+            'razorpay_mode' => 'test',
+            'razorpay_key_id' => 'rzp_test_WH123',
+            'razorpay_key_secret' => 'rzp_secret_WH123',
+            'razorpay_webhook_secret' => 'whsec_super_secret_456',
+        ]);
+
+        $saveRes->assertOk()
+            ->assertJsonPath('settings.razorpay_webhook_secret_configured', '1')
+            ->assertJsonMissing(['razorpay_webhook_secret' => 'whsec_super_secret_456']);
+
+        // Admin panel shows the copyable Webhook URL & secret input without exposing secret value
+        $adminHtml = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="setting-razorpay-webhook-url"', $adminHtml);
+        $this->assertStringContainsString('/api/webhooks/razorpay', $adminHtml);
+        $this->assertStringNotContainsString('whsec_super_secret_456', $adminHtml);
+
+        Http::fake([
+            'https://api.razorpay.com/v1/orders' => Http::response([
+                'id' => 'order_Webhook001',
+                'amount' => 425000,
+                'currency' => 'INR',
+            ], 200),
+        ]);
+
+        $bookRes = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Kolkata',
+            'to_city' => 'Digha',
+            'pickup_location' => 'Salt Lake',
+            'drop_location' => 'New Digha',
+            'customer_name' => 'Rohan Das',
+            'customer_phone' => '9876543210',
+            'fleet_category' => 'suv',
+            'include_tolls' => true,
+            'payment_mode' => 'full_online',
+            'payment_channel' => 'razorpay',
+        ])->assertOk();
+
+        $ref = (string) $bookRes->json('booking.booking_reference');
+        $this->assertSame('pending', $bookRes->json('booking.payment_status'));
+
+        // Unsigned / invalid-signature webhook must be rejected even in production CSRF bypass
+        $this->app['env'] = 'production';
+        $webhookBody = json_encode([
+            'event' => 'payment.captured',
+            'payload' => [
+                'payment' => [
+                    'entity' => [
+                        'id' => 'pay_Webhook999',
+                        'order_id' => 'order_Webhook001',
+                        'amount' => 425000,
+                    ],
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/api/webhooks/razorpay', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => 'bad_signature',
+        ], $webhookBody)->assertStatus(401);
+
+        // Signed webhook confirms the booking without requiring CSRF token or user session
+        $validWhSig = hash_hmac('sha256', $webhookBody, 'whsec_super_secret_456');
+        $this->call('POST', '/api/webhooks/razorpay', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => $validWhSig,
+        ], $webhookBody)
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('target', 'booking')
+            ->assertJsonPath('booking_reference', $ref)
+            ->assertJsonPath('already_verified', false);
+
+        $this->assertDatabaseHas('bookings', [
+            'booking_reference' => $ref,
+            'status' => 'Confirmed',
+            'payment_status' => 'paid',
+            'razorpay_payment_id' => 'pay_Webhook999',
+        ]);
+
+        // Duplicate webhook delivery is idempotent
+        $this->call('POST', '/api/webhooks/razorpay', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => $validWhSig,
+        ], $webhookBody)
+            ->assertOk()
+            ->assertJsonPath('already_verified', true);
+    }
 }

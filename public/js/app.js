@@ -240,6 +240,8 @@ const state = {
     nightAllowance: false,
     luggageCarrier: false,
     actualDistanceKm: null,
+    localStops: [],
+    roundTripStops: [],
     selectedPriceFields: [],
     appliedCoupon: null,
     disableAutoCoupon: false,
@@ -1394,7 +1396,7 @@ function fetchLocationsFromServer(inputId, val) {
       if (data && data.request_id != null && String(data.request_id) !== String(searchSeq)) return;
       if (data && data.success && Array.isArray(data.locations)) {
         const hasActionableResult = data.locations.some(loc => !loc.needs_geocode);
-        if (cacheKey.length >= 3 && (hasActionableResult || data.locations.length > 0)) {
+        if (cacheKey.length >= 3 && hasActionableResult) {
           locationSearchCache.set(cacheKey, data.locations);
         }
         rememberClientLocations(data.locations);
@@ -2376,9 +2378,25 @@ function cabQuoteParams() {
     from = snap.fromText || '';
     to = from;
     params.set('local_package', snap.localPackage || '8_80');
+    const localStops = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [], coords: [] };
+    localStops.labels.forEach(stop => params.append('local_stops[]', stop));
+    localStops.coords.forEach(c => {
+      if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+        params.append('local_stops_coords[]', `${c.lat},${c.lng}`);
+      } else {
+        params.append('local_stops_coords[]', '');
+      }
+    });
   } else if (tripType === 'roundtrip' || tripType === 'oneway') {
     from = snap.fromText || '';
     to = snap.toText || '';
+    if (tripType === 'roundtrip' && typeof window.getTripStopsPayload === 'function') {
+      const rtStops = window.getTripStopsPayload('roundtrip');
+      rtStops.labels.forEach(stop => params.append('local_stops[]', stop));
+      rtStops.coords.forEach(c => {
+        params.append('local_stops_coords[]', (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) ? `${c.lat},${c.lng}` : '');
+      });
+    }
   } else if (tripType === 'airport') {
     const dir = snap.airportDirection || 'pickup';
     const apt = snap.airportName || snap.fromText || 'Airport';
@@ -2756,6 +2774,10 @@ window.exploreCabs = function () {
       showToast('Please specify both Airport/Terminal and City Address.', 'warning');
       return;
     }
+  }
+
+  if (typeof window.validateActiveTripSchedule === 'function' && !window.validateActiveTripSchedule()) {
+    return;
   }
 
   // Apply optional specific Car Type configured for this booking type/route/package/hub
@@ -3212,10 +3234,17 @@ function updateRouteRecapTexts() {
     toName = document.getElementById('rental-to-city')?.value?.trim() || '';
   } else if (state.cab.tripType === 'roundtrip') {
     fromName = document.getElementById('rental-rt-from')?.value?.trim() || '';
-    toName = document.getElementById('rental-rt-to')?.value?.trim() || '';
+    const rtTo = document.getElementById('rental-rt-to')?.value?.trim() || '';
+    const rtStops = typeof window.getTripStopsPayload === 'function' ? window.getTripStopsPayload('roundtrip') : { labels: [] };
+    toName = rtStops.labels.length > 0 && rtTo
+      ? `${rtStops.labels.join(' -> ')} -> ${rtTo}`
+      : rtTo;
   } else if (state.cab.tripType === 'local') {
     fromName = document.getElementById('rental-local-city')?.value?.trim() || '';
-    toName = fromName ? 'Local Package' : '';
+    const stopsPayload = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [] };
+    toName = stopsPayload.labels.length > 0
+      ? stopsPayload.labels.join(' -> ')
+      : (fromName ? 'Local Package' : '');
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
     const aptName = document.getElementById('rental-airport-name')?.value?.trim() || '';
@@ -3230,8 +3259,21 @@ function updateRouteRecapTexts() {
   const time = state.cab.travelTime || '';
   const toll = state.cab.tollEstimate || 0;
 
-  const dateVal = document.getElementById('rental-pickup-date')?.value || document.getElementById('cab-pickup-date')?.value;
-  const timeVal = document.getElementById('rental-pickup-time')?.value || document.getElementById('cab-pickup-time')?.value || '12:15 AM';
+  let dateVal = '';
+  let timeVal = '';
+  if (state.cab.tripType === 'roundtrip') {
+    dateVal = document.getElementById('rental-rt-pickup-date')?.value || document.getElementById('rental-rt-start-date')?.value || '';
+    timeVal = document.getElementById('rental-rt-pickup-time')?.value || '06:00 AM';
+  } else if (state.cab.tripType === 'local') {
+    dateVal = document.getElementById('rental-local-date')?.value || '';
+    timeVal = document.getElementById('rental-local-time')?.value || '09:00 AM';
+  } else if (state.cab.tripType === 'airport') {
+    dateVal = document.getElementById('rental-airport-date')?.value || '';
+    timeVal = document.getElementById('rental-airport-time')?.value || '11:30 AM';
+  } else {
+    dateVal = document.getElementById('rental-pickup-date')?.value || document.getElementById('cab-pickup-date')?.value || '';
+    timeVal = document.getElementById('rental-pickup-time')?.value || document.getElementById('cab-pickup-time')?.value || '12:15 AM';
+  }
 
   let dateDisplay = '11 Nov 2026, 12:15 AM';
   if (dateVal) {
@@ -3289,7 +3331,11 @@ function syncBeyondRegionNoticeUi() {
 
   const btnLabel = document.getElementById('book-cab-confirm-btn-label');
   if (btnLabel) {
-    btnLabel.textContent = isBeyond ? 'SUBMIT UNCONFIRMED REQUEST (OUT OF REGION)' : 'CONFIRM & BOOK CAB';
+    if (state.cab.editingBooking) {
+      btnLabel.textContent = state.cab.editingBooking.saveBtnLabel || 'SAVE BOOKING CHANGES';
+    } else {
+      btnLabel.textContent = isBeyond ? 'SUBMIT UNCONFIRMED REQUEST (OUT OF REGION)' : 'CONFIRM & BOOK CAB';
+    }
   }
 }
 
@@ -3297,6 +3343,10 @@ function syncBeyondRegionNoticeUi() {
 // Real Backend API Cab Booking Submission
 // ==========================================
 async function handleConfirmCabBooking() {
+  if (state.cab.editingBooking && typeof window.submitMainPageBookingEdit === 'function') {
+    await window.submitMainPageBookingEdit();
+    return;
+  }
   const btn = document.getElementById('book-cab-confirm-btn');
   const nameInput = document.getElementById('cab-rider-name');
   const phoneInput = document.getElementById('cab-rider-phone');
@@ -3440,6 +3490,24 @@ async function handleConfirmCabBooking() {
     return;
   }
 
+  const stopsMode = (state.cab.tripType === 'local' || state.cab.tripType === 'roundtrip') ? state.cab.tripType : null;
+  const localStopsPayload = stopsMode && typeof window.getTripStopsPayload === 'function'
+    ? window.getTripStopsPayload(stopsMode)
+    : { labels: [], coords: [] };
+
+  if (state.cab.tripType === 'local' && localStopsPayload.labels.length > 0) {
+    if (!pickupInput || !pickupInput.value.trim()) {
+      pickupLoc = localStopsPayload.labels[0];
+    }
+    if (!dropInput || !dropInput.value.trim()) {
+      dropLoc = localStopsPayload.labels[localStopsPayload.labels.length - 1];
+    }
+  }
+
+  if (typeof window.validateActiveTripSchedule === 'function' && !window.validateActiveTripSchedule()) {
+    return;
+  }
+
   const origBtnContent = btn ? btn.innerHTML : '';
   if (btn) {
     btn.disabled = true;
@@ -3452,6 +3520,8 @@ async function handleConfirmCabBooking() {
     to_city: toCityName,
     pickup_location: pickupLoc,
     drop_location: dropLoc,
+    local_stops: localStopsPayload.labels,
+    local_stops_coords: localStopsPayload.coords.map(c => (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) ? `${c.lat},${c.lng}` : null),
     from_lat: fromCoords ? fromCoords.lat : undefined,
     from_lng: fromCoords ? fromCoords.lng : undefined,
     to_lat: toCoords ? toCoords.lat : undefined,
@@ -6416,6 +6486,9 @@ window.selectSignupRole = function (role) {
 
 window.handleFormRegister = async function (event) {
   if (event) event.preventDefault();
+  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive();
+  }
   const nameEl = document.getElementById('signup-name');
   const phoneEl = document.getElementById('signup-phone');
   const emailEl = document.getElementById('signup-email');
@@ -6423,6 +6496,7 @@ window.handleFormRegister = async function (event) {
   const roleEl = document.getElementById('signup-role-input');
   const vehModelEl = document.getElementById('signup-veh-model');
   const vehPlateEl = document.getElementById('signup-veh-plate');
+  const referralCodeEl = document.getElementById('signup-referral-code');
   const submitBtn = document.getElementById('signup-submit-btn');
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 
@@ -6433,6 +6507,14 @@ window.handleFormRegister = async function (event) {
   const role = roleEl ? roleEl.value : 'customer';
   const vehicle_model = vehModelEl ? vehModelEl.value.trim() : '';
   const vehicle_plate = vehPlateEl ? vehPlateEl.value.trim() : '';
+  let referral_code = referralCodeEl ? referralCodeEl.value.trim().toUpperCase() : '';
+  if (!referral_code) {
+    try {
+      referral_code = String(window.localStorage?.getItem('icw_referral_code') || '').trim().toUpperCase();
+    } catch (_) {
+      referral_code = '';
+    }
+  }
 
   if (!name || !phone || !email || !password) {
     showToast('Please fill in all required registration fields.', 'warning');
@@ -6461,7 +6543,8 @@ window.handleFormRegister = async function (event) {
         password,
         role,
         vehicle_model,
-        vehicle_plate
+        vehicle_plate,
+        referral_code: referral_code || undefined
       })
     });
 
@@ -6525,6 +6608,9 @@ window.selectLoginRole = function (role) {
 
 window.handleFormLogin = async function (event) {
   if (event) event.preventDefault();
+  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive();
+  }
   const emailEl = document.getElementById('login-email');
   const passwordEl = document.getElementById('login-password');
   const roleEl = document.getElementById('login-role-input');
@@ -6661,6 +6747,7 @@ window.captureCurrentBookingDraft = function (targetStep = 0) {
     'rental-rt-return-date': snapshotInput('rental-rt-return-date'),
     'rental-rt-return-time': snapshotInput('rental-rt-return-time'),
     'rental-local-city': snapshotInput('rental-local-city'),
+    'rental-local-first-stop': snapshotInput('rental-local-first-stop'),
     'rental-local-package': snapshotInput('rental-local-package'),
     'rental-local-date': snapshotInput('rental-local-date'),
     'rental-local-time': snapshotInput('rental-local-time'),
@@ -6722,6 +6809,8 @@ window.captureCurrentBookingDraft = function (targetStep = 0) {
     nightAllowance: Boolean(state.cab.nightAllowance),
     luggageCarrier: Boolean(state.cab.luggageCarrier),
     actualDistanceKm: state.cab.actualDistanceKm ?? null,
+    localStops: Array.isArray(state.cab.localStops) ? state.cab.localStops.map(s => Object.assign({}, s)) : [],
+    roundTripStops: Array.isArray(state.cab.roundTripStops) ? state.cab.roundTripStops.map(s => Object.assign({}, s)) : [],
     selectedPriceFields: Array.isArray(state.cab.selectedPriceFields) ? [...state.cab.selectedPriceFields] : [],
     appliedCoupon: state.cab.appliedCoupon || null,
     lastAutoCouponCode: state.cab.lastAutoCouponCode || null,
@@ -6773,7 +6862,11 @@ window.saveCheckoutDraftBeforeAuthIfActive = function () {
       || document.getElementById('rental-from-city')?.value?.trim()
       || document.getElementById('rental-rt-from')?.value?.trim()
       || document.getElementById('rental-local-city')?.value?.trim()
+      || document.getElementById('rental-local-first-stop')?.value?.trim()
+      || document.getElementById('rental-airport-name')?.value?.trim()
       || document.getElementById('rental-airport-address')?.value?.trim()
+      || (Array.isArray(state.cab.localStops) && state.cab.localStops.length > 0)
+      || (Array.isArray(state.cab.roundTripStops) && state.cab.roundTripStops.length > 0)
     );
     if (stepNow >= 2 || hasRouteText || isCabRouteLocked()) {
       sessionStorage.setItem(PENDING_PAYMENT_DRAFT_KEY, JSON.stringify(window.captureCurrentBookingDraft(existingTargetStep)));
@@ -6843,6 +6936,9 @@ window.restorePendingPaymentDraft = async function () {
       if (!el || !meta || typeof meta !== 'object') return;
       if (meta.value !== undefined && meta.value !== null && meta.value !== '') {
         el.value = meta.value;
+        if (el.tagName === 'SELECT') {
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       }
       if (el.dataset) {
         if (meta.lat) el.dataset.lat = meta.lat;
@@ -6875,6 +6971,8 @@ window.restorePendingPaymentDraft = async function () {
   state.cab.nightAllowance = Boolean(draft.nightAllowance);
   state.cab.luggageCarrier = Boolean(draft.luggageCarrier);
   state.cab.actualDistanceKm = draft.actualDistanceKm ?? null;
+  state.cab.localStops = Array.isArray(draft.localStops) ? draft.localStops.map(s => Object.assign({}, s)) : [];
+  state.cab.roundTripStops = Array.isArray(draft.roundTripStops) ? draft.roundTripStops.map(s => Object.assign({}, s)) : [];
   state.cab.selectedPriceFields = Array.isArray(draft.selectedPriceFields) ? [...draft.selectedPriceFields] : [];
   state.cab.appliedCoupon = draft.appliedCoupon || null;
   state.cab.lastAutoCouponCode = draft.lastAutoCouponCode || null;
@@ -6917,6 +7015,10 @@ window.restorePendingPaymentDraft = async function () {
     const el = document.getElementById(`rental-form-${p}`);
     if (el) el.style.display = (p === tripType) ? 'block' : 'none';
   });
+  if (typeof window.renderTripStops === 'function') {
+    window.renderTripStops('local');
+    window.renderTripStops('roundtrip');
+  }
   if (tripType === 'roundtrip' && typeof calculateTripDuration === 'function') {
     calculateTripDuration();
   }
@@ -8083,9 +8185,9 @@ function renderAdminBookingsTable(bookings) {
             <button type="button" class="btn-action-icon btn-action-view" onclick="openViewBookingModal(${b.id})" title="View Details & Payment Breakdown">
               <span class="material-symbols-outlined">visibility</span>
             </button>
-            <button type="button" class="btn-action-icon btn-action-edit" onclick="openEditBookingModal(${b.id})" title="Edit Booking">
+            <a href="/admin/bookings/${b.id}" class="btn-action-icon btn-action-edit" title="Edit Booking Page" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
               <span class="material-symbols-outlined">edit</span>
-            </button>
+            </a>
             <button type="button" class="btn-action-icon btn-action-invoice" onclick="openInvoiceModal(${b.id})" title="Generate Tax Invoice">
               <span class="material-symbols-outlined">receipt</span>
             </button>
@@ -8625,11 +8727,56 @@ window.openViewBookingModal = async function (bookingId) {
       }
     }
 
+    const resendEventEl = document.getElementById('view-booking-resend-event');
+    if (resendEventEl) resendEventEl.value = 'auto';
+    const resendTargetEl = document.getElementById('view-booking-resend-target');
+    if (resendTargetEl) resendTargetEl.value = 'all';
+
     const modal = document.getElementById('admin-view-booking-modal');
     if (modal) modal.classList.add('active');
   } catch (err) {
     console.error('Failed to view booking:', err);
     showToast('Failed to load booking details.', 'warning');
+  }
+};
+
+window.resendBookingNotificationEmail = async function () {
+  const bookingId = window.currentViewingBookingId;
+  if (!bookingId) return;
+
+  const eventVal = document.getElementById('view-booking-resend-event')?.value || 'auto';
+  const targetVal = document.getElementById('view-booking-resend-target')?.value || 'all';
+  const btn = document.getElementById('view-booking-resend-btn');
+  const origHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+  }
+
+  try {
+    const res = await fetch(`/api/admin/bookings/${bookingId}/resend-email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ event: eventVal, target: targetVal }),
+    });
+    const data = await res.json();
+    showToast(data.message || (res.ok ? 'Notification email resent!' : 'Could not resend email.'), res.ok && data.success ? 'success' : 'warning');
+    if (typeof window.loadAdminEmailLogs === 'function') {
+      window.loadAdminEmailLogs(1);
+    }
+  } catch (err) {
+    console.error('resendBookingNotificationEmail', err);
+    showToast('Network error while resending booking email.', 'warning');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
   }
 };
 
@@ -8674,160 +8821,11 @@ window.verifyAdminBookingPayment = async function (action) {
   }
 };
 
-// 3. EDIT BOOKING MODAL
-window.openEditBookingModal = async function (bookingId) {
-  try {
-    const res = await fetch(`/api/admin/bookings/${bookingId}`);
-    const data = await res.json();
-    if (!data.success || !data.booking) return;
-
-    const b = data.booking;
-    document.getElementById('edit-booking-id').value = b.id;
-    document.getElementById('edit-booking-ref-badge').textContent = b.booking_reference;
-
-    document.getElementById('edit-customer-name').value = b.customer_name || '';
-    document.getElementById('edit-customer-phone').value = b.customer_phone || '';
-    document.getElementById('edit-customer-email').value = b.customer_email || '';
-    document.getElementById('edit-service-type').value = b.service_type || 'cab';
-    const editCabTypeEl = document.getElementById('edit-cab-type');
-    if (editCabTypeEl) {
-      editCabTypeEl.value = getBookingCabType(b).toLowerCase();
-    }
-    document.getElementById('edit-trip-type').value = b.trip_type || 'oneway';
-    document.getElementById('edit-route-summary').value = b.route_summary || '';
-    document.getElementById('edit-pickup-location').value = b.pickup_location || '';
-    document.getElementById('edit-drop-location').value = b.drop_location || '';
-
-    if (document.getElementById('edit-booked-km')) document.getElementById('edit-booked-km').value = Number(b.booked_distance_km || 0);
-    if (document.getElementById('edit-actual-km')) document.getElementById('edit-actual-km').value = Number(b.actual_distance_km || b.booked_distance_km || 0);
-    if (document.getElementById('edit-extra-km-rate')) document.getElementById('edit-extra-km-rate').value = Number(b.extra_km_rate || 0);
-    if (document.getElementById('edit-extra-km-fare')) document.getElementById('edit-extra-km-fare').value = Math.round(b.extra_km_fare || 0);
-    if (document.getElementById('edit-route-additional-fare')) document.getElementById('edit-route-additional-fare').value = Math.round(b.route_additional_fare || 0);
-    if (document.getElementById('edit-custom-price-fields-fare')) document.getElementById('edit-custom-price-fields-fare').value = Math.round(b.custom_price_fields_fare || 0);
-
-    document.getElementById('edit-base-fare').value = Math.round(b.base_fare || 0);
-    document.getElementById('edit-toll-fare').value = Math.round(b.toll_fare || 0);
-    document.getElementById('edit-addon-fare').value = Math.round(b.addon_fare || 0);
-    document.getElementById('edit-discount-fare').value = Math.round(b.discount_fare || 0);
-    recalcEditTotalFare();
-
-    const editStatusEl = document.getElementById('edit-status');
-    if (editStatusEl) {
-      const rawStatus = String(b.status || 'Requested').trim();
-      let matchedVal = null;
-      for (let i = 0; i < editStatusEl.options.length; i++) {
-        const opt = editStatusEl.options[i];
-        if (opt.value.toLowerCase() === rawStatus.toLowerCase() ||
-          opt.textContent.trim().toLowerCase() === rawStatus.toLowerCase() ||
-          opt.value.toLowerCase().replace(/[^a-z]/g, '') === rawStatus.toLowerCase().replace(/[^a-z]/g, '')) {
-          matchedVal = opt.value;
-          break;
-        }
-      }
-      if (matchedVal) {
-        editStatusEl.value = matchedVal;
-      } else {
-        const opt = new Option(rawStatus, rawStatus, true, true);
-        editStatusEl.add(opt);
-        editStatusEl.value = rawStatus;
-      }
-    }
-    document.getElementById('edit-start-otp').value = b.start_otp || '';
-    document.getElementById('edit-driver-id').value = b.assigned_driver_id || '';
-
-    const modal = document.getElementById('admin-edit-booking-modal');
-    if (modal) modal.classList.add('active');
-  } catch (err) {
-    console.error('Failed to open edit modal:', err);
-    showToast('Failed to load booking for editing.', 'warning');
-  }
-};
-
+// 3. DEDICATED ADMIN BOOKING EDIT PAGE REDIRECT
 window.openEditBookingFromView = function () {
   if (window.currentViewingBookingId) {
     closeModal('admin-view-booking-modal');
-    openEditBookingModal(window.currentViewingBookingId);
-  }
-};
-
-window.recalcEditExtraKm = function () {
-  const booked = Number(document.getElementById('edit-booked-km')?.value) || 0;
-  const actual = Number(document.getElementById('edit-actual-km')?.value) || 0;
-  const rate = Number(document.getElementById('edit-extra-km-rate')?.value) || 0;
-  const extraKm = booked > 0 ? Math.max(0, actual - booked) : 0;
-  const extraFareEl = document.getElementById('edit-extra-km-fare');
-  if (extraFareEl && booked > 0) {
-    extraFareEl.value = Math.round(extraKm * rate);
-  }
-  window.recalcEditTotalFare();
-};
-
-window.recalcEditTotalFare = function () {
-  const base = Number(document.getElementById('edit-base-fare')?.value) || 0;
-  const toll = Number(document.getElementById('edit-toll-fare')?.value) || 0;
-  const extraKmFare = Number(document.getElementById('edit-extra-km-fare')?.value) || 0;
-  const routeAddlFare = Number(document.getElementById('edit-route-additional-fare')?.value) || 0;
-  const priceFieldsFare = Number(document.getElementById('edit-custom-price-fields-fare')?.value) || 0;
-  const addon = Number(document.getElementById('edit-addon-fare')?.value) || 0;
-  const discount = Number(document.getElementById('edit-discount-fare')?.value) || 0;
-  const total = Math.max(0, Math.round(base + toll + extraKmFare + routeAddlFare + priceFieldsFare + addon - discount));
-
-  const totalElem = document.getElementById('edit-computed-total');
-  if (totalElem) totalElem.textContent = `₹${total.toLocaleString('en-IN')}`;
-};
-
-window.submitEditBooking = async function (e) {
-  if (e) e.preventDefault();
-  const id = document.getElementById('edit-booking-id').value;
-  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-
-  const payload = {
-    customer_name: document.getElementById('edit-customer-name').value.trim(),
-    customer_phone: document.getElementById('edit-customer-phone').value.trim(),
-    customer_email: document.getElementById('edit-customer-email').value.trim() || null,
-    service_type: document.getElementById('edit-service-type').value,
-    cab_type: document.getElementById('edit-cab-type')?.value || null,
-    trip_type: document.getElementById('edit-trip-type').value,
-    route_summary: document.getElementById('edit-route-summary').value.trim(),
-    pickup_location: document.getElementById('edit-pickup-location').value.trim(),
-    drop_location: document.getElementById('edit-drop-location').value.trim(),
-    booked_distance_km: Number(document.getElementById('edit-booked-km')?.value) || 0,
-    actual_distance_km: Number(document.getElementById('edit-actual-km')?.value) || 0,
-    extra_km_rate: Number(document.getElementById('edit-extra-km-rate')?.value) || 0,
-    extra_km_fare: Number(document.getElementById('edit-extra-km-fare')?.value) || 0,
-    route_additional_fare: Number(document.getElementById('edit-route-additional-fare')?.value) || 0,
-    custom_price_fields_fare: Number(document.getElementById('edit-custom-price-fields-fare')?.value) || 0,
-    base_fare: Number(document.getElementById('edit-base-fare').value) || 0,
-    toll_fare: Number(document.getElementById('edit-toll-fare').value) || 0,
-    addon_fare: Number(document.getElementById('edit-addon-fare').value) || 0,
-    discount_fare: Number(document.getElementById('edit-discount-fare').value) || 0,
-    status: document.getElementById('edit-status').value,
-    start_otp: document.getElementById('edit-start-otp').value.trim(),
-    assigned_driver_id: document.getElementById('edit-driver-id').value || null
-  };
-
-  try {
-    const res = await fetch(`/api/admin/bookings/${id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': csrfToken
-      },
-      body: JSON.stringify(payload)
-    });
-
-    const data = await res.json();
-    if (data.success) {
-      showToast('Booking updated successfully!', 'success');
-      closeModal('admin-edit-booking-modal');
-      reloadAdminBookings();
-    } else {
-      showToast(data.message || 'Failed to update booking.', 'warning');
-    }
-  } catch (err) {
-    console.error('Failed to submit booking update:', err);
-    showToast('Network error while saving changes.', 'warning');
+    window.location.href = `/admin/bookings/${window.currentViewingBookingId}`;
   }
 };
 
@@ -8977,6 +8975,56 @@ function applyInvoiceTemplateToDom(inv) {
   if (stampBox) stampBox.style.display = (tpl.show_stamp === false) ? 'none' : 'inline-flex';
   const otpLine = document.getElementById('inv-otp-line');
   if (otpLine) otpLine.style.display = (tpl.show_otp === false) ? 'none' : '';
+
+  const isSafeAssetUrl = (url) => typeof url === 'string' && /^(\/(?!\/)|https?:\/\/)/i.test(url.trim());
+  const showSeal = tpl.show_seal !== undefined
+    ? Boolean(tpl.show_seal)
+    : (String(window.PLATFORM_SETTINGS?.invoice_show_seal ?? '1') === '1');
+  const rawSealUrl = tpl.seal_url !== undefined ? tpl.seal_url : (window.PLATFORM_SETTINGS?.invoice_seal_url || '');
+  const rawSigUrl = tpl.signature_url !== undefined ? tpl.signature_url : (window.PLATFORM_SETTINGS?.invoice_signature_url || '');
+  const hasCustomSeal = isSafeAssetUrl(rawSealUrl);
+  const hasSignature = isSafeAssetUrl(rawSigUrl);
+
+  const sealBox = document.getElementById('inv-seal-stamp-box');
+  const sealImg = document.getElementById('inv-seal-img');
+  const sealDefaultIcon = sealBox?.querySelector('.signatory-seal-default-icon');
+  if (sealBox) {
+    sealBox.style.display = showSeal ? 'flex' : 'none';
+    sealBox.classList.toggle('has-custom-seal', showSeal && hasCustomSeal);
+    if (sealImg) {
+      if (showSeal && hasCustomSeal) {
+        sealImg.src = rawSealUrl.trim();
+        sealImg.style.display = 'block';
+      } else {
+        sealImg.removeAttribute('src');
+        sealImg.style.display = 'none';
+      }
+    }
+    if (sealDefaultIcon) {
+      sealDefaultIcon.style.display = (showSeal && !hasCustomSeal) ? '' : 'none';
+    }
+  }
+
+  const sigWrap = document.getElementById('inv-signature-wrap');
+  const sigImg = document.getElementById('inv-signature-img');
+  if (sigWrap && sigImg) {
+    if (hasSignature) {
+      sigImg.src = rawSigUrl.trim();
+      sigWrap.style.display = 'flex';
+    } else {
+      sigImg.removeAttribute('src');
+      sigWrap.style.display = 'none';
+    }
+  }
+
+  const authMedia = document.getElementById('inv-signatory-auth-media');
+  if (authMedia) {
+    authMedia.style.display = (showSeal || hasSignature) ? 'flex' : 'none';
+  }
+  const sigRule = document.getElementById('inv-signatory-rule');
+  if (sigRule) {
+    sigRule.style.display = hasSignature ? 'block' : 'none';
+  }
 
   const termsList = document.getElementById('inv-terms-list');
   if (termsList && Array.isArray(tpl.terms)) {
@@ -10825,6 +10873,49 @@ window.openAddLocationModal = function (requestId = '', requestedName = '') {
   if (modal) modal.classList.add('active');
 };
 
+window.lookupAdminLocationCoords = async function () {
+  const name = document.getElementById('admin-loc-name')?.value?.trim() || '';
+  if (name.length < 2) {
+    showToast('Enter a City / Hub Name first to look up coordinates.', 'warning');
+    document.getElementById('admin-loc-name')?.focus();
+    return;
+  }
+  const btn = document.getElementById('admin-loc-lookup-btn');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Looking up...';
+  }
+  try {
+    const res = await fetch(`/api/locations/search?q=${encodeURIComponent(name)}`, {
+      headers: { 'Accept': 'application/json' }
+    });
+    const data = await res.json();
+    const match = (data?.locations || []).find(
+      loc => !loc.needs_geocode && Number.isFinite(Number(loc.latitude)) && Number.isFinite(Number(loc.longitude))
+    );
+    if (!match) {
+      showToast(`No coordinates found automatically for "${name}". Please paste Latitude & Longitude from Google Maps.`, 'warning');
+      return;
+    }
+    document.getElementById('admin-loc-lat').value = Number(match.latitude).toFixed(7);
+    document.getElementById('admin-loc-lng').value = Number(match.longitude).toFixed(7);
+    const stateInput = document.getElementById('admin-loc-state');
+    if (stateInput && !stateInput.value.trim() && match.state) {
+      stateInput.value = match.state;
+    }
+    showToast(`Coordinates filled for ${match.name}: ${Number(match.latitude).toFixed(4)}, ${Number(match.longitude).toFixed(4)}`, 'success');
+  } catch (err) {
+    console.error('lookupAdminLocationCoords', err);
+    showToast('Could not reach coordinate lookup service. Enter Latitude & Longitude manually.', 'warning');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+};
+
 window.openEditLocationModal = async function (id) {
   try {
     const res = await fetch(`/api/admin/locations/${id}`);
@@ -10931,6 +11022,12 @@ window.saveAdminLocation = async function (e) {
         if (locBadge) locBadge.textContent = totalLocs;
 
         // Sync portal dropdowns and memory with updated/new locations
+        if (Array.isArray(window.DISCOVERED_CITY_CACHE)) {
+          const savedNameLower = String(loc.name || '').toLowerCase().trim();
+          window.DISCOVERED_CITY_CACHE = window.DISCOVERED_CITY_CACHE.filter(
+            item => String(item?.name || '').toLowerCase().trim() !== savedNameLower
+          );
+        }
         await window.syncAllLocationDropdowns();
         locationSearchCache.clear();
         if (typeof window.refreshLocationSearchRequests === 'function') {
@@ -16059,8 +16156,16 @@ window.approveDriverVehicle = async function (id) {
           payTag = 'UPI Confirmed';
         }
         const isBeyondUnconfirmed = Boolean(booking.is_beyond_region) && (status === 'Requested' || status === 'Bidding');
-        const showUpiPanel = (booking.payment_mode === 'full_upi' || booking.payment_gateway === 'upi_manual' || ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected'].includes(booking.payment_status))
-          && ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected', 'driver_collect'].includes(booking.payment_status)
+        const isRzpActive = String(window.PLATFORM_SETTINGS?.razorpay_active || '0') === '1';
+        const manualUpiAllowed = String(window.PLATFORM_SETTINGS?.payment_show_full_upi ?? '1') === '1';
+        const showUpiPanel = (
+            booking.payment_mode === 'full_upi'
+            || booking.payment_gateway === 'upi_manual'
+            || ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected'].includes(booking.payment_status)
+            || (booking.payment_status === 'pending' && booking.payment_gateway === 'razorpay' && manualUpiAllowed)
+          )
+          && ['pending', 'pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected', 'driver_collect'].includes(booking.payment_status)
+          && !isBeyondUnconfirmed
           && status !== 'Completed'
           && status !== 'Cancelled';
         const upiId = (window.PLATFORM_SETTINGS && window.PLATFORM_SETTINGS.upi_id) ? window.PLATFORM_SETTINGS.upi_id : 'intercitywheels@upi';
@@ -16116,6 +16221,74 @@ window.approveDriverVehicle = async function (id) {
          <div class="trip-state-sub">${bucket === 'completed' ? 'Thanks for riding with us' : 'No active OTP'}</div>
        </div>`;
 
+        const statusLower = String(status).toLowerCase().trim();
+        const isPreConfirm = ['requested', 'bidding', 'pending'].includes(statusLower);
+        const isStartedTrip = ['started', 'ongoing', 'in_progress', 'in progress'].includes(statusLower);
+        const canShowEditBtn = bucket === 'active'
+          && !['completed', 'cancelled'].includes(statusLower)
+          && (Boolean(window.INTERCITY_AUTH?.authenticated) || Boolean(window.CURRENT_USER) || Boolean(document.getElementById('my-trips-list')));
+        const isBusBooking = String(booking.service_type || '').toLowerCase() === 'bus';
+        const editHref = isBusBooking
+          ? `/bookings/${encodeURIComponent(ref)}/edit`
+          : `/?tab=cabs&edit=${encodeURIComponent(ref)}`;
+        const editOnClick = isBusBooking
+          ? ''
+          : ` onclick="return startMainPageBookingEdit('${tripsEscape(ref)}', event)"`;
+        const editBtnHtml = canShowEditBtn
+          ? (isPreConfirm
+            ? `
+          <a href="${editHref}"${editOnClick} class="btn btn-xs trip-btn-secondary" style="text-decoration:none;">
+            <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
+            <span>Edit Booking</span>
+          </a>`
+            : `
+          <a href="${editHref}"${editOnClick} class="btn btn-xs trip-btn-secondary" style="text-decoration:none;">
+            <span class="material-symbols-outlined" style="font-size:14px;">edit_calendar</span>
+            <span>${isStartedTrip ? 'Edit Trip' : 'Edit / Modify'}</span>
+          </a>`)
+          : '';
+        const localStopsHtml = Array.isArray(booking.local_stops) && booking.local_stops.length > 0
+          ? `<div class="trip-tile-sub" style="margin-top:4px;"><strong>Stops:</strong> ${tripsEscape(booking.local_stops.join(' -> '))}</div>`
+          : '';
+        const modList = Array.isArray(booking.modifications) ? booking.modifications : [];
+        if (ref) {
+          window.__tripModsByRef = window.__tripModsByRef || {};
+          window.__tripModsByRef[String(ref).toUpperCase()] = modList;
+        }
+        const safeModId = `trip-mod-hover-${String(ref).replace(/[^A-Za-z0-9_-]/g, '')}`;
+        const modInfoBtnHtml = modList.length > 0
+          ? `
+          <span class="trip-mod-info-wrap" data-booking-mod-info="${tripsEscape(ref)}">
+            <button type="button"
+                    class="btn btn-xs trip-mod-info-btn"
+                    aria-label="Modification history (${modList.length})"
+                    aria-describedby="${tripsEscape(safeModId)}"
+                    onclick="openTripModificationHistoryDialog('${tripsEscape(ref)}', this)">
+              <span class="trip-mod-info-icon" aria-hidden="true">i</span>
+              <span class="trip-mod-info-count">${modList.length}</span>
+            </button>
+            <div id="${tripsEscape(safeModId)}" role="tooltip" class="trip-mod-hover-preview">
+              <div class="trip-mod-hover-title">
+                <span>Modification History (${modList.length})</span>
+              </div>
+              ${modList.slice(0, 2).map(mod => {
+                const fieldLabel = String(mod.field_changed || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                const modStatus = String(mod.status || 'pending');
+                const modStatusLabel = modStatus.replace(/^\w/, c => c.toUpperCase());
+                return `
+                <div class="trip-mod-hover-item">
+                  <div style="display:flex; justify-content:space-between; gap:6px; font-size:11px;">
+                    <strong style="color:#ffffff;">${tripsEscape(fieldLabel)}</strong>
+                    <span class="trip-mod-badge trip-mod-badge-${tripsEscape(modStatus)}">${tripsEscape(modStatusLabel)}</span>
+                  </div>
+                  <div style="color:#cbd5e1; font-size:11px;">${tripsEscape(mod.old_value || '—')} &rarr; <strong style="color:#ffffff;">${tripsEscape(mod.new_value || '—')}</strong></div>
+                </div>`;
+              }).join('')}
+              <div class="trip-mod-hover-hint">Click <strong>i</strong> to view full modification history</div>
+            </div>
+          </span>`
+          : '';
+
         return `
     <div class="trip-card-top">
       <div class="trip-card-title-group" data-booking-part="status summary">
@@ -16143,6 +16316,7 @@ window.approveDriverVehicle = async function (id) {
         <div class="trip-tile-label">Pickup &amp; Drop</div>
         <div class="trip-tile-line"><strong>From:</strong> ${tripsEscape(booking.pickup_location)}</div>
         <div class="trip-tile-line"><strong>To:</strong> ${tripsEscape(booking.drop_location)}</div>
+        ${localStopsHtml}
         ${booking.customer_phone ? `<div class="trip-tile-sub" style="margin-top:4px;">Passenger: <strong>${tripsEscape(booking.customer_name || 'Passenger')}</strong> · <a href="${tripsEscape(custTel)}" class="trip-driver-tel">${tripsEscape(booking.customer_phone)}</a></div>` : ''}
       </div>
       <div class="trip-info-tile" data-booking-part="driver">
@@ -16170,11 +16344,13 @@ window.approveDriverVehicle = async function (id) {
             <span class="material-symbols-outlined" style="font-size:14px;">mail</span>
             <span>Email Support</span>
           </a>
-          ${booking.payment_status === 'pending' && booking.payment_gateway === 'razorpay' ? `
+          ${['pending', 'awaiting_upi_utr', 'upi_rejected'].includes(booking.payment_status) && !isBeyondUnconfirmed && status !== 'Completed' && status !== 'Cancelled' && (booking.payment_gateway === 'razorpay' || isRzpActive) ? `
           <button type="button" class="btn btn-xs btn-primary" onclick="retryRazorpayForBooking('${tripsEscape(ref)}')">
             <span class="material-symbols-outlined" style="font-size:14px;">payments</span>
-            <span>Pay Now</span>
+            <span>Pay Now (Razorpay)</span>
           </button>` : ''}
+          ${editBtnHtml}
+          ${modInfoBtnHtml}
           <button type="button" class="btn btn-xs trip-btn-secondary" onclick="copyTripReference('${tripsEscape(ref)}')">
             <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>
             <span>Reference</span>
@@ -17949,14 +18125,17 @@ window.approveDriverVehicle = async function (id) {
         if (rzpCard) {
           rzpCard.style.display = snap.isRzpActive ? 'flex' : 'none';
           rzpCard.hidden = !snap.isRzpActive;
+          rzpCard.setAttribute('aria-hidden', snap.isRzpActive ? 'false' : 'true');
         }
         if (upiCard) {
           upiCard.style.display = snap.showManualUpi ? 'flex' : 'none';
           upiCard.hidden = !snap.showManualUpi;
+          upiCard.setAttribute('aria-hidden', snap.showManualUpi ? 'false' : 'true');
         }
         if (driverCollectOpt) {
           driverCollectOpt.style.display = showDriverCollect ? 'flex' : 'none';
           driverCollectOpt.hidden = !showDriverCollect;
+          driverCollectOpt.setAttribute('aria-hidden', showDriverCollect ? 'false' : 'true');
         }
 
         const rzpRadio = document.getElementById('step-channel-razorpay');
@@ -18258,6 +18437,24 @@ window.approveDriverVehicle = async function (id) {
     ${o.mode === 'part_pay' ? `<div id="checkout-part-pay-agreed-badge" style="display:${state.cab.partPayAgreed ? 'block' : 'none'}; font-size:11px; color:#15803d; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:4px 8px; margin-left:4px;">✓ Agreed to pay remaining balance &amp; additional charges (if any) on trip completion. <a href="javascript:void(0)" onclick="openCheckoutPaymentStepModal(2)" style="color:#0284c7; font-weight:700; margin-left:4px;">Review</a></div>` : ''}
   `).join('');
 
+        const methodsBadgesEl = document.getElementById('checkout-available-methods-badges');
+        if (methodsBadgesEl) {
+          const isRzpActive = String(settings.razorpay_active || '0') === '1';
+          const showFullUpi = String(settings.payment_show_full_upi ?? '1') === '1';
+          const showManualUpi = showFullUpi || (!isRzpActive && !showCash) || (!isRzpActive && showFull);
+          const badges = [];
+          if (isRzpActive) {
+            badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#0369a1; background:#e0f2fe; border:1px solid #bae6fd; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">verified_user</span><span>Razorpay (UPI / Card / NetBanking)</span></span>`);
+          }
+          if (showManualUpi) {
+            badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">qr_code_2</span><span>Manual UPI (QR &amp; UTR)</span></span>`);
+          }
+          if (showCash) {
+            badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #bbf7d0; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">local_taxi</span><span>Pay Driver</span></span>`);
+          }
+          methodsBadgesEl.innerHTML = badges.join('');
+        }
+
         const promoCopy = document.getElementById('promo-advance-copy');
         if (promoCopy) {
           if (showPart && showCash) {
@@ -18363,6 +18560,17 @@ window.approveDriverVehicle = async function (id) {
         }
       };
 
+      window.copyRazorpayWebhookUrl = async function () {
+        const url = document.getElementById('setting-razorpay-webhook-url')?.value?.trim() || '';
+        if (!url) return;
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast('Razorpay Webhook URL copied!', 'success');
+        } catch (err) {
+          showToast(`Webhook URL: ${url}`, 'info');
+        }
+      };
+
       window.toggleRazorpayAdminBadge = function () {
         const enabled = Boolean(document.getElementById('setting-razorpay-enabled')?.checked);
         const badge = document.getElementById('setting-razorpay-status-badge');
@@ -18389,6 +18597,7 @@ window.approveDriverVehicle = async function (id) {
         const rzpMode = document.getElementById('setting-razorpay-mode')?.value || 'test';
         const rzpKeyId = document.getElementById('setting-razorpay-key-id')?.value?.trim() || '';
         const rzpKeySecret = document.getElementById('setting-razorpay-key-secret')?.value?.trim() || '';
+        const rzpWebhookSecret = document.getElementById('setting-razorpay-webhook-secret')?.value?.trim() || '';
         const rzpDisplayName = document.getElementById('setting-razorpay-display-name')?.value?.trim() || 'Intercity Wheels';
         const rzpxAccount = document.getElementById('setting-razorpayx-account-number')?.value?.trim() || '';
 
@@ -18431,6 +18640,7 @@ window.approveDriverVehicle = async function (id) {
               razorpay_mode: rzpMode,
               razorpay_key_id: rzpKeyId,
               razorpay_key_secret: rzpKeySecret || undefined,
+              razorpay_webhook_secret: rzpWebhookSecret || undefined,
               razorpay_display_name: rzpDisplayName,
               razorpayx_account_number: rzpxAccount,
             }),
@@ -18450,10 +18660,26 @@ window.approveDriverVehicle = async function (id) {
               secretHint.textContent = '(Saved — leave blank to keep)';
               secretHint.style.color = '#16a34a';
             }
+            const webhookSecretInput = document.getElementById('setting-razorpay-webhook-secret');
+            if (webhookSecretInput) webhookSecretInput.value = '';
+            const webhookSecretHint = document.getElementById('setting-razorpay-webhook-secret-hint');
+            if (webhookSecretHint && data.settings?.razorpay_webhook_secret_configured === '1') {
+              webhookSecretHint.textContent = '(Saved — leave blank to keep)';
+              webhookSecretHint.style.color = '#16a34a';
+            }
+            const webhookBadge = document.getElementById('setting-razorpay-webhook-badge');
+            if (webhookBadge && data.settings?.razorpay_webhook_secret_configured === '1') {
+              webhookBadge.textContent = 'WEBHOOK SECRET SAVED';
+              webhookBadge.className = 'admin-badge badge-success';
+            }
             window.toggleRazorpayAdminBadge();
             window.renderAdminUpiQrPreview();
             window.renderCheckoutPaymentOptionsFromSettings();
-            showToast(data.message || 'Checkout payment options updated!', 'success');
+            if (!rzpEnabled && (rzpKeyId || rzpKeySecret || data.settings?.razorpay_secret_configured === '1')) {
+              showToast('Settings saved. Note: "Use Razorpay Gateway" is unchecked, so Razorpay is currently hidden at checkout.', 'warning');
+            } else {
+              showToast(data.message || 'Checkout payment options updated!', 'success');
+            }
           } else {
             showToast(data.message || 'Failed to update payment options.', 'danger');
           }
@@ -18483,8 +18709,11 @@ window.approveDriverVehicle = async function (id) {
           invoice_sgst_pct: parseFloat(document.getElementById('setting-inv-sgst')?.value ?? 2.5) || 0,
           invoice_signatory_name: document.getElementById('setting-inv-signatory-name')?.value?.trim() || '',
           invoice_signatory_label: document.getElementById('setting-inv-signatory-label')?.value?.trim() || '',
+          invoice_signature_url: document.getElementById('setting-inv-signature-url')?.value?.trim() || '',
+          invoice_seal_url: document.getElementById('setting-inv-seal-url')?.value?.trim() || '',
           invoice_terms: document.getElementById('setting-inv-terms')?.value || '',
           invoice_show_stamp: Boolean(document.getElementById('setting-inv-show-stamp')?.checked),
+          invoice_show_seal: Boolean(document.getElementById('setting-inv-show-seal')?.checked),
           invoice_show_otp: Boolean(document.getElementById('setting-inv-show-otp')?.checked),
         };
       }
@@ -18852,7 +19081,10 @@ window.approveDriverVehicle = async function (id) {
             cgst_pct: form.invoice_cgst_pct,
             sgst_pct: form.invoice_sgst_pct,
             show_stamp: form.invoice_show_stamp,
+            show_seal: form.invoice_show_seal,
             show_otp: form.invoice_show_otp,
+            seal_url: form.invoice_seal_url,
+            signature_url: form.invoice_signature_url,
             terms,
             signatory_name: form.invoice_signatory_name,
             signatory_label: form.invoice_signatory_label,
@@ -18897,6 +19129,112 @@ window.approveDriverVehicle = async function (id) {
 
         const modal = document.getElementById('admin-invoice-modal');
         if (modal) modal.classList.add('active');
+      };
+
+      window.renderAdminInvoiceAssetPreview = function (assetType) {
+        const isSig = assetType === 'signature';
+        const urlEl = document.getElementById(isSig ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
+        const preview = document.getElementById(isSig ? 'admin-inv-signature-preview' : 'admin-inv-seal-preview');
+        const badge = document.getElementById(isSig ? 'admin-inv-signature-badge' : 'admin-inv-seal-badge');
+        const url = urlEl?.value?.trim() || '';
+        const isSafe = /^(\/(?!\/)|https?:\/\/)/i.test(url);
+
+        if (badge) {
+          if (isSig) {
+            badge.textContent = isSafe ? 'UPLOADED' : 'NOT SET';
+            badge.className = `admin-badge ${isSafe ? 'badge-success' : 'badge-gold'}`;
+          } else {
+            badge.textContent = isSafe ? 'CUSTOM SEAL' : 'DEFAULT SEAL';
+            badge.className = `admin-badge ${isSafe ? 'badge-gold' : 'badge-success'}`;
+          }
+        }
+
+        if (!preview) return;
+        if (isSafe) {
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = isSig ? 'Authorised Signature Preview' : 'Company Seal Stamp Preview';
+          img.style.cssText = isSig
+            ? 'max-width:100%; max-height:100%; object-fit:contain;'
+            : 'width:100%; height:100%; object-fit:contain;';
+          preview.replaceChildren(img);
+          return;
+        }
+
+        if (isSig) {
+          const span = document.createElement('span');
+          span.style.cssText = 'font-size:11px; color:#64748b; text-align:center;';
+          span.textContent = 'No Signature';
+          preview.replaceChildren(span);
+        } else {
+          const icon = document.createElement('span');
+          icon.className = 'material-symbols-outlined';
+          icon.style.cssText = 'color:var(--primary); font-size:28px;';
+          icon.textContent = 'verified_user';
+          preview.replaceChildren(icon);
+        }
+      };
+
+      window.uploadAdminInvoiceAsset = async function (assetType, inputEl) {
+        const file = inputEl?.files?.[0];
+        if (!file) return;
+
+        const formData = new FormData();
+        formData.append('asset_type', assetType);
+        formData.append('asset_image', file);
+
+        try {
+          const res = await fetch('/api/admin/settings/invoice-asset', {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/json',
+              'X-CSRF-TOKEN': getAdminCsrfToken(),
+            },
+            body: formData,
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+            const urlEl = document.getElementById(assetType === 'signature' ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
+            if (urlEl) urlEl.value = data.asset_url || '';
+            window.renderAdminInvoiceAssetPreview(assetType);
+            showToast(data.message || 'Image uploaded successfully!', 'success');
+          } else {
+            showToast(data.message || 'Failed to upload image.', 'danger');
+          }
+        } catch (err) {
+          console.error('uploadAdminInvoiceAsset', err);
+          showToast('Network error while uploading image.', 'danger');
+        } finally {
+          inputEl.value = '';
+        }
+      };
+
+      window.clearAdminInvoiceAsset = async function (assetType) {
+        try {
+          const res = await fetch('/api/admin/settings/invoice-asset', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'X-CSRF-TOKEN': getAdminCsrfToken(),
+            },
+            body: JSON.stringify({ asset_type: assetType, remove: true }),
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+            const urlEl = document.getElementById(assetType === 'signature' ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
+            if (urlEl) urlEl.value = '';
+            window.renderAdminInvoiceAssetPreview(assetType);
+            showToast(data.message || 'Cleared.', 'success');
+          } else {
+            showToast(data.message || 'Could not remove image.', 'danger');
+          }
+        } catch (err) {
+          console.error('clearAdminInvoiceAsset', err);
+          showToast('Network error while removing image.', 'danger');
+        }
       };
 
       window.saveAdminInvoiceTemplate = async function (e) {
@@ -19367,3 +19705,898 @@ window.approveDriverVehicle = async function (id) {
           }
         };
       })();
+
+(function initBookingEnhancements() {
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function todayLocalYmd() {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function formatMinutesTo12h(totalMins) {
+    const h24 = Math.floor(totalMins / 60) % 24;
+    const mins = totalMins % 60;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : (h24 % 12);
+    return `${pad2(h12)}:${pad2(mins)} ${period}`;
+  }
+
+  function parse12hTo24h(timeStr) {
+    const m = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const mer = m[3].toUpperCase();
+    if (mer === 'PM' && h < 12) h += 12;
+    if (mer === 'AM' && h === 12) h = 0;
+    return { hours: h, minutes: min, text24: `${pad2(h)}:${pad2(min)}` };
+  }
+
+  function buildTimeSlots() {
+    const slots = [];
+    for (let m = 0; m < 24 * 60; m += 30) {
+      slots.push({ minutes: m, label: formatMinutesTo12h(m) });
+    }
+    return slots;
+  }
+
+  function syncTimeSelectWithDate(selectEl) {
+    if (!selectEl) return;
+    const dateId = selectEl.dataset.dateInput || (selectEl.id === 'cust-mod-time' ? 'cust-mod-date' : '');
+    const dateEl = dateId ? document.getElementById(dateId) : null;
+    const dateVal = dateEl?.value || '';
+    const isToday = dateVal !== '' && dateVal === todayLocalYmd();
+    const now = new Date();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+
+    let firstEnabledVal = '';
+    Array.from(selectEl.options).forEach(opt => {
+      const parsed = parse12hTo24h(opt.value);
+      const mins = parsed ? (parsed.hours * 60 + parsed.minutes) : -1;
+      const disabled = isToday && mins >= 0 && mins <= nowMins + 15;
+      opt.disabled = disabled;
+      if (!disabled && !firstEnabledVal) firstEnabledVal = opt.value;
+    });
+
+    if (selectEl.selectedOptions[0]?.disabled && firstEnabledVal) {
+      selectEl.value = firstEnabledVal;
+    }
+  }
+
+  window.initBookingDateTimePickers = function () {
+    const today = todayLocalYmd();
+    document.querySelectorAll('input[type="date"][id^="rental-"], #cust-mod-date').forEach(dateEl => {
+      if (!dateEl.getAttribute('min')) dateEl.setAttribute('min', today);
+    });
+
+    const slots = buildTimeSlots();
+    document.querySelectorAll('select.icw-time-select, select[data-date-input]').forEach(selectEl => {
+      const prevVal = selectEl.value || selectEl.getAttribute('data-default-time') || '';
+      if (selectEl.options.length < 12) {
+        const existingValues = new Set(Array.from(selectEl.options).map(o => o.value));
+        selectEl.innerHTML = '';
+        slots.forEach(slot => {
+          const opt = document.createElement('option');
+          opt.value = slot.label;
+          opt.textContent = slot.label;
+          selectEl.appendChild(opt);
+        });
+        if (prevVal && !slots.some(s => s.label === prevVal) && existingValues.has(prevVal)) {
+          const extra = document.createElement('option');
+          extra.value = prevVal;
+          extra.textContent = prevVal;
+          selectEl.insertBefore(extra, selectEl.firstChild);
+        }
+        if (prevVal) selectEl.value = prevVal;
+      }
+
+      syncTimeSelectWithDate(selectEl);
+      const dateId = selectEl.dataset.dateInput || (selectEl.id === 'cust-mod-time' ? 'cust-mod-date' : '');
+      const dateEl = dateId ? document.getElementById(dateId) : null;
+      if (dateEl && !dateEl.dataset.icwTimeBound) {
+        dateEl.dataset.icwTimeBound = '1';
+        dateEl.addEventListener('change', () => syncTimeSelectWithDate(selectEl));
+      }
+    });
+  };
+
+  window.validateActiveTripSchedule = function () {
+    const tripType = state?.cab?.tripType || 'oneway';
+    let dateId = 'rental-pickup-date';
+    let timeId = 'rental-pickup-time';
+    if (tripType === 'roundtrip') {
+      dateId = 'rental-rt-pickup-date';
+      timeId = 'rental-rt-pickup-time';
+    } else if (tripType === 'local') {
+      dateId = 'rental-local-date';
+      timeId = 'rental-local-time';
+    } else if (tripType === 'airport') {
+      dateId = 'rental-airport-date';
+      timeId = 'rental-airport-time';
+    }
+
+    const dateVal = document.getElementById(dateId)?.value || '';
+    const timeVal = document.getElementById(timeId)?.value || '';
+    if (!dateVal) return true;
+
+    const parsed = parse12hTo24h(timeVal) || { hours: 23, minutes: 59 };
+    const dt = new Date(`${dateVal}T${pad2(parsed.hours)}:${pad2(parsed.minutes)}:00`);
+    if (!Number.isNaN(dt.getTime()) && dt.getTime() < Date.now() - 60000) {
+      if (typeof showToast === 'function') {
+        showToast('Please select a future pickup date and time.', 'warning');
+      }
+      return false;
+    }
+
+    if (tripType === 'roundtrip') {
+      const retDate = document.getElementById('rental-rt-return-date')?.value || '';
+      const retTime = document.getElementById('rental-rt-return-time')?.value || '';
+      if (retDate) {
+        const retParsed = parse12hTo24h(retTime) || { hours: 23, minutes: 59 };
+        const retDt = new Date(`${retDate}T${pad2(retParsed.hours)}:${pad2(retParsed.minutes)}:00`);
+        if (!Number.isNaN(retDt.getTime()) && retDt.getTime() < dt.getTime()) {
+          if (typeof showToast === 'function') {
+            showToast('Return date and time must be after pickup time.', 'warning');
+          }
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  function getStopsStore(mode) {
+    if (!state.cab) return [];
+    if (mode === 'roundtrip') {
+      if (!Array.isArray(state.cab.roundTripStops)) state.cab.roundTripStops = [];
+      return state.cab.roundTripStops;
+    }
+    if (!Array.isArray(state.cab.localStops)) state.cab.localStops = [];
+    return state.cab.localStops;
+  }
+
+  window.renderTripStops = function (mode = 'local') {
+    const isRt = mode === 'roundtrip';
+    const builder = document.getElementById(isRt ? 'rental-rt-stops-builder' : 'rental-local-stops-builder');
+    const list = document.getElementById(isRt ? 'rental-rt-stops-list' : 'rental-local-stops-list');
+    const stops = getStopsStore(mode);
+
+    if (!isRt) {
+      const firstInput = document.getElementById('rental-local-first-stop');
+      if (firstInput && stops[0] && firstInput.value !== (stops[0].label || '')) {
+        firstInput.value = stops[0].label || '';
+      }
+    }
+
+    if (!builder || !list) return;
+    const extraStops = isRt ? stops : stops.slice(1);
+    if (extraStops.length === 0) {
+      builder.style.display = 'none';
+      list.innerHTML = '';
+      return;
+    }
+
+    builder.style.display = 'block';
+    list.innerHTML = '';
+    extraStops.forEach((stop, relIdx) => {
+      const actualIdx = isRt ? relIdx : relIdx + 1;
+      const row = document.createElement('div');
+      row.className = 'local-stop-row';
+      row.style.cssText = 'display:flex; align-items:center; gap:8px; margin-top:6px;';
+
+      const badge = document.createElement('span');
+      badge.className = 'local-stop-badge';
+      badge.textContent = `Stop ${actualIdx + 1}`;
+      badge.style.cssText = 'font-size:11px; font-weight:700; color:#475569; min-width:52px;';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'rental-input';
+      input.placeholder = isRt ? 'Mid-route stopover city or landmark' : 'Additional stop or landmark';
+      input.value = stop?.label || '';
+      input.autocomplete = 'off';
+      input.style.cssText = 'flex:1; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;';
+      input.addEventListener('input', () => {
+        stops[actualIdx] = { label: input.value, lat: null, lng: null };
+        if (typeof updateRouteRecapTexts === 'function') updateRouteRecapTexts();
+      });
+      input.addEventListener('change', () => {
+        if (typeof refreshCabQuote === 'function') refreshCabQuote();
+      });
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-xs btn-outline';
+      removeBtn.textContent = '×';
+      removeBtn.title = 'Remove stop';
+      removeBtn.addEventListener('click', () => {
+        stops.splice(actualIdx, 1);
+        window.renderTripStops(mode);
+        if (typeof updateRouteRecapTexts === 'function') updateRouteRecapTexts();
+        if (typeof refreshCabQuote === 'function') refreshCabQuote();
+      });
+
+      row.appendChild(badge);
+      row.appendChild(input);
+      row.appendChild(removeBtn);
+      list.appendChild(row);
+    });
+  };
+
+  window.updateLocalPrimaryStop = function (val) {
+    const stops = getStopsStore('local');
+    const clean = String(val || '').trim();
+    if (!clean && stops.length <= 1) {
+      stops.length = 0;
+    } else {
+      stops[0] = { label: String(val || ''), lat: null, lng: null };
+    }
+    if (typeof updateRouteRecapTexts === 'function') updateRouteRecapTexts();
+  };
+
+  window.addLocalTripStop = function () {
+    const stops = getStopsStore('local');
+    if (stops.length === 0) {
+      const primary = document.getElementById('rental-local-first-stop')?.value || '';
+      stops.push({ label: primary, lat: null, lng: null });
+    }
+    if (stops.length >= 6) {
+      if (typeof showToast === 'function') showToast('Maximum 6 stops allowed per local trip.', 'info');
+      return;
+    }
+    stops.push({ label: '', lat: null, lng: null });
+    window.renderTripStops('local');
+  };
+
+  window.addRoundTripStop = function () {
+    const stops = getStopsStore('roundtrip');
+    if (stops.length >= 6) {
+      if (typeof showToast === 'function') showToast('Maximum 6 stopovers allowed per round trip.', 'info');
+      return;
+    }
+    stops.push({ label: '', lat: null, lng: null });
+    window.renderTripStops('roundtrip');
+  };
+
+  window.getTripStopsPayload = function (mode = 'local') {
+    const stops = getStopsStore(mode);
+    const labels = [];
+    const coords = [];
+    stops.forEach(s => {
+      const label = String(s?.label || '').trim();
+      if (!label) return;
+      labels.push(label);
+      const lat = Number(s?.lat);
+      const lng = Number(s?.lng);
+      coords.push(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null);
+    });
+    return { labels, coords };
+  };
+
+  window.getLocalStopsPayload = function () {
+    return window.getTripStopsPayload('local');
+  };
+
+  // 4. Referral Helpers (URL ?ref= capture + copy + Admin settings save)
+  window.copyCustomerReferralText = function (text, successMsg) {
+    if (!text) return;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(() => showToast(successMsg || 'Copied!', 'success'));
+    } else {
+      showToast(successMsg || text, 'info');
+    }
+  };
+
+  window.saveAdminReferralSettings = async function (e) {
+    if (e) e.preventDefault();
+    const btn = document.getElementById('ref-cfg-save-btn');
+    if (btn) btn.disabled = true;
+
+    const payload = {
+      referral_enabled: document.getElementById('ref-cfg-enabled')?.value === '1',
+      referral_qualifying_event: document.getElementById('ref-cfg-event')?.value || 'trip_completed',
+      referral_coupon_type: document.getElementById('ref-cfg-type')?.value || 'flat',
+      referral_coupon_value: Number(document.getElementById('ref-cfg-value')?.value || 0),
+      referral_coupon_max_discount: document.getElementById('ref-cfg-max')?.value !== '' ? Number(document.getElementById('ref-cfg-max')?.value) : null,
+      referral_coupon_min_spend: document.getElementById('ref-cfg-min')?.value !== '' ? Number(document.getElementById('ref-cfg-min')?.value) : 0,
+      referral_coupon_expiry_days: parseInt(document.getElementById('ref-cfg-expiry')?.value || '30', 10)
+    };
+
+    try {
+      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+      const res = await fetch('/api/admin/settings/referrals', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Referral settings saved!', 'success');
+      } else {
+        showToast(data.message || 'Failed to save referral settings.', 'warning');
+      }
+    } catch (err) {
+      console.error('saveAdminReferralSettings error:', err);
+      showToast('Network error saving referral settings.', 'warning');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  function captureUrlReferralCode() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const refCode = (params.get('ref') || '').trim().toUpperCase();
+      if (refCode) {
+        window.localStorage?.setItem('icw_referral_code', refCode);
+      }
+      const stored = refCode || (window.localStorage?.getItem('icw_referral_code') || '').trim().toUpperCase();
+      if (stored) {
+        const signupEl = document.getElementById('signup-referral-code');
+        if (signupEl && !signupEl.value) signupEl.value = stored;
+        const portalEl = document.getElementById('portal-signup-referral-code');
+        if (portalEl && !portalEl.value) portalEl.value = stored;
+      }
+    } catch (_) {
+      // Ignore storage failures
+    }
+  }
+
+  if (!window.__icwGuestDraftPagehideBound && typeof window.addEventListener === 'function') {
+    window.__icwGuestDraftPagehideBound = true;
+    window.addEventListener('pagehide', () => {
+      if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
+        if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+          window.saveCheckoutDraftBeforeAuthIfActive();
+        }
+      }
+    });
+  }
+
+  window.syncEditBannerAddress = function (which, val) {
+    const targetId = which === 'pickup' ? 'cab-pickup-address' : 'cab-drop-address';
+    const target = document.getElementById(targetId);
+    if (target) target.value = val;
+  };
+
+  function getActiveCabDateAndTimeIds(tripType) {
+    if (tripType === 'roundtrip') {
+      return { dateId: 'rental-rt-pickup-date', timeId: 'rental-rt-pickup-time' };
+    }
+    if (tripType === 'local') {
+      return { dateId: 'rental-local-date', timeId: 'rental-local-time' };
+    }
+    if (tripType === 'airport') {
+      return { dateId: 'rental-airport-date', timeId: 'rental-airport-time' };
+    }
+    return { dateId: 'rental-pickup-date', timeId: 'rental-pickup-time' };
+  }
+
+  function applyEditDateTimeToMainForm(tripType, departureIso) {
+    const { dateId, timeId } = getActiveCabDateAndTimeIds(tripType);
+    const dateEl = document.getElementById(dateId);
+    const timeEl = document.getElementById(timeId);
+    const todayYmd = todayLocalYmd();
+    let origDate = '';
+    let origTime = '';
+
+    if (departureIso && dateEl) {
+      const dep = new Date(departureIso);
+      if (!Number.isNaN(dep.getTime())) {
+        const depYmd = `${dep.getFullYear()}-${pad2(dep.getMonth() + 1)}-${pad2(dep.getDate())}`;
+        dateEl.setAttribute('min', depYmd < todayYmd ? depYmd : todayYmd);
+        dateEl.value = depYmd;
+        origDate = depYmd;
+
+        const depLabel = formatMinutesTo12h(dep.getHours() * 60 + dep.getMinutes());
+        if (timeEl) {
+          let opt = Array.from(timeEl.options).find(o => o.value === depLabel);
+          if (!opt) {
+            opt = document.createElement('option');
+            opt.value = depLabel;
+            opt.textContent = depLabel;
+            timeEl.insertBefore(opt, timeEl.firstChild);
+          }
+          opt.disabled = false;
+          timeEl.value = depLabel;
+        }
+        origTime = depLabel;
+      }
+    } else if (dateEl) {
+      dateEl.setAttribute('min', todayYmd);
+    }
+
+    const bindDirty = (el) => {
+      if (!el || el.dataset.icwEditDirtyBound) return;
+      el.dataset.icwEditDirtyBound = '1';
+      el.addEventListener('change', () => {
+        if (state.cab.editingBooking) {
+          state.cab.editingBooking.dateTimeDirty = true;
+        }
+        if (el.type === 'date') {
+          el.setAttribute('min', todayLocalYmd());
+        }
+      });
+    };
+    bindDirty(dateEl);
+    bindDirty(timeEl);
+
+    return { origDate, origTime };
+  }
+
+  window.startMainPageBookingEdit = async function (reference, event) {
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1)) {
+      return true;
+    }
+    if (event) event.preventDefault();
+
+    const ref = String(reference || '').trim().toUpperCase();
+    if (!ref) return false;
+
+    const cabsTab = document.getElementById('tab-cabs');
+    if (!cabsTab) {
+      window.location.href = `/?tab=cabs&edit=${encodeURIComponent(ref)}`;
+      return false;
+    }
+
+    let booking = null;
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(ref)}`, { headers: { 'Accept': 'application/json' } });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data.booking) booking = data.booking;
+      }
+    } catch (_) { }
+
+    if (!booking) {
+      try {
+        const res = await fetch('/api/customer/trips', { headers: { 'Accept': 'application/json' } });
+        if (res.ok) {
+          const data = await res.json();
+          const trips = Array.isArray(data.bookings) ? data.bookings : (Array.isArray(data.trips) ? data.trips : []);
+          booking = trips.find(t => String(t.booking_reference || '').toUpperCase() === ref) || null;
+        }
+      } catch (_) { }
+    }
+
+    if (!booking) {
+      if (typeof showToast === 'function') showToast('Could not load booking details for editing.', 'warning');
+      return false;
+    }
+
+    if (String(booking.service_type || '').toLowerCase() === 'bus') {
+      window.location.href = `/bookings/${encodeURIComponent(ref)}/edit`;
+      return false;
+    }
+
+    const statusLower = String(booking.status || 'Requested').toLowerCase().trim();
+    if (['completed', 'cancelled'].includes(statusLower)) {
+      if (typeof showToast === 'function') showToast(`Cannot edit a ${booking.status} trip.`, 'warning');
+      return false;
+    }
+
+    // Unlock any previous route lock before pre-filling the main booking page
+    state.cab.routeLocked = false;
+    state.cab.lockedRoute = null;
+    if (typeof applyCabRouteLockUi === 'function') applyCabRouteLockUi();
+
+    if (typeof switchTab === 'function') switchTab('cabs', { skipScrollTop: true });
+    if (typeof goToCabStep === 'function') goToCabStep(1);
+
+    const tripType = ['oneway', 'roundtrip', 'local', 'airport'].includes(String(booking.trip_type || '').toLowerCase())
+      ? String(booking.trip_type).toLowerCase()
+      : 'oneway';
+
+    if (typeof switchRentalTab === 'function') {
+      switchRentalTab(tripType, { internal: true, skipRouteStats: true });
+    }
+
+    window.initBookingDateTimePickers();
+    const { origDate, origTime } = applyEditDateTimeToMainForm(tripType, booking.departure_time);
+
+    const stopsArr = Array.isArray(booking.local_stops) ? booking.local_stops.map(s => String(s || '').trim()).filter(Boolean) : [];
+    const routeParts = String(booking.route_summary || '').split(/→|->/).map(s => s.trim()).filter(Boolean);
+
+    let origFrom = '';
+    let origTo = '';
+
+    if (tripType === 'oneway') {
+      origFrom = routeParts[0] || String(booking.pickup_location || '').trim();
+      origTo = routeParts[routeParts.length - 1] || String(booking.drop_location || '').trim();
+      const fromEl = document.getElementById('rental-from-city');
+      const toEl = document.getElementById('rental-to-city');
+      if (fromEl) fromEl.value = origFrom;
+      if (toEl) toEl.value = origTo;
+      state.cab.fromCity = origFrom.split(',')[0].trim().toLowerCase();
+      state.cab.toCity = origTo.split(',')[0].trim().toLowerCase();
+    } else if (tripType === 'roundtrip') {
+      origFrom = routeParts[0] || String(booking.pickup_location || '').trim();
+      origTo = routeParts[routeParts.length - 1] || String(booking.drop_location || '').trim();
+      const fromEl = document.getElementById('rental-rt-from');
+      const toEl = document.getElementById('rental-rt-to');
+      if (fromEl) fromEl.value = origFrom;
+      if (toEl) toEl.value = origTo;
+      state.cab.roundTripStops = stopsArr.map(label => ({ label, lat: null, lng: null }));
+      window.renderTripStops('roundtrip');
+    } else if (tripType === 'local') {
+      const rawCity = String(booking.route_summary || '').replace(/\s*Local.*$/i, '').trim()
+        || String(booking.pickup_location || '').split(',')[0].trim();
+      origFrom = rawCity;
+      origTo = stopsArr[0] || String(booking.drop_location || '').trim();
+      const cityEl = document.getElementById('rental-local-city');
+      const firstStopEl = document.getElementById('rental-local-first-stop');
+      if (cityEl) cityEl.value = rawCity;
+      if (firstStopEl) firstStopEl.value = origTo;
+      state.cab.localStops = (stopsArr.length > 0 ? stopsArr : (origTo ? [origTo] : []))
+        .map(label => ({ label, lat: null, lng: null }));
+      window.renderTripStops('local');
+    } else if (tripType === 'airport') {
+      const aptName = String(booking.pickup_location || '');
+      const aptAddr = String(booking.drop_location || '');
+      origFrom = aptName;
+      origTo = aptAddr;
+      const aptEl = document.getElementById('rental-airport-name');
+      const addrEl = document.getElementById('rental-airport-address');
+      if (aptEl) aptEl.value = aptName;
+      if (addrEl) addrEl.value = aptAddr;
+    }
+
+    const pickupAddrEl = document.getElementById('cab-pickup-address');
+    const dropAddrEl = document.getElementById('cab-drop-address');
+    const bannerPickupEl = document.getElementById('cab-edit-banner-pickup');
+    const bannerDropEl = document.getElementById('cab-edit-banner-drop');
+    const bannerReasonEl = document.getElementById('cab-edit-banner-reason');
+
+    const origPickupAddr = String(booking.pickup_location || '');
+    const origDropAddr = String(booking.drop_location || '');
+    if (pickupAddrEl) {
+      pickupAddrEl.value = origPickupAddr;
+      delete pickupAddrEl.dataset.autoSynced;
+    }
+    if (dropAddrEl) {
+      dropAddrEl.value = origDropAddr;
+      delete dropAddrEl.dataset.autoSynced;
+    }
+    if (bannerPickupEl) bannerPickupEl.value = origPickupAddr;
+    if (bannerDropEl) bannerDropEl.value = origDropAddr;
+    if (bannerReasonEl) bannerReasonEl.value = '';
+
+    if (pickupAddrEl && !pickupAddrEl.dataset.icwBannerSyncBound) {
+      pickupAddrEl.dataset.icwBannerSyncBound = '1';
+      pickupAddrEl.addEventListener('input', () => {
+        const b = document.getElementById('cab-edit-banner-pickup');
+        if (b && state.cab.editingBooking) b.value = pickupAddrEl.value;
+      });
+    }
+    if (dropAddrEl && !dropAddrEl.dataset.icwBannerSyncBound) {
+      dropAddrEl.dataset.icwBannerSyncBound = '1';
+      dropAddrEl.addEventListener('input', () => {
+        const b = document.getElementById('cab-edit-banner-drop');
+        if (b && state.cab.editingBooking) b.value = dropAddrEl.value;
+      });
+    }
+
+    const nameEl = document.getElementById('cab-rider-name');
+    const phoneEl = document.getElementById('cab-rider-phone');
+    const emailEl = document.getElementById('cab-rider-email');
+    if (nameEl && booking.customer_name) nameEl.value = booking.customer_name;
+    if (phoneEl && booking.customer_phone) phoneEl.value = booking.customer_phone;
+    if (emailEl && booking.customer_email) emailEl.value = booking.customer_email;
+    if (booking.cab_type) state.cab.selectedFleet = String(booking.cab_type).toLowerCase();
+
+    const isPreConfirm = ['requested', 'bidding', 'pending'].includes(statusLower);
+    const isStarted = ['started', 'ongoing', 'in_progress', 'in progress'].includes(statusLower);
+    const saveBtnLabel = isPreConfirm
+      ? 'Save Booking Changes'
+      : (isStarted ? 'Submit Trip Update' : 'Submit Modification Request');
+
+    state.cab.editingBooking = {
+      reference: ref,
+      status: booking.status || 'Requested',
+      tripType,
+      isPreConfirm,
+      isStarted,
+      saveBtnLabel: saveBtnLabel.toUpperCase(),
+      origFrom,
+      origTo,
+      origPickupAddr,
+      origDropAddr,
+      origStops: stopsArr,
+      origDate,
+      origTime,
+      origRouteSummary: String(booking.route_summary || ''),
+      dateTimeDirty: false,
+    };
+
+    const banner = document.getElementById('cab-editing-booking-banner');
+    const refBadge = document.getElementById('cab-edit-banner-ref');
+    const statusPill = document.getElementById('cab-edit-banner-status');
+    const subtitleEl = document.getElementById('cab-edit-banner-subtitle');
+    const saveLbl = document.getElementById('cab-edit-banner-save-label');
+    const step3Lbl = document.getElementById('book-cab-confirm-btn-label');
+
+    if (refBadge) refBadge.textContent = ref;
+    if (statusPill) {
+      statusPill.textContent = booking.status || 'Requested';
+      statusPill.className = `trip-status-pill status-${statusLower.replace(/\s+/g, '-')}`;
+    }
+    if (subtitleEl) {
+      subtitleEl.textContent = isPreConfirm
+        ? 'Your booking is not confirmed yet — update route, date, time, stops, or addresses below and save directly.'
+        : (isStarted
+          ? 'Your trip is currently in progress — update drop location, stops, route, or schedule for dispatch & driver confirmation.'
+          : 'Your booking is confirmed — update date, route, stops, or locations below to submit a modification request.');
+    }
+    if (saveLbl) saveLbl.textContent = saveBtnLabel;
+    if (step3Lbl) step3Lbl.textContent = saveBtnLabel.toUpperCase();
+    if (banner) banner.style.display = 'block';
+
+    if (typeof updateRentalRouteStats === 'function') updateRentalRouteStats();
+    try {
+      window.history.replaceState(null, '', `/?tab=cabs&edit=${encodeURIComponent(ref)}`);
+    } catch (_) { }
+
+    const s1 = document.getElementById('cab-step-1');
+    if (s1 && typeof s1.scrollIntoView === 'function') {
+      s1.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return false;
+  };
+
+  window.cancelMainPageBookingEdit = function () {
+    state.cab.editingBooking = null;
+    const banner = document.getElementById('cab-editing-booking-banner');
+    if (banner) banner.style.display = 'none';
+    const step3Lbl = document.getElementById('book-cab-confirm-btn-label');
+    if (step3Lbl) step3Lbl.textContent = 'CONFIRM & BOOK CAB';
+    try {
+      window.history.replaceState(null, '', '/?tab=my-bookings');
+    } catch (_) { }
+    if (typeof goToCabStep === 'function') goToCabStep(1);
+    if (typeof switchTab === 'function') switchTab('my-bookings');
+  };
+
+  window.submitMainPageBookingEdit = async function () {
+    const editCtx = state.cab.editingBooking;
+    if (!editCtx || !editCtx.reference) return;
+
+    const tripType = state.cab.tripType || editCtx.tripType || 'oneway';
+    let curFrom = '';
+    let curTo = '';
+    let curStops = [];
+
+    if (tripType === 'oneway') {
+      curFrom = document.getElementById('rental-from-city')?.value?.trim() || '';
+      curTo = document.getElementById('rental-to-city')?.value?.trim() || '';
+    } else if (tripType === 'roundtrip') {
+      curFrom = document.getElementById('rental-rt-from')?.value?.trim() || '';
+      curTo = document.getElementById('rental-rt-to')?.value?.trim() || '';
+      curStops = window.getTripStopsPayload('roundtrip').labels;
+    } else if (tripType === 'local') {
+      curFrom = document.getElementById('rental-local-city')?.value?.trim() || '';
+      curStops = window.getTripStopsPayload('local').labels;
+      const firstStop = document.getElementById('rental-local-first-stop')?.value?.trim() || '';
+      if (curStops.length === 0 && firstStop) curStops = [firstStop];
+      curTo = curStops[0] || '';
+    } else if (tripType === 'airport') {
+      curFrom = document.getElementById('rental-airport-name')?.value?.trim() || '';
+      curTo = document.getElementById('rental-airport-address')?.value?.trim() || '';
+    }
+
+    const bannerPickup = document.getElementById('cab-edit-banner-pickup')?.value?.trim() || '';
+    const step3Pickup = document.getElementById('cab-pickup-address')?.value?.trim() || '';
+    const bannerDrop = document.getElementById('cab-edit-banner-drop')?.value?.trim() || '';
+    const step3Drop = document.getElementById('cab-drop-address')?.value?.trim() || '';
+    const reason = document.getElementById('cab-edit-banner-reason')?.value?.trim() || '';
+
+    let newPickup = bannerPickup || step3Pickup;
+    let newDrop = bannerDrop || step3Drop;
+
+    if (curFrom && curFrom !== editCtx.origFrom && newPickup === editCtx.origPickupAddr) {
+      newPickup = curFrom;
+    }
+    if (curTo && curTo !== editCtx.origTo && newDrop === editCtx.origDropAddr) {
+      newDrop = curTo;
+    }
+
+    let newRouteSummary = editCtx.origRouteSummary;
+    if (tripType === 'local') {
+      if (curFrom !== editCtx.origFrom || JSON.stringify(curStops) !== JSON.stringify(editCtx.origStops)) {
+        const stopCount = curStops.length;
+        newRouteSummary = stopCount > 0 ? `${curFrom} Local (${stopCount} ${stopCount === 1 ? 'stop' : 'stops'})` : `${curFrom} Local`;
+      }
+    } else if ((curFrom && curFrom !== editCtx.origFrom) || (curTo && curTo !== editCtx.origTo)) {
+      newRouteSummary = `${curFrom.split(',')[0].trim() || editCtx.origFrom} → ${curTo.split(',')[0].trim() || editCtx.origTo}`;
+    }
+
+    const { dateId, timeId } = getActiveCabDateAndTimeIds(tripType);
+    const dateVal = document.getElementById(dateId)?.value || '';
+    const timeVal = document.getElementById(timeId)?.value || '';
+
+    const payload = {};
+    if (newRouteSummary && newRouteSummary !== editCtx.origRouteSummary) {
+      payload.route_summary = newRouteSummary;
+    }
+    if (newPickup && newPickup !== editCtx.origPickupAddr) {
+      payload.pickup_location = newPickup;
+    }
+    if (newDrop && newDrop !== editCtx.origDropAddr) {
+      payload.drop_location = newDrop;
+    }
+    if ((tripType === 'local' || tripType === 'roundtrip') && JSON.stringify(curStops) !== JSON.stringify(editCtx.origStops)) {
+      payload.local_stops = curStops;
+    }
+    if (dateVal && (editCtx.dateTimeDirty || dateVal !== editCtx.origDate || timeVal !== editCtx.origTime)) {
+      const parsed = parse12hTo24h(timeVal) || { text24: '09:00' };
+      payload.departure_time = `${dateVal} ${parsed.text24}`;
+    }
+    if (reason) payload.reason = reason;
+
+    const saveBtn = document.getElementById('cab-edit-banner-save-btn');
+    const step3Btn = document.getElementById('book-cab-confirm-btn');
+    if (saveBtn) saveBtn.disabled = true;
+    if (step3Btn) step3Btn.disabled = true;
+
+    try {
+      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+      const res = await fetch(`/api/bookings/${encodeURIComponent(editCtx.reference)}/modification-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        if (typeof showToast === 'function') showToast(data.message || 'Booking updated successfully!', 'success');
+        state.cab.editingBooking = null;
+        const banner = document.getElementById('cab-editing-booking-banner');
+        if (banner) banner.style.display = 'none';
+        const step3Lbl = document.getElementById('book-cab-confirm-btn-label');
+        if (step3Lbl) step3Lbl.textContent = 'CONFIRM & BOOK CAB';
+        if (typeof goToCabStep === 'function') goToCabStep(1);
+        if (typeof window.refreshMyBookingsList === 'function') {
+          await window.refreshMyBookingsList();
+        }
+        try {
+          window.history.replaceState(null, '', '/?tab=my-bookings');
+        } catch (_) { }
+        if (typeof switchTab === 'function') switchTab('my-bookings');
+      } else {
+        if (typeof showToast === 'function') showToast(data.message || 'Please change at least one field to save.', 'warning');
+      }
+    } catch (err) {
+      console.error('submitMainPageBookingEdit failed:', err);
+      if (typeof showToast === 'function') showToast('Network error saving booking changes.', 'warning');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+      if (step3Btn) step3Btn.disabled = false;
+    }
+  };
+
+  window.openTripModificationHistoryDialog = async function (reference, triggerBtn) {
+    const dialog = document.getElementById('customer-mod-history-dialog');
+    const refBadge = document.getElementById('cust-mod-hist-ref');
+    const bodyEl = document.getElementById('cust-mod-hist-body');
+    if (!dialog || !bodyEl) return;
+
+    const ref = String(reference || '').trim().toUpperCase();
+    if (refBadge) refBadge.textContent = ref || 'ICW-00000';
+
+    const esc = (v) => String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    let mods = [];
+    if (triggerBtn && triggerBtn.dataset && triggerBtn.dataset.bookingMods) {
+      try {
+        const parsed = JSON.parse(triggerBtn.dataset.bookingMods);
+        if (Array.isArray(parsed)) mods = parsed;
+      } catch (_) { }
+    }
+    if (mods.length === 0 && window.__tripModsByRef && Array.isArray(window.__tripModsByRef[ref])) {
+      mods = window.__tripModsByRef[ref];
+    }
+
+    const renderRows = (items) => {
+      if (!Array.isArray(items) || items.length === 0) {
+        bodyEl.innerHTML = '<div style="text-align:center; padding:18px; color:#64748b; font-size:12.5px;">No modifications recorded for this booking yet.</div>';
+        return;
+      }
+      bodyEl.innerHTML = items.map(mod => {
+        const fieldLabel = String(mod.field_changed || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const roleLabel = String(mod.role || 'customer').replace(/^\w/, c => c.toUpperCase());
+        const modStatus = String(mod.status || 'pending');
+        const modStatusLabel = modStatus.replace(/^\w/, c => c.toUpperCase());
+        const modTime = mod.created_at
+          ? new Date(mod.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+          : '';
+        return `
+          <div class="trip-mod-log-row">
+            <div class="trip-mod-log-meta">
+              <strong style="color:#0f172a;">${esc(fieldLabel)}</strong>
+              <span>by ${esc(roleLabel)}</span>
+              <span class="trip-mod-badge trip-mod-badge-${esc(modStatus)}">${esc(modStatusLabel)}</span>
+              <span>${esc(modTime)}</span>
+            </div>
+            <div class="trip-mod-log-diff">
+              <span>${esc(mod.old_value || '—')}</span>
+              <span>&rarr;</span>
+              <strong>${esc(mod.new_value || '—')}</strong>
+            </div>
+            ${(mod.reason || mod.admin_note) ? `
+            <div class="trip-mod-log-note">
+              ${mod.reason ? `<span>Reason: ${esc(mod.reason)}</span>` : ''}
+              ${mod.admin_note ? `<span>Note: ${esc(mod.admin_note)}</span>` : ''}
+            </div>` : ''}
+          </div>`;
+      }).join('');
+    };
+
+    renderRows(mods);
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', 'open');
+    }
+
+    if (mods.length === 0 && ref) {
+      try {
+        const res = await fetch(`/api/bookings/${encodeURIComponent(ref)}`, { headers: { 'Accept': 'application/json' } });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && data.booking && Array.isArray(data.booking.modifications)) {
+            renderRows(data.booking.modifications);
+          }
+        }
+      } catch (_) { }
+    }
+  };
+
+  function bindDialogLightDismissFallback() {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const outside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.querySelectorAll('dialog[closedby="any"]').forEach(dialog => {
+      if (dialog.dataset.icwLightDismissBound) return;
+      dialog.dataset.icwLightDismissBound = '1';
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+    });
+  }
+
+  const bootstrapEnhancements = () => {
+    window.initBookingDateTimePickers();
+    captureUrlReferralCode();
+    bindDialogLightDismissFallback();
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const editRef = (params.get('edit') || '').trim().toUpperCase();
+      if (editRef && /^ICW-[A-Z0-9-]{3,24}$/i.test(editRef)) {
+        window.startMainPageBookingEdit(editRef);
+      }
+    } catch (_) { }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrapEnhancements);
+  } else {
+    bootstrapEnhancements();
+  }
+})();

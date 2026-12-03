@@ -281,6 +281,7 @@ class PlatformSettingAdminController extends Controller
             'razorpay_mode' => 'nullable|string|in:test,live',
             'razorpay_key_id' => 'nullable|string|max:120',
             'razorpay_key_secret' => 'nullable|string|max:160',
+            'razorpay_webhook_secret' => 'nullable|string|max:200',
             'razorpay_display_name' => 'nullable|string|max:80',
             'razorpayx_account_number' => 'nullable|string|max:60',
         ]);
@@ -360,6 +361,10 @@ class PlatformSettingAdminController extends Controller
         }
         if ($newSecretInput !== '') {
             PlatformSetting::set('razorpay_key_secret', $newSecretInput);
+        }
+        $newWebhookSecretInput = trim((string) ($validated['razorpay_webhook_secret'] ?? ''));
+        if ($newWebhookSecretInput !== '') {
+            PlatformSetting::set('razorpay_webhook_secret', $newWebhookSecretInput);
         }
         if ($request->has('razorpay_display_name')) {
             PlatformSetting::set('razorpay_display_name', trim((string) ($validated['razorpay_display_name'] ?? '')) ?: 'Intercity Wheels');
@@ -454,13 +459,16 @@ class PlatformSettingAdminController extends Controller
             'invoice_sgst_pct' => 'required|numeric|min:0|max:25',
             'invoice_show_stamp' => 'nullable|boolean',
             'invoice_show_otp' => 'nullable|boolean',
+            'invoice_show_seal' => 'nullable|boolean',
+            'invoice_seal_url' => ['nullable', 'string', 'max:500', 'regex:/^$|^(https?:\/\/|\/uploads\/)/i'],
+            'invoice_signature_url' => ['nullable', 'string', 'max:500', 'regex:/^$|^(https?:\/\/|\/uploads\/)/i'],
             'invoice_terms' => 'nullable|string|max:2000',
             'invoice_signatory_name' => 'nullable|string|max:120',
             'invoice_signatory_label' => 'nullable|string|max:80',
         ]);
 
         foreach (PlatformSetting::invoiceDefaults() as $key => $default) {
-            if ($key === 'invoice_show_stamp' || $key === 'invoice_show_otp') {
+            if ($key === 'invoice_show_stamp' || $key === 'invoice_show_otp' || $key === 'invoice_show_seal') {
                 PlatformSetting::set($key, $request->boolean($key, true) ? '1' : '0');
                 continue;
             }
@@ -474,6 +482,73 @@ class PlatformSettingAdminController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Invoice template settings saved successfully!',
+            'settings' => PlatformSetting::allAdminSettings(),
+        ]);
+    }
+
+    /**
+     * Upload or clear an invoice authorised signature or company seal/stamp image.
+     */
+    public function uploadInvoiceAsset(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'asset_type' => 'required|string|in:signature,seal',
+        ]);
+
+        $assetType = $validated['asset_type'];
+        $settingMap = [
+            'signature' => [
+                'key' => 'invoice_signature_url',
+                'label' => 'Authorised signature',
+            ],
+            'seal' => [
+                'key' => 'invoice_seal_url',
+                'label' => 'Company seal stamp',
+            ],
+        ];
+        $meta = $settingMap[$assetType];
+
+        if ($request->boolean('remove')) {
+            PlatformSetting::set($meta['key'], '');
+
+            return response()->json([
+                'success' => true,
+                'asset_type' => $assetType,
+                'asset_url' => '',
+                'message' => $meta['label'].' removed.',
+                'settings' => PlatformSetting::allAdminSettings(),
+            ]);
+        }
+
+        $request->validate([
+            'asset_image' => 'required|file|mimes:png,jpg,jpeg,webp,gif|max:2048',
+        ]);
+
+        $file = $request->file('asset_image');
+        $dir = public_path('uploads/invoice-assets');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
+        $filename = $assetType.'-'.time().'-'.substr(bin2hex(random_bytes(4)), 0, 8).'.'.$ext;
+        $file->move($dir, $filename);
+
+        $publicUrl = '/uploads/invoice-assets/'.$filename;
+        PlatformSetting::set($meta['key'], $publicUrl);
+
+        return response()->json([
+            'success' => true,
+            'asset_type' => $assetType,
+            'asset_url' => $publicUrl,
+            'message' => $meta['label'].' uploaded successfully!',
             'settings' => PlatformSetting::allAdminSettings(),
         ]);
     }
@@ -765,6 +840,91 @@ class PlatformSettingAdminController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'total' => $paginator->total(),
             ],
+        ]);
+    }
+
+    /**
+     * Resend a specific outbound email log entry (respects verified-recipient gate).
+     */
+    public function resendEmailLog(Request $request, $id, NotificationService $notifications)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        if (! Schema::hasTable('email_logs')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Email logs table is not available.',
+            ], 404);
+        }
+
+        $log = EmailLog::findOrFail($id);
+        $result = $notifications->resendEmailLog($log, auth()->user());
+        $statusCode = $result['success']
+            ? 200
+            : ($result['status'] === EmailLog::STATUS_FAILED ? 500 : 422);
+
+        return response()->json([
+            'success' => $result['success'],
+            'status' => $result['status'],
+            'message' => $result['message'],
+            'log' => $result['log'],
+            'stats' => $this->emailLogStats(),
+        ], $statusCode);
+    }
+
+    /**
+     * Save admin referral program & automatic reward coupon settings.
+     */
+    public function updateReferralSettings(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'referral_enabled' => 'nullable|boolean',
+            'referral_qualifying_event' => 'required|string|in:trip_completed,booking_confirmed',
+            'referral_coupon_type' => 'required|string|in:percentage,flat',
+            'referral_coupon_value' => [
+                'required',
+                'numeric',
+                'min:1',
+                function (string $attribute, $value, \Closure $fail) use ($request): void {
+                    if ($request->input('referral_coupon_type') === 'percentage' && (float) $value > 100) {
+                        $fail('A percentage referral discount cannot exceed 100%.');
+                    }
+                },
+            ],
+            'referral_coupon_max_discount' => 'nullable|numeric|min:0',
+            'referral_coupon_min_spend' => 'nullable|numeric|min:0',
+            'referral_coupon_expiry_days' => 'required|integer|min:1|max:3650',
+        ]);
+
+        PlatformSetting::set('referral_enabled', $request->boolean('referral_enabled', true) ? '1' : '0');
+        PlatformSetting::set('referral_qualifying_event', $validated['referral_qualifying_event']);
+        PlatformSetting::set('referral_coupon_type', $validated['referral_coupon_type']);
+        PlatformSetting::set('referral_coupon_value', (string) $validated['referral_coupon_value']);
+        PlatformSetting::set(
+            'referral_coupon_max_discount',
+            isset($validated['referral_coupon_max_discount']) && $validated['referral_coupon_max_discount'] !== ''
+                ? (string) $validated['referral_coupon_max_discount']
+                : ''
+        );
+        PlatformSetting::set('referral_coupon_min_spend', (string) ($validated['referral_coupon_min_spend'] ?? 0));
+        PlatformSetting::set('referral_coupon_expiry_days', (string) $validated['referral_coupon_expiry_days']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Referral program settings saved successfully!',
+            'referral_settings' => PlatformSetting::referralSettings(),
         ]);
     }
 

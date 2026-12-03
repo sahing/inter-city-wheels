@@ -571,19 +571,24 @@ class AdminBookingManagementTest extends TestCase
         ]);
 
         $html = $this->actingAs($admin)->get('/')->assertOk()->getContent();
-        $this->assertStringContainsString('id="admin-edit-booking-modal"', $html);
-        $this->assertStringContainsString('id="edit-status"', $html);
-        $this->assertStringContainsString('<option value="Requested">', $html);
-        $this->assertStringContainsString('<option value="Bidding">', $html);
-        $this->assertStringContainsString('<option value="Confirmed">', $html);
-        $this->assertStringContainsString('<option value="Driver Assigned">', $html);
-        $this->assertStringContainsString('<option value="Started">', $html);
-        $this->assertStringContainsString('<option value="Completed">', $html);
-        $this->assertStringContainsString('<option value="Cancelled">', $html);
+        $this->assertStringNotContainsString('id="admin-edit-booking-modal"', $html);
+        $this->assertStringContainsString("/admin/bookings/{$booking->id}", $html);
+
+        $editPageHtml = $this->actingAs($admin)->get("/admin/bookings/{$booking->id}")->assertOk()->getContent();
+        $this->assertStringContainsString('id="dedicated-edit-booking-form"', $editPageHtml);
+        $this->assertStringContainsString('id="edit-status"', $editPageHtml);
+        $this->assertStringContainsString('id="edit-notify-customer"', $editPageHtml);
+        $this->assertStringContainsString('Send email notification to customer', $editPageHtml);
+        $this->assertStringContainsString('<option value="Requested" selected>', $editPageHtml);
+        $this->assertStringContainsString('<option value="Bidding"', $editPageHtml);
+        $this->assertStringContainsString('<option value="Confirmed"', $editPageHtml);
+        $this->assertStringContainsString('<option value="Driver Assigned"', $editPageHtml);
+        $this->assertStringContainsString('<option value="Started"', $editPageHtml);
+        $this->assertStringContainsString('<option value="Completed"', $editPageHtml);
+        $this->assertStringContainsString('<option value="Cancelled"', $editPageHtml);
 
         $js = file_get_contents(public_path('js/app.js')) ?: '';
-        $this->assertStringContainsString('openEditBookingModal', $js);
-        $this->assertStringContainsString('editStatusEl.options', $js);
+        $this->assertStringContainsString('/admin/bookings/', $js);
 
         // Edit endpoint correctly handles Requested status
         $showRes = $this->actingAs($admin)->getJson("/api/admin/bookings/{$booking->id}")

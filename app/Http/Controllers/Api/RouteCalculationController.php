@@ -59,12 +59,30 @@ class RouteCalculationController extends Controller
             'driver_id' => $request->filled('driver_id') ? (int) $request->query('driver_id') : null,
         ];
 
+        $localStops = $request->query('local_stops', []);
+        if (is_string($localStops)) {
+            $decodedStops = json_decode($localStops, true);
+            $localStops = is_array($decodedStops) ? $decodedStops : array_values(array_filter(array_map('trim', explode('|', $localStops))));
+        } elseif (! is_array($localStops)) {
+            $localStops = [];
+        }
+
+        $localStopsCoords = $request->query('local_stops_coords', []);
+        if (is_string($localStopsCoords)) {
+            $decodedCoords = json_decode($localStopsCoords, true);
+            $localStopsCoords = is_array($decodedCoords) ? $decodedCoords : [];
+        } elseif (! is_array($localStopsCoords)) {
+            $localStopsCoords = [];
+        }
+
         try {
             $trip = $this->fares->resolveTrip([
                 'from_city' => $from,
                 'to_city' => $to,
                 'trip_type' => $tripType,
                 'local_package' => $request->query('local_package'),
+                'local_stops' => $localStops,
+                'local_stops_coords' => $localStopsCoords,
                 'airport_type' => $options['airport_type'],
                 'from_lat' => $request->filled('from_lat') ? (float) $request->query('from_lat') : null,
                 'from_lng' => $request->filled('from_lng') ? (float) $request->query('from_lng') : null,
@@ -158,6 +176,7 @@ class RouteCalculationController extends Controller
                 'to_lat' => $toCoords['lat'] ?? null,
                 'to_lng' => $toCoords['lng'] ?? null,
                 'distance_km' => $trip['distance_km'],
+                'local_stops' => $trip['local_stops'] ?? [],
                 'estimated_time' => $trip['estimated_time'],
                 'base_toll' => $trip['base_toll'],
                 'additional_amount' => $routeAdditionalFare,

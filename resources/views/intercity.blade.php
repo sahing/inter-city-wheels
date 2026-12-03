@@ -8,8 +8,10 @@
     $requestedTab = (string) request()->query('tab', '');
     $bookedParam = trim((string) request()->query('booked', ''));
     $bookingParam = trim((string) request()->query('booking', ''));
+    $editParam = trim((string) request()->query('edit', ''));
     $hasValidBookedParam = $bookedParam !== '' && preg_match('/^ICW-[A-Z0-9-]{3,24}$/i', $bookedParam) === 1;
     $hasValidBookingParam = $bookingParam !== '' && preg_match('/^ICW-[A-Z0-9-]{3,24}$/i', $bookingParam) === 1;
+    $hasValidEditParam = $editParam !== '' && preg_match('/^ICW-[A-Z0-9-]{3,24}$/i', $editParam) === 1;
 
     // Search query prefill support (?pickup=...&drop=...&type=...)
     $rawQueryPickup = trim((string) request()->query('pickup', request()->query('from', '')));
@@ -47,6 +49,8 @@
     };
     if (in_array($requestedTab, $allowedTabsForRole, true)) {
         $defaultTab = $requestedTab;
+    } elseif ($hasValidEditParam && in_array('cabs', $allowedTabsForRole, true)) {
+        $defaultTab = 'cabs';
     } elseif (($hasValidBookedParam || $hasValidBookingParam) && in_array('my-bookings', $allowedTabsForRole, true)) {
         $defaultTab = 'my-bookings';
     } elseif ($hasCabSearchQuery && in_array('cabs', $allowedTabsForRole, true)) {
@@ -150,6 +154,42 @@
 
                 <!-- Centered White Booking Panel -->
                 <div class="rental-booking-card" id="cab-step-1">
+                    <!-- Booking Edit Mode Banner (shown when editing an existing booking on the main booking page) -->
+                    <div id="cab-editing-booking-banner" style="display:none; margin-bottom:14px; padding:12px 14px; background:#fffbeb; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span class="material-symbols-outlined" style="font-size:18px; color:#b45309;">edit_note</span>
+                                <strong style="font-size:13px; color:#0f172a;">Editing Booking</strong>
+                                <span id="cab-edit-banner-ref" class="trip-ref-badge" style="font-size:11.5px;">ICW-00000</span>
+                                <span id="cab-edit-banner-status" class="trip-status-pill" style="font-size:10.5px;">Requested</span>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-xs btn-secondary" onclick="cancelMainPageBookingEdit()">
+                                    <span>Cancel Edit</span>
+                                </button>
+                                <button type="button" id="cab-edit-banner-save-btn" class="btn btn-xs btn-primary" onclick="submitMainPageBookingEdit()">
+                                    <span class="material-symbols-outlined" style="font-size:14px;">save</span>
+                                    <span id="cab-edit-banner-save-label">Save Changes</span>
+                                </button>
+                            </div>
+                        </div>
+                        <p id="cab-edit-banner-subtitle" style="font-size:12px; color:#78350f; margin:0 0 10px;">Update your route, date, time, stops, or exact pickup/drop addresses below and click Save Changes.</p>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px;">
+                            <div>
+                                <label class="rental-field-label" for="cab-edit-banner-pickup" style="font-size:10.5px; color:#78350f;">EXACT PICKUP ADDRESS</label>
+                                <input type="text" id="cab-edit-banner-pickup" class="form-control" style="height:34px; font-size:12.5px;" placeholder="Pickup address / landmark" oninput="syncEditBannerAddress('pickup', this.value)">
+                            </div>
+                            <div>
+                                <label class="rental-field-label" for="cab-edit-banner-drop" style="font-size:10.5px; color:#78350f;">EXACT DROP ADDRESS</label>
+                                <input type="text" id="cab-edit-banner-drop" class="form-control" style="height:34px; font-size:12.5px;" placeholder="Drop address / landmark" oninput="syncEditBannerAddress('drop', this.value)">
+                            </div>
+                            <div>
+                                <label class="rental-field-label" for="cab-edit-banner-reason" style="font-size:10.5px; color:#78350f;">NOTE / REASON (OPTIONAL)</label>
+                                <input type="text" id="cab-edit-banner-reason" class="form-control" style="height:34px; font-size:12.5px;" placeholder="e.g. Flight rescheduled / extra stop">
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Booking Type Tabs at Top Center -->
                     <div class="rental-tabs-wrapper">
                         <div class="rental-type-tabs">
@@ -257,7 +297,7 @@
                             <div class="rental-field-box rental-schedule-field" style="max-width:220px;">
                                 <label class="rental-field-label" for="rental-pickup-date">PICK UP DATE</label>
                                 <div class="rental-input-wrap">
-                                    <input type="date" id="rental-pickup-date" class="rental-input" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="syncRentalDate(this.value)">
+                                    <input type="date" id="rental-pickup-date" class="rental-input" min="{{ date('Y-m-d') }}" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="syncRentalDate(this.value)">
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
@@ -265,8 +305,8 @@
                             <!-- PICK UP TIME -->
                             <div class="rental-field-box rental-schedule-field" style="max-width:200px;">
                                 <label class="rental-field-label" for="rental-pickup-time">PICK UP TIME</label>
-                                <div class="rental-input-wrap">
-                                    <select id="rental-pickup-time" class="rental-select" onchange="syncRentalTime(this.value)">
+                                <div class="rental-input-wrap icw-time-picker-wrap">
+                                    <select id="rental-pickup-time" class="rental-select" data-date-input="rental-pickup-date" onchange="syncRentalTime(this.value)">
                                         <option value="12:15 AM" selected>12:15 AM</option>
                                         <option value="04:00 AM">04:00 AM</option>
                                         <option value="06:00 AM">06:00 AM</option>
@@ -312,20 +352,23 @@
                                     <button type="button" class="rental-dropdown-toggle-btn" title="View available cities" onclick="toggleCityDropdown('rental-rt-to', event)">
                                         <span class="material-symbols-outlined" style="font-size:18px; color:#64748b;">expand_more</span>
                                     </button>
+                                    <button type="button" id="rental-rt-add-stop-btn" class="rental-add-stop-btn" title="Add Stop / Multi-City Route" onclick="addRoundTripStop()">
+                                        <span class="material-symbols-outlined" style="font-size:18px;">add_circle</span>
+                                    </button>
                                     <div id="dropdown-rental-rt-to" class="city-picker-dropdown" style="display:none;"></div>
                                 </div>
                             </div>
                             <div class="rental-field-box" style="max-width:180px;">
                                 <label class="rental-field-label">PICK UP DATE</label>
                                 <div class="rental-input-wrap">
-                                    <input type="date" id="rental-rt-pickup-date" class="rental-input" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="calculateTripDuration()">
+                                    <input type="date" id="rental-rt-pickup-date" class="rental-input" min="{{ date('Y-m-d') }}" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="calculateTripDuration(); updateRouteRecapTexts();">
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
                             <div class="rental-field-box" style="max-width:150px;">
                                 <label class="rental-field-label">PICK UP TIME</label>
-                                <div class="rental-input-wrap">
-                                    <select id="rental-rt-pickup-time" class="rental-select">
+                                <div class="rental-input-wrap icw-time-picker-wrap">
+                                    <select id="rental-rt-pickup-time" class="rental-select" data-date-input="rental-rt-pickup-date" onchange="updateRouteRecapTexts()">
                                         <option value="06:00 AM" selected>06:00 AM</option>
                                         <option value="09:00 AM">09:00 AM</option>
                                         <option value="12:00 PM">12:00 PM</option>
@@ -337,14 +380,14 @@
                             <div class="rental-field-box" style="max-width:180px;">
                                 <label class="rental-field-label">RETURN DATE</label>
                                 <div class="rental-input-wrap">
-                                    <input type="date" id="rental-rt-return-date" class="rental-input" value="{{ date('Y-m-d', strtotime('+3 days')) }}" onchange="calculateTripDuration()">
+                                    <input type="date" id="rental-rt-return-date" class="rental-input" min="{{ date('Y-m-d') }}" value="{{ date('Y-m-d', strtotime('+3 days')) }}" onchange="calculateTripDuration(); updateRouteRecapTexts();">
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
                             <div class="rental-field-box" style="max-width:150px;">
                                 <label class="rental-field-label">RETURN TIME</label>
-                                <div class="rental-input-wrap">
-                                    <select id="rental-rt-return-time" class="rental-select">
+                                <div class="rental-input-wrap icw-time-picker-wrap">
+                                    <select id="rental-rt-return-time" class="rental-select" data-date-input="rental-rt-return-date" onchange="updateRouteRecapTexts()">
                                         <option value="08:00 PM" selected>08:00 PM</option>
                                         <option value="05:00 PM">05:00 PM</option>
                                         <option value="10:00 PM">10:00 PM</option>
@@ -352,6 +395,9 @@
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
+                        </div>
+                        <div class="local-stops-builder" id="rental-rt-stops-builder" style="display:none;">
+                            <div class="local-stops-list" id="rental-rt-stops-list"></div>
                         </div>
                         <div style="margin-top:10px; display:flex; justify-content:flex-end;">
                             <span id="rental-rt-duration-pill" style="font-size:12px; font-weight:700; color:#0284c7; background:#e0f2fe; padding:3px 10px; border-radius:12px;">Trip Duration: 2 Days</span>
@@ -361,7 +407,7 @@
                     <!-- TAB C: LOCAL HOURLY RENTAL -->
                     <div id="rental-form-local" class="rental-tab-panel" style="display:{{ $initialRentalType === 'local' ? 'block' : 'none' }};">
                         <div class="rental-form-grid">
-                            <div class="rental-field-box">
+                            <div class="rental-field-box rental-route-origin">
                                 <label class="rental-field-label" for="rental-local-city">CITY</label>
                                 <div class="rental-input-wrap">
                                     <span class="material-symbols-outlined rental-input-icon">location_city</span>
@@ -375,17 +421,27 @@
                                     <div id="dropdown-rental-local-city" class="city-picker-dropdown" style="display:none;"></div>
                                 </div>
                             </div>
-                            <div class="rental-field-box" style="max-width:200px;">
+                            <div class="rental-field-box rental-route-destination">
+                                <label class="rental-field-label" for="rental-local-first-stop">STOP / DROP AREA (OPTIONAL)</label>
+                                <div class="rental-input-wrap">
+                                    <span class="material-symbols-outlined rental-input-icon">pin_drop</span>
+                                    <input type="text" id="rental-local-first-stop" class="rental-input" placeholder="Landmark, Area or Stop" autocomplete="off" oninput="updateLocalPrimaryStop(this.value)">
+                                    <button type="button" id="rental-local-add-stop-btn" class="rental-add-stop-btn" title="Add More Stops" onclick="addLocalTripStop()">
+                                        <span class="material-symbols-outlined" style="font-size:18px;">add_circle</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="rental-field-box rental-schedule-field" style="max-width:170px;">
                                 <label class="rental-field-label">PICK UP DATE</label>
                                 <div class="rental-input-wrap">
-                                    <input type="date" id="rental-local-date" class="rental-input" value="{{ date('Y-m-d', strtotime('+1 day')) }}">
+                                    <input type="date" id="rental-local-date" class="rental-input" min="{{ date('Y-m-d') }}" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="updateRouteRecapTexts()">
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
-                            <div class="rental-field-box" style="max-width:180px;">
+                            <div class="rental-field-box rental-schedule-field" style="max-width:145px;">
                                 <label class="rental-field-label">PICK UP TIME</label>
-                                <div class="rental-input-wrap">
-                                    <select id="rental-local-time" class="rental-select">
+                                <div class="rental-input-wrap icw-time-picker-wrap">
+                                    <select id="rental-local-time" class="rental-select" data-date-input="rental-local-date" onchange="updateRouteRecapTexts()">
                                         <option value="09:00 AM" selected>09:00 AM</option>
                                         <option value="10:00 AM">10:00 AM</option>
                                         <option value="01:00 PM">01:00 PM</option>
@@ -394,7 +450,7 @@
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
-                            <div class="rental-field-box">
+                            <div class="rental-field-box" style="max-width:230px;">
                                 <label class="rental-field-label">DURATION / PACKAGE</label>
                                 <div class="rental-input-wrap">
                                     <select id="rental-local-package" class="rental-select">
@@ -412,6 +468,11 @@
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Additional Multi-Location Stops (shown only once + is clicked) -->
+                        <div class="local-stops-builder" id="rental-local-stops-builder" style="display:none;">
+                            <div class="local-stops-list" id="rental-local-stops-list"></div>
                         </div>
                     </div>
 
@@ -453,14 +514,14 @@
                             <div class="rental-field-box" style="max-width:180px;">
                                 <label class="rental-field-label">DATE</label>
                                 <div class="rental-input-wrap">
-                                    <input type="date" id="rental-airport-date" class="rental-input" value="{{ date('Y-m-d', strtotime('+1 day')) }}">
+                                    <input type="date" id="rental-airport-date" class="rental-input" min="{{ date('Y-m-d') }}" value="{{ date('Y-m-d', strtotime('+1 day')) }}" onchange="updateRouteRecapTexts()">
                                     <span class="material-symbols-outlined rental-chevron">expand_more</span>
                                 </div>
                             </div>
                             <div class="rental-field-box" style="max-width:150px;">
                                 <label class="rental-field-label">TIME</label>
-                                <div class="rental-input-wrap">
-                                    <select id="rental-airport-time" class="rental-select">
+                                <div class="rental-input-wrap icw-time-picker-wrap">
+                                    <select id="rental-airport-time" class="rental-select" data-date-input="rental-airport-date" onchange="updateRouteRecapTexts()">
                                         <option value="12:15 AM">12:15 AM</option>
                                         <option value="06:00 AM">06:00 AM</option>
                                         <option value="11:30 AM" selected>11:30 AM</option>
@@ -1046,6 +1107,30 @@
                                 </div>
                             </fieldset>
 
+                            <div id="checkout-available-methods-strip" style="margin-top:10px; padding:8px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+                                <div style="font-size:10.5px; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">Available Payment Methods</div>
+                                <div id="checkout-available-methods-badges" style="display:flex; flex-wrap:wrap; gap:6px;">
+                                    @if($isRazorpayActive)
+                                    <span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#0369a1; background:#e0f2fe; border:1px solid #bae6fd; border-radius:999px; padding:3px 9px;">
+                                        <span class="material-symbols-outlined" style="font-size:13px;">verified_user</span>
+                                        <span>Razorpay (UPI / Card / NetBanking)</span>
+                                    </span>
+                                    @endif
+                                    @if($isManualUpiActive)
+                                    <span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:3px 9px;">
+                                        <span class="material-symbols-outlined" style="font-size:13px;">qr_code_2</span>
+                                        <span>Manual UPI (QR &amp; UTR)</span>
+                                    </span>
+                                    @endif
+                                    @if($showCash)
+                                    <span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #bbf7d0; border-radius:999px; padding:3px 9px;">
+                                        <span class="material-symbols-outlined" style="font-size:13px;">local_taxi</span>
+                                        <span>Pay Driver</span>
+                                    </span>
+                                    @endif
+                                </div>
+                            </div>
+
                             <!-- Hidden inline mirror kept only for settings sync; customer pays cleanly via the step modal -->
                             <div id="checkout-upi-details-box" style="display:none;" aria-hidden="true">
                                 <code id="checkout-upi-id-text">{{ $paySettings['upi_id'] ?? 'intercitywheels@upi' }}</code>
@@ -1483,11 +1568,19 @@
                                     default => $cb->payment_gateway === 'upi_manual' ? 'UPI Confirmed' : 'Prepaid',
                                 },
                             };
-                            $showCustomerUpiPanel = ($cb->payment_mode === 'full_upi' || $cb->payment_gateway === 'upi_manual' || in_array($cb->payment_status, ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected'], true))
-                                && in_array($cb->payment_status, ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected', 'driver_collect'], true)
+                            $custPaySettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                            $custRzpActive = ($custPaySettings['razorpay_active'] ?? '0') === '1';
+                            $custManualUpiAllowed = ($custPaySettings['payment_show_full_upi'] ?? '1') === '1';
+                            $showCustomerUpiPanel = (
+                                    $cb->payment_mode === 'full_upi'
+                                    || $cb->payment_gateway === 'upi_manual'
+                                    || in_array($cb->payment_status, ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected'], true)
+                                    || ($cb->payment_status === 'pending' && $cb->payment_gateway === 'razorpay' && $custManualUpiAllowed)
+                                )
+                                && in_array($cb->payment_status, ['pending', 'pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected', 'driver_collect'], true)
+                                && ! ($cb->is_beyond_region && in_array($cb->status, ['Requested', 'Bidding'], true))
                                 && ! in_array($cb->status, ['Completed', 'Cancelled'], true);
                             $upiPayableNow = ((float) $cb->advance_amount > 0) ? (float) $cb->advance_amount : (float) $cb->total_amount;
-                            $custPaySettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
 @endphp
                         <div class="customer-trip-card{{ $isHighlighted ? ' is-new' : '' }}" id="trip-card-{{ $cb->booking_reference }}" data-booking-ref="{{ $cb->booking_reference }}" data-bucket="{{ $bucket }}" data-status="{{ $cb->status }}">
                             <div class="trip-card-top">
@@ -1520,6 +1613,9 @@
                                     <div class="trip-tile-label">Pickup &amp; Drop</div>
                                     <div class="trip-tile-line"><strong>From:</strong> {{ $cb->pickup_location }}</div>
                                     <div class="trip-tile-line"><strong>To:</strong> {{ $cb->drop_location }}</div>
+                                    @if(!empty($cb->local_stops) && is_array($cb->local_stops))
+                                        <div class="trip-tile-sub" style="margin-top:4px;"><strong>Stops:</strong> {{ implode(' -> ', $cb->local_stops) }}</div>
+                                    @endif
                                     @if($cb->customer_phone)
                                         <div class="trip-tile-sub" style="margin-top:4px;">Passenger: <strong>{{ $cb->customer_name }}</strong> · <a href="tel:{{ $cb->customer_phone }}" class="trip-driver-tel">{{ $cb->customer_phone }}</a></div>
                                     @endif
@@ -1620,11 +1716,73 @@
                                         <span class="material-symbols-outlined" style="font-size:14px;">mail</span>
                                         <span>Email Support</span>
                                     </a>
-                                    @if($cb->payment_status === 'pending' && $cb->payment_gateway === 'razorpay')
+                                    @if(in_array($cb->payment_status, ['pending', 'awaiting_upi_utr', 'upi_rejected'], true) && !($cb->is_beyond_region && in_array($cb->status, ['Requested', 'Bidding'], true)) && !in_array($cb->status, ['Completed', 'Cancelled'], true) && ($cb->payment_gateway === 'razorpay' || $custRzpActive))
                                     <button type="button" class="btn btn-xs btn-primary" onclick="retryRazorpayForBooking('{{ $cb->booking_reference }}')">
                                         <span class="material-symbols-outlined" style="font-size:14px;">payments</span>
-                                        <span>Pay Now</span>
+                                        <span>Pay Now (Razorpay)</span>
                                     </button>
+                                    @endif
+                                    @php
+                                        $statusLower = strtolower(trim((string) $cb->status));
+                                        $isPreConfirm = in_array($statusLower, ['requested', 'bidding', 'pending'], true);
+                                        $isStartedTrip = in_array($statusLower, ['started', 'ongoing', 'in_progress', 'in progress'], true);
+                                        $editUrl = ($cb->service_type === 'bus')
+                                            ? route('bookings.edit', $cb->booking_reference)
+                                            : url('/?tab=cabs&edit='.urlencode((string) $cb->booking_reference));
+                                    @endphp
+                                    @if($isPreConfirm)
+                                    <a href="{{ $editUrl }}" @if($cb->service_type !== 'bus') onclick="return startMainPageBookingEdit('{{ $cb->booking_reference }}', event)" @endif class="btn btn-xs trip-btn-secondary" style="text-decoration:none;">
+                                        <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
+                                        <span>Edit Booking</span>
+                                    </a>
+                                    @elseif(!in_array($statusLower, ['completed', 'cancelled'], true))
+                                    <a href="{{ $editUrl }}" @if($cb->service_type !== 'bus') onclick="return startMainPageBookingEdit('{{ $cb->booking_reference }}', event)" @endif class="btn btn-xs trip-btn-secondary" style="text-decoration:none;">
+                                        <span class="material-symbols-outlined" style="font-size:14px;">edit_calendar</span>
+                                        <span>{{ $isStartedTrip ? 'Edit Trip' : 'Edit / Modify' }}</span>
+                                    </a>
+                                    @endif
+                                    @if($cb->modifications && $cb->modifications->count() > 0)
+                                    @php
+                                        $modHoverId = 'trip-mod-hover-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $cb->booking_reference);
+                                        $modPreviewPayload = $cb->modifications->map(static function ($m) {
+                                            return [
+                                                'field_changed' => $m->field_changed,
+                                                'role' => $m->role,
+                                                'status' => $m->status,
+                                                'old_value' => $m->old_value,
+                                                'new_value' => $m->new_value,
+                                                'reason' => $m->reason,
+                                                'admin_note' => $m->admin_note,
+                                                'created_at' => optional($m->created_at)->toIso8601String(),
+                                            ];
+                                        })->values();
+                                    @endphp
+                                    <span class="trip-mod-info-wrap" data-booking-mod-info="{{ $cb->booking_reference }}">
+                                        <button type="button"
+                                                class="btn btn-xs trip-mod-info-btn"
+                                                data-booking-mods='@json($modPreviewPayload)'
+                                                aria-label="Modification history ({{ $cb->modifications->count() }})"
+                                                aria-describedby="{{ $modHoverId }}"
+                                                onclick="openTripModificationHistoryDialog('{{ $cb->booking_reference }}', this)">
+                                            <span class="trip-mod-info-icon" aria-hidden="true">i</span>
+                                            <span class="trip-mod-info-count">{{ $cb->modifications->count() }}</span>
+                                        </button>
+                                        <div id="{{ $modHoverId }}" role="tooltip" class="trip-mod-hover-preview">
+                                            <div class="trip-mod-hover-title">
+                                                <span>Modification History ({{ $cb->modifications->count() }})</span>
+                                            </div>
+                                            @foreach($cb->modifications->take(2) as $mod)
+                                                <div class="trip-mod-hover-item">
+                                                    <div style="display:flex; justify-content:space-between; gap:6px; font-size:11px;">
+                                                        <strong style="color:#ffffff;">{{ ucwords(str_replace('_', ' ', (string) $mod->field_changed)) }}</strong>
+                                                        <span class="trip-mod-badge trip-mod-badge-{{ $mod->status }}">{{ ucfirst((string) $mod->status) }}</span>
+                                                    </div>
+                                                    <div style="color:#cbd5e1; font-size:11px;">{{ $mod->old_value ?: '—' }} &rarr; <strong style="color:#ffffff;">{{ $mod->new_value ?: '—' }}</strong></div>
+                                                </div>
+                                            @endforeach
+                                            <div class="trip-mod-hover-hint">Click <strong>i</strong> to view full modification history</div>
+                                        </div>
+                                    </span>
                                     @endif
                                     <button type="button" class="btn btn-xs trip-btn-secondary" onclick="copyTripReference('{{ $cb->booking_reference }}')">
                                         <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>
@@ -1878,6 +2036,69 @@
                             @endforelse
                         </div>
                     </div>
+
+                    @if(!empty($referralSummary))
+                    <div id="customer-referral-card" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:18px; margin-top:16px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+                            <div>
+                                <div style="font-size:14px; font-weight:800; color:#0f172a;">Refer &amp; Earn Coupon Rewards</div>
+                                <div style="font-size:12px; color:#475569; margin-top:2px;">
+                                    Share your unique referral code or link. Earn a
+                                    @if(($referralSummary['settings']['coupon_type'] ?? 'flat') === 'percentage')
+                                        <strong>{{ $referralSummary['settings']['coupon_value'] ?? 15 }}% OFF</strong>
+                                    @else
+                                        <strong>&#8377;{{ number_format((float)($referralSummary['settings']['coupon_value'] ?? 200), 0) }} OFF</strong>
+                                    @endif
+                                    coupon when your friend completes their first {{ ($referralSummary['settings']['qualifying_event'] ?? 'trip_completed') === 'booking_confirmed' ? 'confirmed booking' : 'ride' }}.
+                                </div>
+                            </div>
+                            <span style="font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; background:{{ !empty($referralSummary['enabled']) ? '#dcfce7' : '#e2e8f0' }}; color:{{ !empty($referralSummary['enabled']) ? '#166534' : '#475569' }};">
+                                {{ !empty($referralSummary['enabled']) ? 'Program Active' : 'Paused' }}
+                            </span>
+                        </div>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:12px;">
+                            <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                                <div>
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Your Referral Code</div>
+                                    <div id="customer-referral-code-text" style="font-size:15px; font-weight:800; color:#0f172a; letter-spacing:0.6px;">{{ $referralSummary['referral_code'] }}</div>
+                                </div>
+                                <button type="button" class="btn btn-xs btn-outline-primary" onclick="copyCustomerReferralText('{{ $referralSummary['referral_code'] }}', 'Referral code copied!')">Copy</button>
+                            </div>
+                            <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                                <div style="min-width:0; flex:1;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Shareable Invite Link</div>
+                                    <div id="customer-referral-link-text" style="font-size:11.5px; font-weight:600; color:#1d4ed8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $referralSummary['referral_link'] }}</div>
+                                </div>
+                                <button type="button" class="btn btn-xs btn-outline-primary" onclick="copyCustomerReferralText('{{ $referralSummary['referral_link'] }}', 'Invite link copied!')">Copy Link</button>
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:#334155; margin-bottom:{{ !empty($referralSummary['referrals']) ? '12px' : '0' }};">
+                            <span>Referred Users: <strong>{{ $referralSummary['total_referred'] ?? 0 }}</strong></span>
+                            <span>Coupons Earned: <strong>{{ $referralSummary['rewarded_count'] ?? 0 }}</strong></span>
+                        </div>
+                        @if(!empty($referralSummary['referrals']))
+                            <div style="display:grid; gap:8px;">
+                                @foreach($referralSummary['referrals'] as $refRow)
+                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px 12px; font-size:12px;">
+                                        <div>
+                                            <strong>{{ $refRow['referred_name'] }}</strong>
+                                            <span style="color:#64748b; margin-left:6px;">{{ $refRow['created_at'] }}</span>
+                                        </div>
+                                        <div>
+                                            @if($refRow['coupon_code'])
+                                                <span style="font-weight:700; color:#166534; background:#dcfce7; padding:3px 8px; border-radius:999px;">
+                                                    Coupon: {{ $refRow['coupon_code'] }}{{ $refRow['coupon_used'] ? ' (Redeemed)' : ' (Ready to use)' }}
+                                                </span>
+                                            @else
+                                                <span style="font-weight:600; color:#92400e; background:#fef3c7; padding:3px 8px; border-radius:999px;">Pending Qualifying Trip</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                    @endif
                 </div>
             </div>
         </section>
@@ -3997,9 +4218,9 @@
                                                         <button type="button" class="btn-action-icon btn-action-view" onclick="openViewBookingModal({{ $b->id }})" title="View Details & Payment Breakdown">
                                                             <span class="material-symbols-outlined">visibility</span>
                                                         </button>
-                                                        <button type="button" class="btn-action-icon btn-action-edit" onclick="openEditBookingModal({{ $b->id }})" title="Edit Booking">
+                                                        <a href="{{ route('admin.bookings.edit', $b->id) }}" class="btn-action-icon btn-action-edit" title="Edit Booking Page" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">
                                                             <span class="material-symbols-outlined">edit</span>
-                                                        </button>
+                                                        </a>
                                                         <button type="button" class="btn-action-icon btn-action-invoice" onclick="openInvoiceModal({{ $b->id }})" title="Generate Tax Invoice">
                                                             <span class="material-symbols-outlined">receipt</span>
                                                         </button>
@@ -4760,6 +4981,63 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- <div id="admin-referral-settings-card" class="admin-card" style="margin-top:20px;">
+                            <div class="admin-card-header">
+                                <div>
+                                    <h3 class="admin-card-title">Referral Program &amp; Reward Coupon Settings</h3>
+                                    <p class="admin-card-subtitle">Configure automatic discount coupons issued to referrers when their referred users complete a qualifying action.</p>
+                                </div>
+                            </div>
+                            <form id="admin-referral-settings-form" onsubmit="saveAdminReferralSettings(event)" style="padding:18px;">
+                                @php $refCfg = $referralSettings ?? \App\Models\PlatformSetting::referralSettings(); @endphp
+                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px;">
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-enabled">Referral Program Status</label>
+                                        <select id="ref-cfg-enabled" class="form-control">
+                                            <option value="1" @selected(!empty($refCfg['referral_enabled']))>Enabled</option>
+                                            <option value="0" @selected(empty($refCfg['referral_enabled']))>Disabled</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-event">Qualifying Action</label>
+                                        <select id="ref-cfg-event" class="form-control">
+                                            <option value="trip_completed" @selected(($refCfg['referral_qualifying_event'] ?? 'trip_completed') === 'trip_completed')>First Trip Completed</option>
+                                            <option value="booking_confirmed" @selected(($refCfg['referral_qualifying_event'] ?? '') === 'booking_confirmed')>First Booking Confirmed</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-type">Coupon Discount Type</label>
+                                        <select id="ref-cfg-type" class="form-control">
+                                            <option value="flat" @selected(($refCfg['referral_coupon_type'] ?? 'flat') === 'flat')>Flat Amount (&#8377;)</option>
+                                            <option value="percentage" @selected(($refCfg['referral_coupon_type'] ?? '') === 'percentage')>Percentage (%)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-value">Discount Amount</label>
+                                        <input type="number" step="0.01" min="1" id="ref-cfg-value" class="form-control" value="{{ $refCfg['referral_coupon_value'] ?? 200 }}" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-max">Max Discount Cap (for %)</label>
+                                        <input type="number" step="0.01" min="0" id="ref-cfg-max" class="form-control" value="{{ $refCfg['referral_coupon_max_discount'] ?? 500 }}" placeholder="Optional">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-min">Minimum Booking Value (&#8377;)</label>
+                                        <input type="number" step="0.01" min="0" id="ref-cfg-min" class="form-control" value="{{ $refCfg['referral_coupon_min_spend'] ?? 1000 }}">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="ref-cfg-expiry">Coupon Expiry (Days)</label>
+                                        <input type="number" min="1" max="365" id="ref-cfg-expiry" class="form-control" value="{{ $refCfg['referral_coupon_expiry_days'] ?? 30 }}" required>
+                                    </div>
+                                </div>
+                                <div style="margin-top:14px; display:flex; justify-content:flex-end;">
+                                    <button type="submit" id="ref-cfg-save-btn" class="btn btn-primary btn-sm">
+                                        <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                        <span>Save Referral Settings</span>
+                                    </button>
+                                </div>
+                            </form>
+                        </div> -->
 
                         <!-- 4B. BOOKING TYPES & PACKAGES MANAGEMENT (Admin Master)   -->
                         <!-- ======================================================== -->
@@ -5576,7 +5854,7 @@
                                                     <td data-col-label="Amount" class="text-tabular">
                                                         <strong>₹{{ number_format((float) $pr->amount) }}</strong>
                                                     </td>
-                                                    <td data-col-label="Status & Mode">
+                                                    <td data-col-label="Status &amp; Mode">
                                                         @if($pr->status === 'paid')
                                                             <span class="admin-badge badge-success" style="font-size:10px;">PAID ({{ strtoupper($pr->payout_mode ?? 'manual') }})</span>
                                                             @if($pr->transaction_reference)
@@ -5600,7 +5878,7 @@
                                                                     'destination_summary' => $pr->destinationSummary(),
                                                                 ];
                                                             @endphp
-                                                            <button type="button" class="btn btn-xs btn-primary" onclick='openAdminProcessPayoutModal(@json($prPayload))'>
+                                                            <button type="button" class="btn btn-xs btn-primary" onclick='openAdminProcessPayoutModal(@json($prPayload, 15, 512))'>
                                                                 <span>Approve / Process</span>
                                                             </button>
                                                         @else
@@ -5685,7 +5963,7 @@
                                                 <tr>
                                                     <td colspan="6" style="text-align:center; padding:22px; color:#64748b;">No driver due settlements submitted yet.</td>
                                                 </tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -5810,6 +6088,7 @@
                                                     <span style="font-weight:700; font-size:15px; color:#1e293b;">Schedules & Sleeper Berths Booking Option</span>
                                                     <span id="setting-schedules-berths-badge" class="badge {{ ($isSchedulesEnabled ?? false) ? 'badge-success' : 'badge-danger' }}" style="font-size:11px; padding:2px 8px;">
                                                         {{ ($isSchedulesEnabled ?? false) ? 'ON (Active)' : 'OFF (Disabled)' }}
+
                                                     </span>
                                                 </div>
                                                 <p style="font-size:12.5px; color:#64748b; margin:4px 0 0; line-height:1.45;">
@@ -5838,10 +6117,10 @@
                             <div id="admin-system-panel-payments" class="admin-system-tab-panel" style="display:none;">
                             <!-- Checkout Payment Options & Advance Percentage Settings -->
                             @php
-                                $adminPaySettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+$adminPaySettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
                                 $adminAdvPct = $adminPaySettings['payment_advance_pct'] ?? '20';
                                 $adminPayDefault = $adminPaySettings['payment_default_option'] ?? 'full_online';
-    @endphp
+@endphp
                             <div class="card" id="admin-payment-options-card">
                                 <div class="card-header" style="flex-wrap:wrap; gap:10px;">
                                     <div>
@@ -5893,7 +6172,7 @@
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; cursor:pointer; font-size:13px;">
                                             <input type="checkbox" id="setting-pay-show-upi" {{ ($adminPaySettings['payment_show_full_upi'] ?? '1') === '1' ? 'checked' : '' }}>
-                                            <span><strong>Full UPI</strong> (Instant UPI)</span>
+                                            <span><strong>Manual UPI</strong> (QR &amp; UPI ID)</span>
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; cursor:pointer; font-size:13px;">
                                             <input type="checkbox" id="setting-pay-show-cash" {{ ($adminPaySettings['payment_show_cash'] ?? '1') === '1' ? 'checked' : '' }}>
@@ -5903,11 +6182,11 @@
 
                                     <!-- Direct UPI ID, QR Code & Admin UTR Verification Configuration -->
                                     @php
-                                        $adminUpiId = $adminPaySettings['upi_id'] ?? 'intercitywheels@upi';
+$adminUpiId = $adminPaySettings['upi_id'] ?? 'intercitywheels@upi';
                                         $adminUpiPayee = $adminPaySettings['upi_payee_name'] ?? 'Intercity Wheels';
                                         $adminUpiInstructions = $adminPaySettings['upi_instructions'] ?? 'Scan QR or pay to this UPI ID via GPay, PhonePe, Paytm, or BHIM, then enter your 12-digit UTR / Ref ID for Admin confirmation (or choose Driver Collection on completion).';
                                         $adminUpiQrUrl = $adminPaySettings['upi_qr_url'] ?? '';
-                                    @endphp
+@endphp
                                     <div style="border-top:1px dashed #cbd5e1; padding-top:16px; margin-bottom:16px;" id="admin-upi-settings-box">
                                         <div style="margin-bottom:10px;">
                                             <div style="font-size:13.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:8px;">
@@ -5942,6 +6221,7 @@
                                                         UPI QR Code Image
                                                         <span id="admin-upi-qr-mode-badge" class="admin-badge {{ $adminUpiQrUrl !== '' ? 'badge-gold' : 'badge-success' }}" style="font-size:10px; margin-left:6px;">
                                                             {{ $adminUpiQrUrl !== '' ? 'CUSTOM QR IMAGE' : 'AUTO-GENERATED FROM UPI ID' }}
+
                                                         </span>
                                                     </div>
                                                     <input type="text" id="setting-upi-qr-url" class="form-control" value="{{ $adminUpiQrUrl }}" placeholder="Optional custom QR image URL (leave blank for auto-generated QR)" oninput="renderAdminUpiQrPreview()" style="font-size:12px;">
@@ -5963,12 +6243,14 @@
 
                                     <!-- Razorpay Payment Gateway Configuration -->
                                     @php
-                                        $rzpGateway = $adminPaySettings['payment_gateway'] ?? 'manual';
+$rzpGateway = $adminPaySettings['payment_gateway'] ?? 'manual';
                                         $rzpMode = $adminPaySettings['razorpay_mode'] ?? 'test';
                                         $rzpKeyId = $adminPaySettings['razorpay_key_id'] ?? '';
                                         $rzpDisplayName = $adminPaySettings['razorpay_display_name'] ?? 'Intercity Wheels';
                                         $rzpSecretSet = ($adminPaySettings['razorpay_secret_configured'] ?? '0') === '1';
-            @endphp
+                                        $rzpWebhookSecretSet = ($adminPaySettings['razorpay_webhook_secret_configured'] ?? '0') === '1';
+                                        $rzpWebhookUrl = url('/api/webhooks/razorpay');
+@endphp
                                     <div style="border-top:1px dashed #cbd5e1; padding-top:16px; margin-bottom:16px;" id="admin-razorpay-gateway-box">
                                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
                                             <div>
@@ -5977,9 +6259,10 @@
                                                     <span>Online Payment Gateway (Razorpay)</span>
                                                     <span id="setting-razorpay-status-badge" class="badge {{ $rzpGateway === 'razorpay' ? 'badge-success' : 'badge-secondary' }}" style="font-size:10.5px; padding:2px 8px;">
                                                         {{ $rzpGateway === 'razorpay' ? 'RAZORPAY ACTIVE' : 'MANUAL / ESCROW' }}
+
                                                     </span>
                                                 </div>
-                                                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Enable Razorpay Checkout for online payments. When Razorpay is OFF, the Manual UPI method (UPI ID + Admin UTR Confirmation / Driver Collection) acts automatically.</div>
+                                                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Enable Razorpay Checkout for online payments. Keep <strong>Manual UPI</strong> checked above if you want customers to choose between Razorpay and Manual UPI (QR &amp; UTR) at checkout.</div>
                                             </div>
 
                                             <label style="display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid #bae6fd; background:#f0f9ff; border-radius:8px; cursor:pointer; font-size:12.5px; font-weight:700; color:#0369a1;">
@@ -6016,6 +6299,7 @@
                                                     <span>Razorpay Key Secret</span>
                                                     <span id="setting-razorpay-secret-hint" style="font-size:10.5px; font-weight:600; color:{{ $rzpSecretSet ? '#16a34a' : '#64748b' }};">
                                                         {{ $rzpSecretSet ? '(Saved — leave blank to keep)' : '(Required for Razorpay)' }}
+
                                                     </span>
                                                 </label>
                                                 <input type="password" id="setting-razorpay-key-secret" class="form-control" value="" autocomplete="new-password" placeholder="{{ $rzpSecretSet ? '••••••••••••••••••••' : 'Enter Razorpay Key Secret' }}">
@@ -6027,6 +6311,46 @@
                                             <div class="form-group" style="margin-bottom:0;">
                                                 <label class="form-label" for="setting-razorpayx-account-number">RazorpayX Payout Account No. (Optional)</label>
                                                 <input type="text" id="setting-razorpayx-account-number" class="form-control" value="{{ $adminPaySettings['razorpayx_account_number'] ?? '' }}" placeholder="For Gateway API Driver Payouts">
+                                            </div>
+                                        </div>
+
+                                        <!-- Production-Safe Razorpay Webhook Setup -->
+                                        <div id="admin-razorpay-webhook-box" style="margin-top:14px; padding:12px 14px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px;">
+                                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                                                <div style="font-size:12.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                                    <span class="material-symbols-outlined" style="font-size:17px; color:#0284c7;">webhook</span>
+                                                    <span>Production Safety: Razorpay Webhook Setup</span>
+                                                </div>
+                                                <span id="setting-razorpay-webhook-badge" class="admin-badge {{ $rzpWebhookSecretSet ? 'badge-success' : 'badge-warning' }}" style="font-size:10px;">
+                                                    {{ $rzpWebhookSecretSet ? 'WEBHOOK SECRET SAVED' : 'WEBHOOK SECRET NOT SET' }}
+                                                </span>
+                                            </div>
+                                            <div style="font-size:11.5px; color:#475569; margin-bottom:10px; line-height:1.45;">
+                                                Add this Webhook URL in <strong>Razorpay Dashboard → Account &amp; Settings → Webhooks</strong>, enable events <code>payment.captured</code>, <code>order.paid</code>, and <code>payment.failed</code>, then paste the Webhook Secret below. This guarantees bookings confirm in production even if a customer closes the browser before redirecting back.
+                                                @if(in_array(request()->getHost(), ['127.0.0.1', 'localhost'], true))
+                                                    <span style="display:block; margin-top:4px; color:#b45309;">Note: You are viewing on local (<code>{{ request()->getHost() }}</code>). Configure your live HTTPS domain URL on Razorpay Dashboard when deploying to production.</span>
+                                                @endif
+                                            </div>
+                                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; align-items:end;">
+                                                <div class="form-group" style="margin-bottom:0;">
+                                                    <label class="form-label" for="setting-razorpay-webhook-url">Webhook Endpoint URL</label>
+                                                    <div style="display:flex; gap:6px; align-items:center;">
+                                                        <input type="text" id="setting-razorpay-webhook-url" class="form-control" value="{{ $rzpWebhookUrl }}" readonly style="font-family:monospace; font-size:12px; background:#ffffff;">
+                                                        <button type="button" class="btn btn-xs btn-outline" onclick="copyRazorpayWebhookUrl()" style="flex-shrink:0; min-height:36px; padding:0 12px;">
+                                                            <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>
+                                                            <span>Copy</span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                                <div class="form-group" style="margin-bottom:0;">
+                                                    <label class="form-label" for="setting-razorpay-webhook-secret">
+                                                        <span>Razorpay Webhook Secret</span>
+                                                        <span id="setting-razorpay-webhook-secret-hint" style="font-size:10.5px; font-weight:600; color:{{ $rzpWebhookSecretSet ? '#16a34a' : '#64748b' }};">
+                                                            {{ $rzpWebhookSecretSet ? '(Saved — leave blank to keep)' : '(Paste from Razorpay Webhooks)' }}
+                                                        </span>
+                                                    </label>
+                                                    <input type="password" id="setting-razorpay-webhook-secret" class="form-control" value="" autocomplete="new-password" placeholder="{{ $rzpWebhookSecretSet ? '••••••••••••••••••••' : 'Enter Razorpay Webhook Secret' }}">
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -6044,10 +6368,10 @@
                             <div id="admin-system-panel-invoice" class="admin-system-tab-panel" style="display:none;">
                             <!-- Invoice Template & Branding Settings -->
                             @php
-                                $invCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+$invCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
                                 $invStyle = $invCfg['invoice_template_style'] ?? 'classic_gst';
                                 $invAccent = $invCfg['invoice_accent_color'] ?? '#d49b4c';
-                            @endphp
+@endphp
                             <div class="card" id="admin-invoice-template-card">
                                 <div class="card-header" style="flex-wrap:wrap; gap:10px;">
                                     <div>
@@ -6187,6 +6511,11 @@
                                         <input type="text" id="setting-inv-address" class="form-control" value="{{ $invCfg['invoice_company_address'] ?? '' }}" required>
                                     </div>
 
+                                    @php
+$invSigUrl = $invCfg['invoice_signature_url'] ?? '';
+                                        $invSealUrl = $invCfg['invoice_seal_url'] ?? '';
+                                        $invShowSeal = ($invCfg['invoice_show_seal'] ?? '1') === '1';
+@endphp
                                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
                                         <div class="form-group" style="margin-bottom:0;">
                                             <label class="form-label" for="setting-inv-signatory-name">Signatory Organization</label>
@@ -6195,6 +6524,74 @@
                                         <div class="form-group" style="margin-bottom:0;">
                                             <label class="form-label" for="setting-inv-signatory-label">Signatory Title</label>
                                             <input type="text" id="setting-inv-signatory-label" class="form-control" value="{{ $invCfg['invoice_signatory_label'] ?? 'Authorized Signatory' }}">
+                                        </div>
+                                    </div>
+
+                                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; margin-bottom:12px;">
+                                        <!-- Authorised Signature Upload -->
+                                        <div style="display:flex; align-items:center; gap:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                                            <div id="admin-inv-signature-preview" style="width:112px; height:64px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0; padding:4px;">
+                                                @if($invSigUrl !== '')
+                                                    <img src="{{ $invSigUrl }}" alt="Authorised Signature Preview" style="max-width:100%; max-height:100%; object-fit:contain;">
+                                                @else
+                                                    <span style="font-size:11px; color:#64748b; text-align:center;">No Signature</span>
+                                                @endif
+                                            </div>
+                                            <div style="flex:1; min-width:170px; display:flex; flex-direction:column; gap:6px;">
+                                                <div style="font-size:12px; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                    <span>Authorised Signature</span>
+                                                    <span id="admin-inv-signature-badge" class="admin-badge {{ $invSigUrl !== '' ? 'badge-success' : 'badge-gold' }}" style="font-size:10px;">
+                                                        {{ $invSigUrl !== '' ? 'UPLOADED' : 'NOT SET' }}
+
+                                                    </span>
+                                                </div>
+                                                <label for="setting-inv-signature-url" class="visually-hidden">Authorised Signature Image URL</label>
+                                                <input type="text" id="setting-inv-signature-url" class="form-control" value="{{ $invSigUrl }}" placeholder="Optional signature image URL (PNG/JPG/WebP)" oninput="renderAdminInvoiceAssetPreview('signature')" style="font-size:12px;">
+                                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                                    <label for="setting-inv-signature-file" class="btn btn-xs btn-outline" style="cursor:pointer; margin:0;">
+                                                        <span class="material-symbols-outlined" style="font-size:14px;">upload</span>
+                                                        <span>Upload Signature</span>
+                                                        <input type="file" id="setting-inv-signature-file" accept="image/png,image/jpeg,image/webp,image/gif" class="visually-hidden" onchange="uploadAdminInvoiceAsset('signature', this)">
+                                                    </label>
+                                                    <button type="button" class="btn btn-xs btn-outline" onclick="clearAdminInvoiceAsset('signature')">
+                                                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
+                                                        <span>Remove</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Company Seal / Stamp Upload -->
+                                        <div style="display:flex; align-items:center; gap:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+                                            <div id="admin-inv-seal-preview" style="width:64px; height:64px; background:#ffffff; border:1px solid #cbd5e1; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0; padding:4px;">
+                                                @if($invSealUrl !== '')
+                                                    <img src="{{ $invSealUrl }}" alt="Company Seal Stamp Preview" style="width:100%; height:100%; object-fit:contain;">
+                                                @else
+                                                    <span class="material-symbols-outlined" style="color:var(--primary); font-size:28px;">verified_user</span>
+                                                @endif
+                                            </div>
+                                            <div style="flex:1; min-width:170px; display:flex; flex-direction:column; gap:6px;">
+                                                <div style="font-size:12px; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                    <span>Seal Stamp</span>
+                                                    <span id="admin-inv-seal-badge" class="admin-badge {{ $invSealUrl !== '' ? 'badge-gold' : 'badge-success' }}" style="font-size:10px;">
+                                                        {{ $invSealUrl !== '' ? 'CUSTOM SEAL' : 'DEFAULT SEAL' }}
+
+                                                    </span>
+                                                </div>
+                                                <label for="setting-inv-seal-url" class="visually-hidden">Company Seal Stamp Image URL</label>
+                                                <input type="text" id="setting-inv-seal-url" class="form-control" value="{{ $invSealUrl }}" placeholder="Optional custom seal image URL (blank = default)" oninput="renderAdminInvoiceAssetPreview('seal')" style="font-size:12px;">
+                                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                                    <label for="setting-inv-seal-file" class="btn btn-xs btn-outline" style="cursor:pointer; margin:0;">
+                                                        <span class="material-symbols-outlined" style="font-size:14px;">upload</span>
+                                                        <span>Upload Seal</span>
+                                                        <input type="file" id="setting-inv-seal-file" accept="image/png,image/jpeg,image/webp,image/gif" class="visually-hidden" onchange="uploadAdminInvoiceAsset('seal', this)">
+                                                    </label>
+                                                    <button type="button" class="btn btn-xs btn-outline" onclick="clearAdminInvoiceAsset('seal')">
+                                                        <span class="material-symbols-outlined" style="font-size:14px;">auto_awesome</span>
+                                                        <span>Use Default Seal</span>
+                                                    </button>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
 
@@ -6208,6 +6605,10 @@
                                             <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
                                                 <input type="checkbox" id="setting-inv-show-stamp" {{ ($invCfg['invoice_show_stamp'] ?? '1') === '1' ? 'checked' : '' }}>
                                                 <span>Show Payment Status Stamp</span>
+                                            </label>
+                                            <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                                                <input type="checkbox" id="setting-inv-show-seal" {{ $invShowSeal ? 'checked' : '' }}>
+                                                <span>Show Authorised Seal Stamp</span>
                                             </label>
                                             <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
                                                 <input type="checkbox" id="setting-inv-show-otp" {{ ($invCfg['invoice_show_otp'] ?? '1') === '1' ? 'checked' : '' }}>
@@ -6282,9 +6683,7 @@
                             </div>
 
                             <!-- Editable Privacy Policy & Terms & Conditions Page Content -->
-                            @php
-                                $legalCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
-    @endphp
+                            @php $legalCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings(); @endphp
                             <div class="card" style="margin-top:20px;" id="admin-legal-pages-card">
                                 <div class="card-header" style="flex-wrap:wrap; gap:10px;">
                                     <div>
@@ -6389,11 +6788,11 @@
 
                             <div id="admin-system-panel-auth" class="admin-system-tab-panel" style="display:none;">
                             @php
-                                $clerkCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+$clerkCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
                                 $clerkEnabled = ($clerkCfg['clerk_login_enabled'] ?? '0') === '1';
                                 $clerkPubKey = $clerkCfg['clerk_publishable_key'] ?? '';
                                 $clerkSecretSet = ($clerkCfg['clerk_secret_configured'] ?? '0') === '1';
-                            @endphp
+@endphp
                             <div class="card" id="admin-clerk-auth-card">
                                 <div class="card-header" style="flex-wrap:wrap; gap:10px;">
                                     <div>
@@ -6402,6 +6801,7 @@
                                             <span>Clerk Authentication (Optional Login Provider)</span>
                                             <span id="setting-clerk-status-badge" class="badge {{ $clerkEnabled ? 'badge-success' : 'badge-secondary' }}" style="font-size:10.5px; padding:2px 8px;">
                                                 {{ $clerkEnabled ? 'CLERK ENABLED' : 'HIDDEN FROM LOGIN' }}
+
                                             </span>
                                         </h3>
                                         <p class="card-subtitle">Clerk Auth is hidden from the login screen by default. Enable and configure keys here to display it.</p>
@@ -6423,6 +6823,7 @@
                                                 <span>Clerk Secret Key</span>
                                                 <span id="setting-clerk-secret-hint" style="font-size:10.5px; font-weight:600; color:{{ $clerkSecretSet ? '#16a34a' : '#64748b' }};">
                                                     {{ $clerkSecretSet ? '(Saved — leave blank to keep)' : '(Optional for server verify)' }}
+
                                                 </span>
                                             </label>
                                             <input type="password" id="setting-clerk-secret-key" class="form-control" value="" autocomplete="new-password" placeholder="{{ $clerkSecretSet ? '••••••••••••••••••••' : 'sk_test_...' }}">
@@ -6441,11 +6842,11 @@
 
                             <div id="admin-system-panel-emails" class="admin-system-tab-panel" style="display:none;">
                                 @php
-                                    $emailCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+$emailCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
                                     $smtpSummary = \App\Models\PlatformSetting::smtpEnvSummary();
                                     $emailEvents = \App\Models\PlatformSetting::emailEventsMeta();
                                     $masterEmailOn = ($emailCfg['email_notifications_enabled'] ?? '1') === '1';
-                                @endphp
+@endphp
                                 <!-- .env SMTP Configuration & Test Card -->
                                 <div class="card" id="admin-smtp-env-card" style="margin-bottom:20px;">
                                     <div class="card-header" style="flex-wrap:wrap; gap:10px;">
@@ -6458,6 +6859,7 @@
                                         </div>
                                         <span class="admin-badge {{ $smtpSummary['smtp_configured'] ? 'badge-success' : 'badge-warning' }}">
                                             Driver: {{ strtoupper($smtpSummary['mailer']) }}
+
                                         </span>
                                     </div>
                                     <div style="padding:14px 20px;">
@@ -6553,7 +6955,7 @@
                                             <tbody id="admin-email-logs-tbody">
                                                 @forelse(($adminEmailLogs ?? collect()) as $elog)
                                                     @php
-                                                        $stClass = match ($elog->status) {
+$stClass = match ($elog->status) {
                                                             'sent' => 'badge-success',
                                                             'failed' => 'badge-danger',
                                                             default => 'badge-warning',
@@ -6578,7 +6980,7 @@
                                                             'error_message' => $elog->error_message,
                                                             'sent_at_human' => ($elog->sent_at ?? $elog->created_at)?->format('d M Y, h:i:s A'),
                                                         ];
-                                                    @endphp
+@endphp
                                                     <tr>
                                                         <td style="font-size:11.5px; color:#475569; white-space:nowrap;">{{ ($elog->sent_at ?? $elog->created_at)?->format('d M Y, h:i A') }}</td>
                                                         <td><span class="admin-badge {{ $stClass }}" style="font-size:10.5px;">{{ $stLabel }}</span></td>
@@ -6604,14 +7006,14 @@
                                                             @endif
                                                         </td>
                                                         <td style="text-align:right;">
-                                                            <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(@json($elogPayload))'>View</button>
+                                                            <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(@json($elogPayload, 15, 512))'>View</button>
                                                         </td>
                                                     </tr>
                                                 @empty
                                                     <tr>
                                                         <td colspan="6" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No email activity logged yet. Dispatches, skipped verification gates, and test emails will appear here.</td>
                                                     </tr>
-                                                @endforelse
+                                                @endif
                                             </tbody>
                                         </table>
                                     </div>
@@ -6667,14 +7069,14 @@
                                         <div style="padding:16px 20px; display:flex; flex-direction:column; gap:12px;">
                                             @foreach($emailEvents as $slug => $evMeta)
                                                 @php
-                                                    $isChecked = ($emailCfg['email_enabled_'.$slug] ?? $evMeta['default_enabled']) === '1';
+$isChecked = ($emailCfg['email_enabled_'.$slug] ?? $evMeta['default_enabled']) === '1';
                                                     $subjectVal = $emailCfg['email_subject_'.$slug] ?? $evMeta['default_subject'];
                                                     $bodyVal = $emailCfg['email_body_'.$slug] ?? $evMeta['default_body'];
                                                     $currentRoles = explode(',', (string) ($emailCfg['email_target_roles_'.$slug] ?? ($evMeta['default_roles'] ?? 'customer,driver,admin')));
                                                     $currentRoles = array_map('trim', $currentRoles);
                                                     $supportedRoles = $evMeta['supported_roles'] ?? ['customer', 'driver', 'admin'];
                                                     $eventCcVal = $emailCfg['email_cc_'.$slug] ?? '';
-                                                @endphp
+@endphp
                                                 <div class="admin-email-event-row" data-slug="{{ $slug }}" style="border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; background:#f8fafc;">
                                                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
                                                         <label style="display:flex; align-items:center; gap:9px; cursor:pointer; margin:0;">
@@ -6825,7 +7227,7 @@
                                         <tbody id="admin-discovered-cities-tbody">
                                             @forelse(($discoveredLocations ?? collect()) as $disc)
                                             @php
-                                                $discStatus = $disc->approval_status ?? 'cached';
+$discStatus = $disc->approval_status ?? 'cached';
                                                 $discBadgeStyle = match ($discStatus) {
                                                     'pending' => 'background:#fef3c7; color:#b45309;',
                                                     'approved' => 'background:#dcfce7; color:#15803d;',
@@ -6838,7 +7240,7 @@
                                                     'dismissed' => 'Dismissed',
                                                     default => ($disc->is_beyond_region ? 'Beyond Region · Cached' : 'OSM Cached'),
                                                 };
-                    @endphp
+@endphp
                                             <tr id="admin-discovered-row-{{ $disc->id }}">
                                                 <td>
                                                     <strong>{{ $disc->name }}</strong>
@@ -6849,6 +7251,7 @@
                                                 <td>{{ $disc->state ?: '—' }}</td>
                                                 <td style="font-family:monospace; font-size:11.5px; color:#475569;">
                                                     {{ number_format((float) $disc->latitude, 4) }}, {{ number_format((float) $disc->longitude, 4) }}
+
                                                 </td>
                                                 <td>
                                                     <span class="admin-badge" id="discovered-status-badge-{{ $disc->id }}" style="{{ $discBadgeStyle }}">{{ $discStatusLabel }}</span>
@@ -6877,7 +7280,7 @@
                                             <tr id="admin-discovered-empty-row">
                                                 <td colspan="6" style="text-align:center; padding:18px; color:#94a3b8;">No OpenStreetMap or out-of-region cities cached yet.</td>
                                             </tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -6926,6 +7329,7 @@
                                                 <td>{{ $loc->state }}</td>
                                                 <td style="font-family:monospace; font-size:11.5px; color:#475569;">
                                                     {{ $loc->latitude }}, {{ $loc->longitude }}
+
                                                 </td>
                                                 <td>
                                                     @if($loc->airport_code)
@@ -6954,7 +7358,7 @@
                                             </tr>
                                             @empty
                                             <tr><td colspan="6" style="text-align:center; padding:20px; color:#94a3b8;">No service locations configured yet.</td></tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -7024,6 +7428,7 @@
                                                     @if(!empty($cr->departure_schedule))
                                                         <div style="font-size:11px; color:#0284c7; font-weight:600; margin-top:2px;">
                                                             ⏱️ {{ $cr->departure_schedule }}
+
                                                             <span class="admin-badge badge-info" style="font-size:9px; padding:1px 5px;">{{ $cr->schedule_frequency ?: 'Daily Express' }}</span>
                                                         </div>
                                                     @else
@@ -7075,7 +7480,7 @@
                                             </tr>
                                             @empty
                                             <tr><td colspan="7" style="text-align:center; padding:20px; color:#94a3b8;">No outstation cab routes configured yet. Click "Add Cab Route" to set one up.</td></tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -7172,7 +7577,7 @@
                                             </tr>
                                             @empty
                                             <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No berth routes configured yet.</td></tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -7207,9 +7612,7 @@
                                         <label style="font-size:12.5px; font-weight:700; color:#334155;">Select Vehicle / Coach Layout:</label>
                                         <select id="admin-berth-coach-filter" class="form-control" style="width:260px; height:38px; font-size:12.5px;" onchange="filterBerthsByCoach(this.value)">
                                             <option value="all">All Vehicles & Coaches</option>
-                                            @php
-                                                $coaches = $allSeatLayouts->pluck('coach_code')->unique();
-                    @endphp
+                                            @php $coaches = $allSeatLayouts->pluck('coach_code')->unique(); @endphp
                                             @foreach($coaches as $cc)
                                                 <option value="{{ $cc }}">Coach / Vehicle #{{ $cc }}</option>
                                             @endforeach
@@ -7280,7 +7683,7 @@
                                             </tr>
                                             @empty
                                             <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No vehicle berths configured yet.</td></tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -7382,6 +7785,7 @@
                                                 <td>
                                                     <span class="admin-badge {{ $ct->is_active ? 'badge-success' : 'badge-danger' }}" style="cursor:pointer;" onclick="toggleCarTypeStatus({{ $ct->id }})" id="car-type-status-badge-{{ $ct->id }}" title="Click to toggle status">
                                                         {{ $ct->is_active ? 'Active' : 'Inactive' }}
+
                                                     </span>
                                                 </td>
                                                 <td style="text-align:right;">
@@ -7397,7 +7801,7 @@
                                             </tr>
                                             @empty
                                             <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">No car types configured yet. Click "Add Car Type" to set one up.</td></tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -7528,7 +7932,7 @@
                                             </tr>
                                             @empty
                                             <tr><td colspan="9" style="text-align:center; padding:20px; color:#94a3b8;">No driver vehicles listed yet.</td></tr>
-                                            @endforelse
+                                            @endif
                                         </tbody>
                                     </table>
                                 </div>
@@ -7542,13 +7946,13 @@
         @endif
 
         @php
-            $legalFooter = \App\Models\PlatformSetting::legalSettings();
+$legalFooter = \App\Models\PlatformSetting::legalSettings();
             $footerEmail = $legalFooter['legal_contact_email'] ?? 'support@intercitywheels.com';
             $footerHelpline = $legalFooter['legal_contact_helpline'] ?? '700 3434 088';
             $privacyUrl = $platformSettings['privacy_policy_url'] ?? '/privacy-policy';
             $termsUrl = $platformSettings['terms_conditions_url'] ?? '/terms-conditions';
             $aboutUrl = $platformSettings['about_us_url'] ?? '/about-us';
-        @endphp
+@endphp
 
         <!-- Comprehensive Site Footer -->
         <footer class="site-main-footer" id="site-global-footer" style="background:#0b1120; color:#cbd5e1; border-top:1px solid #1e293b; padding:40px 20px calc(80px + env(safe-area-inset-bottom, 0px)); margin-top:40px; font-size:13px;">
@@ -7697,7 +8101,7 @@
                     <span>Schedules</span>
                 </button>
                 @endif
-                @auth
+                @if(auth()->guard()->check())
                     <button type="button" class="mobile-dock-btn {{ $defaultTab === 'my-bookings' ? 'active' : '' }}" data-target="my-bookings">
                         <span class="material-symbols-outlined">confirmation_number</span>
                         <span>My Trips</span>
@@ -7706,7 +8110,7 @@
                         <span class="material-symbols-outlined">person</span>
                         <span>Profile</span>
                     </button>
-                @endauth
+                @endif
             @elseif($userRole === 'driver')
                 <button type="button" class="mobile-dock-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding" aria-current="{{ $defaultTab === 'bidding' ? 'page' : 'false' }}">
                     <span class="material-symbols-outlined">local_offer</span>
@@ -8634,185 +9038,7 @@
     </div>
 </div>
 
-<!-- ======================================================== -->
-<!-- MODAL: EDIT / UPDATE BOOKING (AdminLTE 3)                -->
-<!-- ======================================================== -->
-<div class="modal-overlay" id="admin-edit-booking-modal">
-    <div class="modal-dialog" style="max-width: 650px;">
-        <div class="modal-header">
-            <h3 class="modal-title">
-                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">edit_note</span>
-                <span>Edit Outstation Booking</span>
-                <span class="admin-badge badge-primary" id="edit-booking-ref-badge">ICW-00000</span>
-            </h3>
-            <button type="button" class="modal-close-btn" onclick="closeModal('admin-edit-booking-modal')">×</button>
-        </div>
-        <div class="modal-body" style="max-height: calc(85vh - 120px); overflow-y:auto; padding:16px 20px;">
-            <form id="admin-edit-booking-form" onsubmit="submitEditBooking(event)">
-                <input type="hidden" id="edit-booking-id" value="">
-
-                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:8px;">Passenger Contact Information</div>
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="edit-customer-name">Passenger Name</label>
-                        <input type="text" id="edit-customer-name" class="form-control" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-customer-phone">Mobile Phone</label>
-                        <input type="text" id="edit-customer-phone" class="form-control" required>
-                    </div>
-                </div>
-
-                <div class="form-group" style="margin-bottom:12px;">
-                    <label class="form-label" for="edit-customer-email">Email Address</label>
-                    <input type="email" id="edit-customer-email" class="form-control">
-                </div>
-
-                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Trip Route & Addresses</div>
-                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="edit-service-type">Service Type</label>
-                        <select id="edit-service-type" class="form-control">
-                            <option value="cab">Outstation Cab</option>
-                            <option value="bus">Volvo Sleeper Berth</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-cab-type">Cab Type</label>
-                        <select id="edit-cab-type" class="form-control">
-                            <option value="">-- Auto / Unspecified --</option>
-                            @forelse(($allCarTypes ?? collect())->where('is_active', true) as $ct)
-                                <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
-                            @empty
-                                <option value="hatchback">Hatchback</option>
-                                <option value="sedan">Sedan</option>
-                                <option value="prime">Prime Sedan</option>
-                                <option value="suv">SUV</option>
-                                <option value="innova">Innova Crysta</option>
-                                <option value="tempo">Tempo Traveller</option>
-                                <option value="luxury">Luxury</option>
-                            @endforelse
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-trip-type">Trip Direction</label>
-                        <select id="edit-trip-type" class="form-control">
-                            <option value="oneway">One-Way</option>
-                            <option value="roundtrip">Round-Trip</option>
-                            <option value="airport">Airport Transfer</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="form-group" style="margin-bottom:12px;">
-                    <label class="form-label" for="edit-route-summary">Route Summary</label>
-                    <input type="text" id="edit-route-summary" class="form-control" placeholder="e.g. Pune → Goa" required>
-                </div>
-
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="edit-pickup-location">Pickup Address</label>
-                        <input type="text" id="edit-pickup-location" class="form-control" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-drop-location">Drop Address</label>
-                        <input type="text" id="edit-drop-location" class="form-control" required>
-                    </div>
-                </div>
-
-                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">KM Overrun &amp; Financial Charges Reconciliation (₹)</div>
-                <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
-                    <div class="form-group" style="margin:0;">
-                        <label class="form-label" for="edit-booked-km">Booked KM</label>
-                        <input type="number" id="edit-booked-km" class="form-control" min="0" step="1" oninput="recalcEditExtraKm()">
-                    </div>
-                    <div class="form-group" style="margin:0;">
-                        <label class="form-label" for="edit-actual-km">Actual KM Run</label>
-                        <input type="number" id="edit-actual-km" class="form-control" min="0" step="1" oninput="recalcEditExtraKm()">
-                    </div>
-                    <div class="form-group" style="margin:0;">
-                        <label class="form-label" for="edit-extra-km-rate">Extra KM Rate</label>
-                        <input type="number" id="edit-extra-km-rate" class="form-control" min="0" step="0.5" oninput="recalcEditExtraKm()">
-                    </div>
-                    <div class="form-group" style="margin:0;">
-                        <label class="form-label" for="edit-extra-km-fare">Extra KM Fare</label>
-                        <input type="number" id="edit-extra-km-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
-                    </div>
-                </div>
-                <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:10px;">
-                    <div class="form-group">
-                        <label class="form-label" for="edit-base-fare">Base Fare</label>
-                        <input type="number" id="edit-base-fare" class="form-control" step="1" oninput="recalcEditTotalFare()" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-toll-fare">Toll Fare</label>
-                        <input type="number" id="edit-toll-fare" class="form-control" step="1" oninput="recalcEditTotalFare()">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-addon-fare">Addons</label>
-                        <input type="number" id="edit-addon-fare" class="form-control" step="1" oninput="recalcEditTotalFare()">
-                    </div>
-                </div>
-                <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="edit-route-additional-fare">Route Additional (₹)</label>
-                        <input type="number" id="edit-route-additional-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-custom-price-fields-fare">Price Fields (₹)</label>
-                        <input type="number" id="edit-custom-price-fields-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-discount-fare">Discount</label>
-                        <input type="number" id="edit-discount-fare" class="form-control" min="0" step="1" oninput="recalcEditTotalFare()">
-                    </div>
-                </div>
-
-                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:12px; font-weight:600; color:#475569;">Computed Total Amount:</span>
-                    <span style="font-size:16px; font-weight:800; color:var(--primary);" id="edit-computed-total">₹0</span>
-                </div>
-
-                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Operational Dispatch Status</div>
-                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:16px;">
-                    <div class="form-group">
-                        <label class="form-label" for="edit-status">Booking Status</label>
-                        <select id="edit-status" class="form-control">
-                            <option value="Requested">Requested (New)</option>
-                            <option value="Bidding">Bidding (Auction Open)</option>
-                            <option value="Confirmed">Confirmed</option>
-                            <option value="Driver Assigned">Driver Assigned</option>
-                            <option value="Started">Trip Started</option>
-                            <option value="Completed">Completed</option>
-                            <option value="Cancelled">Cancelled</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-start-otp">Start Ride OTP</label>
-                        <input type="text" id="edit-start-otp" class="form-control" maxlength="6">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="edit-driver-id">Assigned Chauffeur</label>
-                        <select id="edit-driver-id" class="form-control">
-                            <option value="">-- None / Unassigned --</option>
-                            @foreach($allDrivers as $d)
-                            <option value="{{ $d->id }}">{{ $d->name }} ({{ $d->vehicle_plate }})</option>
-                            @endforeach
-                        </select>
-                    </div>
-                </div>
-
-                <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:14px;">
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-edit-booking-modal')">Cancel</button>
-                    <button type="submit" class="btn btn-primary btn-sm">
-                        <span class="material-symbols-outlined" style="font-size:15px;">save</span>
-                        <span>Save Booking Changes</span>
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
+<!-- Admin booking edits are handled on the dedicated /admin/bookings/{id} page -->
 
 <!-- ======================================================== -->
 <!-- MODAL: ADD MANUAL OUTSTATION BOOKING (AdminLTE 3)        -->
@@ -8868,7 +9094,7 @@
                                 <option value="innova">Innova Crysta</option>
                                 <option value="tempo">Tempo Traveller</option>
                                 <option value="luxury">Luxury</option>
-                            @endforelse
+                            @endif
                         </select>
                     </div>
                     <div class="form-group">
@@ -9169,9 +9395,16 @@
                         </div>
                     </div>
                     <div class="invoice-signatory">
-                        <div class="signatory-stamp">
-                            <span class="material-symbols-outlined" style="color:var(--inv-accent); font-size:28px;">verified_user</span>
+                        <div class="signatory-auth-media" id="inv-signatory-auth-media">
+                            <div class="signatory-stamp" id="inv-seal-stamp-box" aria-label="Official Company Seal">
+                                <span class="material-symbols-outlined signatory-seal-default-icon" style="color:var(--inv-accent); font-size:28px;">verified_user</span>
+                                <img id="inv-seal-img" src="" alt="Company Seal Stamp" class="signatory-seal-img" style="display:none;">
+                            </div>
+                            <div class="signatory-signature-wrap" id="inv-signature-wrap" style="display:none;">
+                                <img id="inv-signature-img" src="" alt="Authorised Signatory Signature" class="signatory-signature-img">
+                            </div>
                         </div>
+                        <div class="signatory-rule" id="inv-signatory-rule" style="display:none;"></div>
                         <div id="inv-signatory-name" style="font-weight:700; font-size:11.5px; color:#0f172a;">IntercityWheels Mobility Services</div>
                         <div id="inv-signatory-label" style="font-size:10px; color:#64748b;">Authorized Signatory</div>
                     </div>
@@ -9437,15 +9670,22 @@
                     </div>
                 </div>
 
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:6px;">
+                    <div class="form-group" style="margin-bottom:0;">
                         <label class="form-label" for="admin-loc-lat">Latitude *</label>
-                        <input type="number" step="0.0000001" id="admin-loc-lat" class="form-control" placeholder="18.5204" required>
+                        <input type="number" step="0.0000001" id="admin-loc-lat" class="form-control" placeholder="e.g. 22.5726" required>
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" style="margin-bottom:0;">
                         <label class="form-label" for="admin-loc-lng">Longitude *</label>
-                        <input type="number" step="0.0000001" id="admin-loc-lng" class="form-control" placeholder="73.8567" required>
+                        <input type="number" step="0.0000001" id="admin-loc-lng" class="form-control" placeholder="e.g. 88.3639" required>
                     </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                    <span style="font-size:11px; color:#64748b;">Tip: Use Lookup to auto-fill coordinates or paste from Google Maps.</span>
+                    <button type="button" id="admin-loc-lookup-btn" class="btn btn-xs btn-outline" onclick="lookupAdminLocationCoords()">
+                        <span class="material-symbols-outlined" style="font-size:14px;">my_location</span>
+                        <span>Lookup Coords</span>
+                    </button>
                 </div>
 
                 <div class="form-group" style="margin-bottom:14px;">
@@ -9870,12 +10110,11 @@
                     <label class="form-label">Profile Avatar / Chauffeur Icon</label>
                     <input type="hidden" id="driver-edit-avatar" value="{{ $driverProfile->avatar ?? '👨🏽‍✈️' }}">
                     <div class="avatar-picker-grid">
-                        @php
-                            $avatars = ['👨🏽‍✈️', '👨🏻‍✈️', '👩🏽‍✈️', '👩🏻‍✈️', '🚗', '🚘', '🚙', '⭐'];
-@endphp
+                        @php $avatars = ['👨🏽‍✈️', '👨🏻‍✈️', '👩🏽‍✈️', '👩🏻‍✈️', '🚗', '🚘', '🚙', '⭐']; @endphp
                         @foreach($avatars as $av)
                             <div class="avatar-option {{ ($driverProfile->avatar ?? '👨🏽‍✈️') === $av ? 'active' : '' }}" onclick="selectDriverAvatar('{{ $av }}')">
                                 {{ $av }}
+
                             </div>
                         @endforeach
                     </div>
@@ -10189,7 +10428,7 @@
                 </div>
 
                 @php
-                    $routeCitySuggestions = collect($serviceLocations ?? [])->pluck('name')
+$routeCitySuggestions = collect($serviceLocations ?? [])->pluck('name')
                         ->merge(collect($allCabRoutes ?? [])->pluck('from_city'))
                         ->merge(collect($allCabRoutes ?? [])->pluck('to_city'))
                         ->map(fn ($v) => trim((string) $v))
@@ -10197,7 +10436,7 @@
                         ->unique(fn ($v) => strtolower($v))
                         ->sort()
                         ->values();
-                @endphp
+@endphp
                 <datalist id="route-cities-list">
                     @foreach($routeCitySuggestions as $cityName)
                         <option value="{{ $cityName }}">
@@ -10963,4 +11202,26 @@
     </div>
 </div>
 @endif
+
+<!-- ======================================================== -->
+<!-- DIALOG: CUSTOMER BOOKING MODIFICATION HISTORY POPUP      -->
+<!-- ======================================================== -->
+<dialog id="customer-mod-history-dialog" class="trip-mod-dialog" closedby="any" aria-labelledby="cust-mod-hist-title">
+    <div class="trip-mod-dialog-header">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="material-symbols-outlined" style="color:#1d4ed8; font-size:20px;">history</span>
+            <h1 id="cust-mod-hist-title" style="font-size:16px; font-weight:800; margin:0; color:#0f172a;">Modification History</h1>
+            <span class="trip-ref-badge" id="cust-mod-hist-ref">ICW-00000</span>
+        </div>
+        <form method="dialog" style="margin:0;">
+            <button type="submit" class="modal-close-btn" aria-label="Close modification history">×</button>
+        </form>
+    </div>
+    <div id="cust-mod-hist-body" class="trip-mod-dialog-body"></div>
+    <div class="trip-mod-dialog-footer">
+        <form method="dialog" style="margin:0;">
+            <button type="submit" class="btn btn-secondary btn-sm" autofocus>Close</button>
+        </form>
+    </div>
+</dialog>
 @endsection

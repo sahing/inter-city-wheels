@@ -43,8 +43,10 @@
     $requestedTab = (string) request()->query('tab', '');
     $bookedParam = trim((string) request()->query('booked', ''));
     $bookingParam = trim((string) request()->query('booking', ''));
+    $editParam = trim((string) request()->query('edit', ''));
     $hasValidBookedParam = $bookedParam !== '' && preg_match('/^ICW-[A-Z0-9-]{3,24}$/i', $bookedParam) === 1;
     $hasValidBookingParam = $bookingParam !== '' && preg_match('/^ICW-[A-Z0-9-]{3,24}$/i', $bookingParam) === 1;
+    $hasValidEditParam = $editParam !== '' && preg_match('/^ICW-[A-Z0-9-]{3,24}$/i', $editParam) === 1;
 
     $allowedTabsForRole = match($userRole) {
         'admin' => ['admin', 'cabs', 'schedules', 'bidding'],
@@ -61,6 +63,8 @@
 
     if (in_array($requestedTab, $allowedTabsForRole, true)) {
         $defaultTab = $requestedTab;
+    } elseif ($hasValidEditParam && in_array('cabs', $allowedTabsForRole, true)) {
+        $defaultTab = 'cabs';
     } elseif (($hasValidBookedParam || $hasValidBookingParam) && in_array('my-bookings', $allowedTabsForRole, true)) {
         $defaultTab = 'my-bookings';
     }
@@ -598,6 +602,14 @@
                             </div>
                         </div>
 
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label class="form-label" for="signup-referral-code">Referral Code (Optional)</label>
+                            <div class="input-with-icon">
+                                <span class="material-symbols-outlined">card_giftcard</span>
+                                <input type="text" id="signup-referral-code" class="form-control" placeholder="e.g. ICWREFXXXXXX" style="text-transform:uppercase;">
+                            </div>
+                        </div>
+
                         <button type="submit" id="signup-submit-btn" class="btn btn-primary btn-block" style="height:44px; font-size:13.5px; margin-top:4px;">
                             <span class="material-symbols-outlined" style="font-size:18px;">how_to_reg</span>
                             <span id="signup-submit-label">Create Customer Account</span>
@@ -650,9 +662,13 @@
                     <span>Continue with one tap</span>
                 </button>
                 @endif
-                <button type="button" class="btn btn-outline btn-block" onclick="closeModal('booking-login-gate-modal'); openLoginModal('customer','signin')" style="height:40px; font-size:12.5px;">
+                <button type="button" class="btn btn-outline btn-block" onclick="closeModal('booking-login-gate-modal'); openLoginModal('customer','signin')" style="height:40px; font-size:12.5px; margin-bottom:8px;">
                     <span class="material-symbols-outlined" style="font-size:16px;">login</span>
                     <span>Sign in with mobile or email</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-block" onclick="closeModal('booking-login-gate-modal'); openLoginModal('customer','signup')" style="height:40px; font-size:12.5px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">person_add</span>
+                    <span>New user? Create account &amp; continue</span>
                 </button>
                 <p style="font-size:11px; color:#94a3b8; text-align:center; margin:12px 0 0;">
                     Your checkout &amp; selected payment step will resume automatically once you are signed in.

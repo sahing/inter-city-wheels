@@ -156,6 +156,16 @@ class CustomerProfileController extends Controller
         ]);
     }
 
+    public function referrals(Request $request)
+    {
+        $user = $request->user();
+
+        return response()->json([
+            'success' => true,
+            'referral' => app(\App\Services\ReferralService::class)->summaryForUser($user),
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
