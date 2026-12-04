@@ -281,4 +281,123 @@ class AdminModularRoutesAndPackagesTest extends TestCase
         $page->assertSee('window.INITIAL_LOCAL_PACKAGES', false);
         $page->assertSee('window.INITIAL_AIRPORT_HUBS', false);
     }
+
+    public function test_local_packages_are_dynamically_filtered_by_city_and_car_type_conditions(): void
+    {
+        $admin = $this->getAdminUser();
+        $customer = \App\Models\User::where('role', 'customer')->first() ?? \App\Models\User::factory()->create([
+            'role' => 'customer',
+            'phone' => '+919999988888',
+        ]);
+
+        \App\Models\CarType::updateOrCreate(
+            ['category_key' => 'horse'],
+            [
+                'name' => 'Horse Cart',
+                'badge' => 'Heritage',
+                'models' => 'Heritage Cart',
+                'seats' => '4 Seats',
+                'luggage' => '2 Bags',
+                'rate_per_km' => 10,
+                'extra_km_rate' => 10,
+                'base_fare_min' => 500,
+                'is_active' => true,
+            ]
+        );
+
+        $pkgRes = $this->actingAs($admin)->postJson('/api/admin/local-packages', [
+            'package_code' => 'CART_HORSE_TEST_2H_20KM',
+            'city' => 'Murshidabad',
+            'name' => '2 HOURS',
+            'duration_hours' => 2,
+            'included_km' => 20,
+            'sedan_fare' => 100,
+            'suv_fare' => 100,
+            'extra_km_rate' => 12,
+            'extra_hour_rate' => 20,
+            'default_car_type' => 'horse',
+            'is_active' => true,
+        ]);
+        $pkgRes->assertStatus(201)->assertJsonPath('package.package_code', 'CART_HORSE_TEST_2H_20KM');
+
+        // 1. /api/local-packages?city=... honors city condition
+        $mshPkgs = $this->getJson('/api/local-packages?city='.urlencode('Murshidabad, West Bengal (Heritage City)'))
+            ->assertOk()
+            ->json('packages');
+        $mshCodes = array_column($mshPkgs, 'package_code');
+        $this->assertContains('CART_HORSE_TEST_2H_20KM', $mshCodes);
+        $this->assertContains('8_80', $mshCodes);
+
+        $kolPkgs = $this->getJson('/api/local-packages?city=Kolkata')
+            ->assertOk()
+            ->json('packages');
+        $kolCodes = array_column($kolPkgs, 'package_code');
+        $this->assertNotContains('CART_HORSE_TEST_2H_20KM', $kolCodes);
+        $this->assertContains('8_80', $kolCodes);
+
+        // 2. Initial Blade view filters dropdown options by initial city
+        $mshPage = $this->get('/?type=local&pickup=Murshidabad');
+        $mshPage->assertOk();
+        $mshPage->assertSee('value="CART_HORSE_TEST_2H_20KM"', false);
+        $mshPage->assertSee('2 HOURS (20 KM)', false);
+
+        $kolPage = $this->get('/?type=local&pickup=Kolkata');
+        $kolPage->assertOk();
+        $kolPage->assertDontSee('value="CART_HORSE_TEST_2H_20KM"', false);
+
+        // 3. Quote calculation resolves 20 km / 2 hrs and exact configured fare + overrun rates for Murshidabad, and rejects mismatched city
+        $quoteMsh = $this->getJson('/api/routes/calculate?trip_type=local&from=Murshidabad&to=Murshidabad&local_package=CART_HORSE_TEST_2H_20KM&fleet=horse')
+            ->assertOk();
+        $this->assertSame(20, (int) $quoteMsh->json('route.distance_km'));
+        $this->assertSame('2 hrs', $quoteMsh->json('route.estimated_time'));
+        $this->assertEquals(100.0, (float) $quoteMsh->json('quote.base_fare'));
+        $this->assertEquals(100.0, (float) $quoteMsh->json('quote.total_amount'));
+        $this->assertEquals(100.0, (float) $quoteMsh->json('itemized_breakdown.horse.total'));
+        $this->assertEquals(12.0, (float) $quoteMsh->json('quote.extra_km_rate'));
+        $this->assertEquals(20.0, (float) $quoteMsh->json('quote.extra_hour_rate'));
+
+        // Extra KM overrun uses package's configured extra_km_rate (₹12/km): 25 km - 20 km = 5 km * ₹12 = ₹60 => ₹160 total
+        $quoteMshOverrun = $this->getJson('/api/routes/calculate?trip_type=local&from=Murshidabad&to=Murshidabad&local_package=CART_HORSE_TEST_2H_20KM&fleet=horse&actual_km=25')
+            ->assertOk();
+        $this->assertEquals(60.0, (float) $quoteMshOverrun->json('quote.extra_km_fare'));
+        $this->assertEquals(160.0, (float) $quoteMshOverrun->json('quote.total_amount'));
+
+        $quoteKol = $this->getJson('/api/routes/calculate?trip_type=local&from=Kolkata&to=Kolkata&local_package=CART_HORSE_TEST_2H_20KM&fleet=sedan')
+            ->assertOk();
+        $this->assertNotSame(20, (int) $quoteKol->json('route.distance_km'));
+
+        // 4. Booking endpoint accepts >20 char package codes and charges exact package fare
+        $bookingRes = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'local',
+            'from_city' => 'Murshidabad',
+            'to_city' => 'Murshidabad',
+            'pickup_location' => 'Hazarduari Palace, Murshidabad',
+            'drop_location' => 'Hazarduari Palace, Murshidabad',
+            'customer_name' => 'Heritage Rider',
+            'customer_phone' => '+919876543210',
+            'fleet_category' => 'horse',
+            'local_package' => 'CART_HORSE_TEST_2H_20KM',
+        ]);
+        $bookingRes->assertOk();
+        $this->assertSame(20, (int) $bookingRes->json('booking.booked_distance_km'));
+        $this->assertEquals(100.0, (float) $bookingRes->json('booking.base_fare'));
+        $this->assertEquals(100.0, (float) $bookingRes->json('booking.total_amount'));
+        $this->assertEquals(12.0, (float) $bookingRes->json('booking.extra_km_rate'));
+
+        // 5. Deactivating the required car type hides the package from active local-packages API
+        \App\Models\CarType::where('category_key', 'horse')->update(['is_active' => false]);
+        $afterDeactivateCodes = array_column(
+            $this->getJson('/api/local-packages?city=Murshidabad')->assertOk()->json('packages'),
+            'package_code'
+        );
+        $this->assertNotContains('CART_HORSE_TEST_2H_20KM', $afterDeactivateCodes);
+
+        // 6. JS dynamic population & condition helpers are wired
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('refreshLocalPackageOptions', $jsContent);
+        $this->assertStringContainsString('localPackageMatchesConditions', $jsContent);
+        $this->assertStringContainsString('fetchActiveLocalPackages', $jsContent);
+        $this->assertStringContainsString('onLocalPackageChange', $jsContent);
+    }
 }

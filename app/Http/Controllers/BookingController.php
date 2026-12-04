@@ -61,7 +61,7 @@ class BookingController extends Controller
             'customer_email' => 'nullable|email',
             'departure_time' => 'nullable|string',
             'return_time' => 'nullable|string',
-            'local_package' => 'nullable|string|max:20',
+            'local_package' => 'nullable|string|max:50',
             'local_stops' => 'nullable|array|max:12',
             'local_stops.*' => 'nullable|string|max:200',
             'local_stops_coords' => 'nullable|array|max:12',

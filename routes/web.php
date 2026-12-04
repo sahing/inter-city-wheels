@@ -34,6 +34,7 @@ use App\Models\CarType;
 use App\Models\LocalPackage;
 use App\Models\PlatformSetting;
 use App\Models\ServiceLocation;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -132,10 +133,31 @@ Route::prefix('api')->group(function () {
             'locations' => ServiceLocation::where('is_active', true)->orderBy('name')->get(),
         ]);
     })->name('api.locations.active');
-    Route::get('/local-packages', function () {
+    Route::get('/local-packages', function (Request $request) {
+        $inactiveCarKeys = CarType::where('is_active', false)
+            ->pluck('category_key')
+            ->map(fn ($k) => strtolower(trim((string) $k)))
+            ->filter()
+            ->all();
+
+        $packages = LocalPackage::where('is_active', true)
+            ->orderBy('duration_hours')
+            ->orderBy('included_km')
+            ->get()
+            ->filter(function (LocalPackage $lp) use ($inactiveCarKeys) {
+                $carKey = strtolower(trim((string) ($lp->default_car_type ?? '')));
+
+                return $carKey === '' || ! in_array($carKey, $inactiveCarKeys, true);
+            });
+
+        if ($request->filled('city')) {
+            $city = trim((string) $request->query('city'));
+            $packages = $packages->filter(fn (LocalPackage $lp) => $lp->matchesCity($city));
+        }
+
         return response()->json([
             'success' => true,
-            'packages' => LocalPackage::where('is_active', true)->orderBy('duration_hours')->get(),
+            'packages' => $packages->values(),
         ]);
     })->name('api.localPackages.active');
     Route::get('/airport-hubs', function () {

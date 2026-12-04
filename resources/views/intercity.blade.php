@@ -451,12 +451,42 @@
                                 </div>
                             </div>
                             <div class="rental-field-box" style="max-width:230px;">
-                                <label class="rental-field-label">DURATION / PACKAGE</label>
+                                <label class="rental-field-label" for="rental-local-package">DURATION / PACKAGE</label>
                                 <div class="rental-input-wrap">
-                                    <select id="rental-local-package" class="rental-select">
-                                        @forelse($localPackages->where('is_active', true) as $lp)
-                                            <option value="{{ $lp->package_code }}" {{ $lp->package_code === '8_80' ? 'selected' : '' }}>
-                                                {{ $lp->name }} &bull; ₹{{ number_format($lp->sedan_fare) }}
+                                    @php
+                                        $inactiveCarKeys = ($allCarTypes ?? collect())
+                                            ->where('is_active', false)
+                                            ->pluck('category_key')
+                                            ->map(fn ($k) => strtolower(trim((string) $k)))
+                                            ->filter()
+                                            ->all();
+                                        $eligibleLocalPackages = ($localPackages ?? collect())
+                                            ->where('is_active', true)
+                                            ->filter(function ($lp) use ($inactiveCarKeys) {
+                                                $carKey = strtolower(trim((string) ($lp->default_car_type ?? '')));
+
+                                                return $carKey === '' || ! in_array($carKey, $inactiveCarKeys, true);
+                                            })
+                                            ->values();
+                                        $initialLocalPackageOptions = $eligibleLocalPackages
+                                            ->filter(fn ($lp) => $lp->matchesCity($initialLocalCity))
+                                            ->values();
+                                        if ($initialLocalPackageOptions->isEmpty()) {
+                                            $initialLocalPackageOptions = $eligibleLocalPackages;
+                                        }
+                                        $defaultLocalPkgCode = $initialLocalPackageOptions->contains('package_code', '8_80')
+                                            ? '8_80'
+                                            : ($initialLocalPackageOptions->first()->package_code ?? '8_80');
+                                    @endphp
+                                    <select id="rental-local-package" class="rental-select" onchange="onLocalPackageChange()">
+                                        @forelse($initialLocalPackageOptions as $lp)
+                                            <option value="{{ $lp->package_code }}"
+                                                data-city="{{ $lp->city }}"
+                                                data-hours="{{ $lp->duration_hours }}"
+                                                data-km="{{ $lp->included_km }}"
+                                                data-car-type="{{ $lp->default_car_type }}"
+                                                {{ $lp->package_code === $defaultLocalPkgCode ? 'selected' : '' }}>
+                                                {{ $lp->displayLabel() }} &bull; ₹{{ number_format($lp->displayBaseFare()) }}
                                             </option>
                                         @empty
                                             <option value="4_40">4 Hours / 40 KM</option>
@@ -661,7 +691,7 @@
                     <div class="rental-promo-card card-free-cancel" onclick="exploreCabs()">
                         <span class="rental-promo-badge">PEACE OF MIND</span>
                         <h3 class="rental-promo-title">Free Cancellations</h3>
-                        <p class="rental-promo-sub">Zero cancellation fee up to 1 hour before scheduled pickup.</p>
+                        <p class="rental-promo-sub">Zero cancellation fee up to 1 hour before driver alloted.</p>
                     </div>
                 </div>
             </div>

@@ -95,7 +95,7 @@ class FareCalculatorService
         $cleanTo = trim(explode(',', $to)[0]);
 
         if ($tripType === 'local') {
-            $package = $this->resolveLocalPackage($input['local_package'] ?? null);
+            $package = $this->resolveLocalPackage($input['local_package'] ?? null, $cleanFrom);
             $localStops = $this->normalizeLocalStops($input['local_stops'] ?? []);
             $measuredStopsKm = $this->measureLocalStopsDistanceKm(
                 $localStops,
@@ -265,6 +265,14 @@ class FareCalculatorService
                 $bookedKm = (int) $package->included_km;
                 $baseFare = $this->localPackageFare($package, $fleet, $rateConfig);
                 $tollFare = 0.0;
+                if (! $rateConfig['has_custom_override']) {
+                    if ((float) ($package->extra_km_rate ?? 0) > 0) {
+                        $extraKmRate = (float) $package->extra_km_rate;
+                    }
+                    if ((float) ($package->extra_hour_rate ?? 0) > 0) {
+                        $extraHourRate = (float) $package->extra_hour_rate;
+                    }
+                }
                 $localStopsList = is_array($trip['local_stops'] ?? null) ? $trip['local_stops'] : [];
                 $stopLabel = count($localStopsList) > 0
                     ? $package->name.' ('.$package->included_km.' km, '.count($localStopsList).' stop'.(count($localStopsList) > 1 ? 's' : '').')'
@@ -1427,6 +1435,11 @@ class FareCalculatorService
             return round($suv);
         }
 
+        $preferredCarType = strtolower(trim((string) ($package->default_car_type ?? '')));
+        if ($preferredCarType !== '' && $preferredCarType === $fleet) {
+            return round(max(0.0, $suv > 0 ? $suv : $sedan));
+        }
+
         // Scale the SUV package price by the fleet's relative per-km rate.
         $suvRefRate = max(1.0, $this->rateForFleet('suv', 'oneway'));
         $scaled = $suv * ($this->rateForFleet($fleet, 'oneway') / $suvRefRate);
@@ -1487,19 +1500,31 @@ class FareCalculatorService
         return (float) round($rateConfig['base_fare'] + ((float) $trip['distance_km'] * $rateConfig['rate_per_km']));
     }
 
-    private function resolveLocalPackage(?string $code): LocalPackage
+    private function resolveLocalPackage(?string $code, string $city = ''): LocalPackage
     {
         $code = trim((string) $code);
 
         if ($code !== '') {
             $package = LocalPackage::where('package_code', $code)->where('is_active', true)->first();
 
-            if ($package) {
+            if ($package && ($city === '' || $package->matchesCity($city))) {
                 return $package;
             }
         }
 
-        return LocalPackage::where('is_active', true)->orderBy('duration_hours')->first()
+        $activePackages = LocalPackage::where('is_active', true)
+            ->orderBy('duration_hours')
+            ->orderBy('included_km')
+            ->get();
+
+        if ($city !== '') {
+            $cityMatch = $activePackages->first(fn (LocalPackage $lp) => $lp->matchesCity($city));
+            if ($cityMatch) {
+                return $cityMatch;
+            }
+        }
+
+        return $activePackages->first()
             ?? new LocalPackage([
                 'package_code' => '8_80',
                 'name' => '8 Hours / 80 km',

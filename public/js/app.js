@@ -454,6 +454,11 @@ document.addEventListener('DOMContentLoaded', () => {
     window.syncAllCarTypes(window.INITIAL_CAR_TYPES);
   }
 
+  // Dynamically populate local rental packages for the current city & package conditions
+  if (typeof window.refreshLocalPackageOptions === 'function') {
+    window.refreshLocalPackageOptions(window.INITIAL_LOCAL_PACKAGES, { skipRouteStats: true });
+  }
+
   // Merge server-side route fares into ROUTE_MATRIX
   if (window.INITIAL_CAB_ROUTES && Array.isArray(window.INITIAL_CAB_ROUTES)) {
     window.INITIAL_CAB_ROUTES.forEach(r => {
@@ -581,11 +586,19 @@ function switchTab(tabId, options = {}) {
     pane.classList.toggle('active', pane.id === `tab-${tabId}`);
   });
 
-  // Re-size map if cab tab is shown
-  if (tabId === 'cabs' && mapInstance) {
-    setTimeout(() => {
-      mapInstance.invalidateSize();
-    }, 200);
+  // Re-size map if cab tab is shown & keep local packages fresh
+  if (tabId === 'cabs') {
+    if (typeof window.refreshLocalPackageOptions === 'function') {
+      window.refreshLocalPackageOptions(null, { skipRouteStats: true });
+    }
+    if (typeof window.fetchActiveLocalPackages === 'function') {
+      window.fetchActiveLocalPackages({ skipRouteStats: state.cab.tripType !== 'local' });
+    }
+    if (mapInstance) {
+      setTimeout(() => {
+        mapInstance.invalidateSize();
+      }, 200);
+    }
   }
 
   // Refresh live auctions or assigned trips whenever the user switches tabs
@@ -1081,6 +1094,15 @@ window.switchRentalTab = function (type, options = {}) {
     calculateTripDuration();
   }
 
+  if (type === 'local') {
+    if (typeof window.refreshLocalPackageOptions === 'function') {
+      window.refreshLocalPackageOptions(null, { skipRouteStats: true });
+    }
+    if (typeof window.fetchActiveLocalPackages === 'function') {
+      window.fetchActiveLocalPackages({ skipRouteStats: Boolean(options.skipRouteStats) });
+    }
+  }
+
   if (typeof updateDynamicFieldsVisibility === 'function') {
     updateDynamicFieldsVisibility();
   }
@@ -1256,9 +1278,14 @@ window.applySearchQueryFromUrl = function () {
   if (rawPkg) {
     const pkgEl = document.getElementById('rental-local-package');
     if (pkgEl) {
+      if (typeof window.refreshLocalPackageOptions === 'function') {
+        window.refreshLocalPackageOptions(null, { city: pickup || drop || '', preserveValue: rawPkg, skipRouteStats: true });
+      }
       const match = Array.from(pkgEl.options || []).find(o => o.value.toLowerCase() === rawPkg.toLowerCase());
       if (match) pkgEl.value = match.value;
     }
+  } else if (mappedType === 'local' && typeof window.refreshLocalPackageOptions === 'function') {
+    window.refreshLocalPackageOptions(null, { city: pickup || drop || '', skipRouteStats: true });
   }
   if (rawFlight) {
     const flightEl = document.getElementById('rental-airport-flight');
@@ -1327,6 +1354,10 @@ window.handleCityPickerInput = function (inputId, val) {
   }
 
   renderCityPickerDropdown(inputId, val);
+
+  if (inputId === 'rental-local-city' && typeof window.refreshLocalPackageOptions === 'function') {
+    window.refreshLocalPackageOptions(null, { city: val, skipRouteStats: true });
+  }
 
   // Debounced server search: long enough that the geocoder is asked once per
   // pause rather than once per keystroke.
@@ -1667,7 +1698,12 @@ window.selectCityFromPicker = function (inputId, cityName, stateName, lat, lng, 
     syncRentalFromCity(formatted);
   } else if (inputId === 'rental-to-city') {
     syncRentalToCity(formatted);
-  } else if (inputId === 'rental-rt-from' || inputId === 'rental-rt-to' || inputId === 'rental-local-city') {
+  } else if (inputId === 'rental-local-city') {
+    if (typeof window.refreshLocalPackageOptions === 'function') {
+      window.refreshLocalPackageOptions(null, { city: formatted, skipRouteStats: true });
+    }
+    updateRentalRouteStats();
+  } else if (inputId === 'rental-rt-from' || inputId === 'rental-rt-to') {
     updateRentalRouteStats();
   }
 
@@ -2039,6 +2075,259 @@ window.syncAllCarTypes = async function (carTypesList) {
   if (typeof window.refreshAdminRouteFareDisplays === 'function') {
     window.refreshAdminRouteFareDisplays();
   }
+
+  if (typeof window.refreshLocalPackageOptions === 'function') {
+    window.refreshLocalPackageOptions(null, { skipRouteStats: true });
+  }
+};
+
+// ========================================================
+// DYNAMIC LOCAL PACKAGES FILTERING & SYNCHRONIZATION
+// ========================================================
+const LOCAL_CITY_ALIAS_MAP = {
+  berhampore: ['berhampore', 'baharampur'],
+  baharampur: ['baharampur', 'berhampore'],
+  calcutta: ['calcutta', 'kolkata'],
+  kolkata: ['kolkata', 'calcutta'],
+  burdwan: ['burdwan', 'bardhaman'],
+  bardhaman: ['bardhaman', 'burdwan'],
+  santiniketan: ['santiniketan', 'bolpur'],
+  bolpur: ['bolpur', 'santiniketan'],
+  bangalore: ['bangalore', 'bengaluru'],
+  bengaluru: ['bengaluru', 'bangalore'],
+  bombay: ['bombay', 'mumbai'],
+  mumbai: ['mumbai', 'bombay'],
+  madras: ['madras', 'chennai'],
+  chennai: ['chennai', 'madras'],
+  panaji: ['panaji', 'panjim', 'goa'],
+  panjim: ['panjim', 'panaji', 'goa'],
+  goa: ['goa', 'panjim', 'panaji']
+};
+
+function expandLocalCityVariants(raw) {
+  const clean = String(raw || '').split(',')[0].trim().toLowerCase();
+  const withoutParen = clean.replace(/\([^)]*\)/g, '').trim();
+  const baseCandidates = [clean];
+  if (withoutParen && withoutParen !== clean) baseCandidates.push(withoutParen);
+
+  const variants = new Set();
+  baseCandidates.forEach(c => {
+    if (!c) return;
+    variants.add(c);
+    const slug = c.replace(/[^a-z0-9]/g, '');
+    if (slug) variants.add(slug);
+    const aliases = LOCAL_CITY_ALIAS_MAP[c] || LOCAL_CITY_ALIAS_MAP[slug] || [];
+    aliases.forEach(a => {
+      variants.add(a);
+      const aSlug = a.replace(/[^a-z0-9]/g, '');
+      if (aSlug) variants.add(aSlug);
+    });
+  });
+  return Array.from(variants);
+}
+
+function isLocalPackageCarTypeActive(lp) {
+  const carKey = String(lp?.default_car_type || '').trim().toLowerCase();
+  if (!carKey) return true;
+  if (Array.isArray(window.INITIAL_CAR_TYPES) && window.INITIAL_CAR_TYPES.length > 0) {
+    const matches = window.INITIAL_CAR_TYPES.filter(ct => String(ct?.category_key || '').trim().toLowerCase() === carKey);
+    if (matches.length > 0) {
+      return matches.some(ct => ct.is_active !== false && ct.is_active !== 0 && ct.is_active !== '0');
+    }
+  }
+  return true;
+}
+
+window.localPackageMatchesConditions = function (lp, cityText) {
+  if (!lp) return false;
+  if (lp.is_active === false || lp.is_active === 0 || lp.is_active === '0') return false;
+  if (!isLocalPackageCarTypeActive(lp)) return false;
+
+  const pkgCityRaw = String(lp.city || '').trim().toLowerCase();
+  if (!pkgCityRaw || ['all', 'all cities', 'all city', 'any', 'any city', 'everywhere', '*'].includes(pkgCityRaw)) {
+    return true;
+  }
+
+  const target = String(cityText || '').trim();
+  if (!target) return false;
+
+  const targetVariants = expandLocalCityVariants(target);
+  const tokens = String(lp.city || '').split(/[,/|;]+/);
+  return tokens.some(tok => {
+    const t = tok.trim();
+    if (!t) return false;
+    const tokVariants = expandLocalCityVariants(t);
+    return tokVariants.some(v => targetVariants.includes(v));
+  });
+};
+
+window.formatLocalPackageOptionLabel = function (lp) {
+  const name = String(lp?.name || '').trim() || `${lp?.duration_hours || 8} Hours`;
+  const km = Number(lp?.included_km || 0);
+  const title = (km > 0 && !/\bkm\b/i.test(name)) ? `${name} (${km} KM)` : name;
+
+  const carKey = String(lp?.default_car_type || '').trim().toLowerCase();
+  let fare = Number(lp?.sedan_fare || 0);
+  if (carKey && lp?.car_fares && typeof lp.car_fares === 'object' && Number(lp.car_fares[carKey]) > 0) {
+    fare = Number(lp.car_fares[carKey]);
+  } else if (carKey === 'suv' && Number(lp?.suv_fare) > 0) {
+    fare = Number(lp.suv_fare);
+  }
+  return `${title} \u2022 \u20B9${Math.round(fare).toLocaleString('en-IN')}`;
+};
+
+window.getSelectedLocalPackageObject = function () {
+  const pkgCode = String(document.getElementById('rental-local-package')?.value || '').trim();
+  const list = Array.isArray(window.INITIAL_LOCAL_PACKAGES) ? window.INITIAL_LOCAL_PACKAGES : [];
+  if (pkgCode) {
+    const exact = list.find(p => p && String(p.package_code || '').trim().toLowerCase() === pkgCode.toLowerCase());
+    if (exact) return exact;
+  }
+  return list.find(p => p && p.is_active !== false && p.is_active !== 0 && p.is_active !== '0') || null;
+};
+
+function computeLocalPackageFallbackFare(pkgObj, fleetKey) {
+  if (!pkgObj) return null;
+  const key = String(fleetKey || '').trim().toLowerCase();
+  const btRates = Array.isArray(window.BOOKING_TYPE_RATES) ? window.BOOKING_TYPE_RATES : [];
+  const carTypes = Array.isArray(window.INITIAL_CAR_TYPES) ? window.INITIAL_CAR_TYPES : [];
+  const ct = carTypes.find(c => String(c?.category_key || '').trim().toLowerCase() === key);
+  if (ct && btRates.length > 0) {
+    const btRow = btRates.find(r =>
+      r && String(r.booking_type || '').toLowerCase() === 'local' &&
+      Number(r.car_type_id) === Number(ct.id) &&
+      r.is_active !== false && r.is_active !== 0 && r.is_active !== '0'
+    );
+    if (btRow) {
+      const rate = Number(btRow.rate_per_km) > 0 ? Number(btRow.rate_per_km) : (Number(FLEET_TYPES[key]?.ratePerKm) || 12);
+      const base = Number(btRow.base_fare) || 0;
+      const extraKm = Number(btRow.extra_km_rate) > 0 ? Number(btRow.extra_km_rate) : (Number(FLEET_TYPES[key]?.extraKm) || rate);
+      return { baseFare: Math.round(base + ((Number(pkgObj.included_km) || 0) * rate)), extraKmRate: extraKm };
+    }
+  }
+
+  const pkgExtraKm = Number(pkgObj.extra_km_rate || 0) > 0 ? Number(pkgObj.extra_km_rate) : (Number(FLEET_TYPES[key]?.extraKm) || 14);
+  const customCarFares = pkgObj.car_fares && typeof pkgObj.car_fares === 'object' ? pkgObj.car_fares : null;
+  if (customCarFares && Number(customCarFares[key]) > 0) {
+    return { baseFare: Math.round(Number(customCarFares[key])), extraKmRate: pkgExtraKm };
+  }
+  const sedan = Number(pkgObj.sedan_fare) || 0;
+  const suv = Number(pkgObj.suv_fare) || 0;
+  if (key === 'sedan') return { baseFare: Math.round(sedan), extraKmRate: pkgExtraKm };
+  if (key === 'suv') return { baseFare: Math.round(suv), extraKmRate: pkgExtraKm };
+  const preferredKey = String(pkgObj.default_car_type || '').trim().toLowerCase();
+  if (preferredKey && preferredKey === key) {
+    return { baseFare: Math.round(suv > 0 ? suv : sedan), extraKmRate: pkgExtraKm };
+  }
+  const suvRef = Number(FLEET_TYPES.suv?.ratePerKm) || 17.5;
+  const fleetRate = Number(FLEET_TYPES[key]?.ratePerKm) || suvRef;
+  return { baseFare: Math.round(Math.max(0, suv * (fleetRate / suvRef))), extraKmRate: pkgExtraKm };
+}
+
+window.refreshLocalPackageOptions = function (packagesList = null, options = {}) {
+  if (Array.isArray(packagesList)) {
+    window.INITIAL_LOCAL_PACKAGES = packagesList.slice().sort((a, b) =>
+      (Number(a.duration_hours || 0) - Number(b.duration_hours || 0)) ||
+      (Number(a.included_km || 0) - Number(b.included_km || 0)) ||
+      (Number(a.id || 0) - Number(b.id || 0))
+    );
+  }
+
+  const pkgSelect = document.getElementById('rental-local-package');
+  if (!pkgSelect) return;
+
+  const cityEl = document.getElementById('rental-local-city');
+  const cityText = options.city !== undefined ? String(options.city || '') : String(cityEl?.value || '');
+  const sourceList = Array.isArray(window.INITIAL_LOCAL_PACKAGES) ? window.INITIAL_LOCAL_PACKAGES : [];
+
+  let eligible = sourceList.filter(lp => window.localPackageMatchesConditions(lp, cityText));
+  if (eligible.length === 0 && !cityText.trim()) {
+    eligible = sourceList.filter(lp =>
+      lp && lp.is_active !== false && lp.is_active !== 0 && lp.is_active !== '0' && isLocalPackageCarTypeActive(lp)
+    );
+  }
+
+  eligible.sort((a, b) =>
+    (Number(a.duration_hours || 0) - Number(b.duration_hours || 0)) ||
+    (Number(a.included_km || 0) - Number(b.included_km || 0)) ||
+    (Number(a.id || 0) - Number(b.id || 0))
+  );
+
+  const prevValue = pkgSelect.value;
+  const lockedCode = (typeof isCabRouteLocked === 'function' && isCabRouteLocked() && state.cab.lockedRoute?.localPackage)
+    ? state.cab.lockedRoute.localPackage
+    : '';
+  const desiredCode = String(options.preserveValue || lockedCode || prevValue || '').trim();
+
+  pkgSelect.innerHTML = '';
+  if (eligible.length === 0) {
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = cityText.trim()
+      ? `No local packages available for ${cityText.split(',')[0].trim()}`
+      : 'No active local packages';
+    pkgSelect.appendChild(emptyOpt);
+    return;
+  }
+
+  eligible.forEach(lp => {
+    const opt = document.createElement('option');
+    opt.value = String(lp.package_code || '');
+    opt.dataset.city = String(lp.city || 'All Cities');
+    opt.dataset.hours = String(lp.duration_hours || '');
+    opt.dataset.km = String(lp.included_km || '');
+    opt.dataset.carType = String(lp.default_car_type || '');
+    opt.textContent = window.formatLocalPackageOptionLabel(lp);
+    pkgSelect.appendChild(opt);
+  });
+
+  const matchDesired = desiredCode
+    ? eligible.find(lp => String(lp.package_code || '').trim().toLowerCase() === desiredCode.toLowerCase())
+    : null;
+  const default880 = eligible.find(lp => String(lp.package_code || '').trim() === '8_80');
+  const chosen = matchDesired || default880 || eligible[0];
+  if (chosen) {
+    pkgSelect.value = String(chosen.package_code || '');
+  }
+
+  if (state.cab.tripType === 'local' && !options.skipRouteStats && typeof isCabRouteLocked === 'function' && !isCabRouteLocked() && prevValue !== pkgSelect.value) {
+    updateRentalRouteStats();
+  }
+};
+
+let pendingLocalPkgFetch = null;
+window.fetchActiveLocalPackages = async function (options = {}) {
+  if (pendingLocalPkgFetch) return pendingLocalPkgFetch;
+  pendingLocalPkgFetch = (async () => {
+    try {
+      const res = await fetch('/api/local-packages', {
+        headers: { 'Accept': 'application/json', 'Cache-Control': 'no-store' }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success && Array.isArray(data.packages)) {
+        const inactiveExisting = Array.isArray(window.INITIAL_LOCAL_PACKAGES)
+          ? window.INITIAL_LOCAL_PACKAGES.filter(p => p && (p.is_active === false || p.is_active === 0 || p.is_active === '0') && !data.packages.some(ap => ap.id === p.id))
+          : [];
+        window.INITIAL_LOCAL_PACKAGES = data.packages.concat(inactiveExisting);
+        window.refreshLocalPackageOptions(null, options);
+      }
+    } catch (_) {
+      // Keep existing INITIAL_LOCAL_PACKAGES on network error
+    } finally {
+      pendingLocalPkgFetch = null;
+    }
+  })();
+  return pendingLocalPkgFetch;
+};
+
+window.onLocalPackageChange = function () {
+  if (typeof isCabRouteLocked === 'function' && isCabRouteLocked()) {
+    restoreLockedRouteInputsFromState();
+    notifyCabRouteLocked();
+    return;
+  }
+  updateRentalRouteStats();
 };
 
 // ========================================================
@@ -2280,6 +2569,8 @@ function updateRentalRouteStats() {
   const currentSig = routePointsSignature(readRawRouteSnapshot());
   if (currentSig !== lastRouteStatsSignature) {
     lastRouteStatsSignature = currentSig;
+    state.cab.serverQuote = null;
+    state.cab.quoteError = null;
     mintLocationRequestId('route_stats');
   }
 
@@ -2315,6 +2606,17 @@ function updateRentalRouteStats() {
   const reverseAliasKey = `${ALIAS_MAP[to] || to}-${ALIAS_MAP[from] || from}`;
 
   let route = ROUTE_MATRIX[routeKey] || ROUTE_MATRIX[aliasKey] || ROUTE_MATRIX[reverseKey] || ROUTE_MATRIX[reverseAliasKey];
+
+  if (!route && state.cab.tripType === 'local' && from) {
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    if (pkgObj) {
+      route = {
+        dist: Number(pkgObj.included_km) || 0,
+        time: `${Number(pkgObj.duration_hours) || 0} hrs`,
+        toll: 0
+      };
+    }
+  }
 
   if (!route) {
     // Dynamic distance calculation based on coordinates if available
@@ -2818,10 +3120,16 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
   activeRentalSort = sortBy;
 
   let dist = Number(state.cab.distance || 0);
+  let selectedLocalPkgObj = null;
   if (state.cab.tripType === 'roundtrip') dist = dist * 2;
   if (state.cab.tripType === 'local') {
-    const pkg = document.getElementById('rental-local-package')?.value || '8_80';
-    dist = pkg === '4_40' ? 40 : (pkg === '8_80' ? 80 : (pkg === '10_100' ? 100 : 120));
+    selectedLocalPkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    if (selectedLocalPkgObj && Number(selectedLocalPkgObj.included_km) > 0) {
+      dist = Number(selectedLocalPkgObj.included_km);
+    } else {
+      const pkg = document.getElementById('rental-local-package')?.value || '8_80';
+      dist = pkg === '4_40' ? 40 : (pkg === '8_80' ? 80 : (pkg === '10_100' ? 100 : 120));
+    }
   }
 
   const itemMap = (state.cab.serverQuote && state.cab.serverQuote.itemized_breakdown) || {};
@@ -2833,13 +3141,21 @@ window.renderRentalVehicles = function (filterCat = 'all', sortBy = 'recommended
     const quotedTotal = serverItem && typeof serverItem.total === 'number' ? serverItem.total : serverFleetTotal(key);
 
     let baseFare = dist > 0 ? Math.round((f.baseFareMin || 0) + (dist * f.ratePerKm)) : 0;
+    let fallbackExtraKm = f.extraKm;
+    if (state.cab.tripType === 'local' && selectedLocalPkgObj) {
+      const localFallback = computeLocalPackageFallbackFare(selectedLocalPkgObj, key);
+      if (localFallback) {
+        baseFare = localFallback.baseFare;
+        fallbackExtraKm = localFallback.extraKmRate;
+      }
+    }
     let tollFare = state.cab.includeTolls ? Number(state.cab.tollEstimate || 0) : 0;
     if (state.cab.tripType === 'roundtrip') tollFare = Math.round(tollFare * 1.8);
     if (state.cab.tripType === 'local') tollFare = 0;
     const hasCalculatedTotal = quotedTotal !== null || dist > 0;
     let totalFare = quotedTotal !== null ? quotedTotal : (dist > 0 ? (baseFare + tollFare) : null);
     const bookedKmDisplay = serverItem && serverItem.booked_distance_km != null ? serverItem.booked_distance_km : dist;
-    const extraKmDisplay = serverItem && serverItem.extra_km_rate != null ? serverItem.extra_km_rate : f.extraKm;
+    const extraKmDisplay = serverItem && serverItem.extra_km_rate != null ? serverItem.extra_km_rate : fallbackExtraKm;
     const promoDiscount = serverItem && Number(serverItem.discount_fare || 0) > 0 ? Math.round(Number(serverItem.discount_fare)) : 0;
     const promoSubtotal = serverItem && Number(serverItem.subtotal || 0) > 0 ? Math.round(Number(serverItem.subtotal)) : null;
     const promoCouponCode = serverItem && serverItem.coupon && serverItem.coupon.applied ? serverItem.coupon.code : '';
@@ -3242,9 +3558,13 @@ function updateRouteRecapTexts() {
   } else if (state.cab.tripType === 'local') {
     fromName = document.getElementById('rental-local-city')?.value?.trim() || '';
     const stopsPayload = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [] };
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    const pkgRecap = pkgObj
+      ? `${pkgObj.name}${Number(pkgObj.included_km) > 0 && !/\bkm\b/i.test(String(pkgObj.name || '')) ? ` (${pkgObj.included_km} KM)` : ''}`
+      : 'Local Package';
     toName = stopsPayload.labels.length > 0
       ? stopsPayload.labels.join(' -> ')
-      : (fromName ? 'Local Package' : '');
+      : (fromName ? pkgRecap : '');
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
     const aptName = document.getElementById('rental-airport-name')?.value?.trim() || '';
@@ -3532,7 +3852,7 @@ async function handleConfirmCabBooking() {
     customer_phone: customerPhone,
     customer_email: customerEmail,
     fleet_category: state.cab.selectedFleet || 'suv',
-    local_package: document.getElementById('rental-local-package')?.value || '8_80',
+    local_package: snap.localPackage || document.getElementById('rental-local-package')?.value || '8_80',
     airport_type: document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup',
     flight_number: document.getElementById('rental-airport-flight')?.value || '',
     include_tolls: state.cab.includeTolls !== false,
@@ -3829,11 +4149,22 @@ window.retryRazorpayForBooking = async function (reference) {
 };
 
 function updateTotalCabFare() {
-  const fleet = FLEET_TYPES[state.cab.selectedFleet] || FLEET_TYPES.suv;
-  const serverQuote = state.cab.serverQuote && state.cab.serverQuote.quote;
+  const selectedKey = String(state.cab.selectedFleet || 'suv').toLowerCase();
+  const fleet = FLEET_TYPES[selectedKey] || FLEET_TYPES.suv;
+  const rawServerQuote = state.cab.serverQuote && state.cab.serverQuote.quote;
+  const itemizedFleetQuote = state.cab.serverQuote && state.cab.serverQuote.itemized_breakdown && state.cab.serverQuote.itemized_breakdown[selectedKey];
+  const serverQuote = (rawServerQuote && String(rawServerQuote.fleet_category || '').toLowerCase() === selectedKey)
+    ? rawServerQuote
+    : (itemizedFleetQuote || null);
 
   let dist = state.cab.distance;
   if (state.cab.tripType === 'roundtrip') dist = dist * 2;
+  const localPkgObj = state.cab.tripType === 'local' && typeof window.getSelectedLocalPackageObject === 'function'
+    ? window.getSelectedLocalPackageObject()
+    : null;
+  if (state.cab.tripType === 'local' && localPkgObj && Number(localPkgObj.included_km) > 0 && !(Number(dist) > 0)) {
+    dist = Number(localPkgObj.included_km);
+  }
 
   let baseFare;
   let tolls;
@@ -3861,7 +4192,7 @@ function updateTotalCabFare() {
     customPriceFieldsFare = Number(serverQuote.custom_price_fields_fare) || 0;
     addons = Number(serverQuote.addon_fare) || 0;
     discount = Number(serverQuote.discount_fare) || 0;
-    total = Number(serverQuote.total_amount) || 0;
+    total = Number(serverQuote.total_amount ?? serverQuote.total) || 0;
   } else if (!state.cab.fromCity || !state.cab.toCity || Number(dist) <= 0) {
     baseFare = 0;
     tolls = 0;
@@ -3870,6 +4201,27 @@ function updateTotalCabFare() {
     addons = 0;
     discount = 0;
     total = 0;
+  } else if (state.cab.tripType === 'local' && localPkgObj) {
+    const localFallback = computeLocalPackageFallbackFare(localPkgObj, selectedKey);
+    baseFare = localFallback ? localFallback.baseFare : 0;
+    extraKmRateVal = localFallback ? localFallback.extraKmRate : extraKmRateVal;
+    bookedKmDisplay = Number(localPkgObj.included_km) || dist;
+    tolls = 0;
+
+    const actKm = Number(state.cab.actualDistanceKm || 0);
+    if (bookedKmDisplay > 0 && actKm > bookedKmDisplay) {
+      extraKmCount = actKm - bookedKmDisplay;
+      extraKmFare = Math.round(extraKmCount * extraKmRateVal);
+    }
+
+    addons = 0;
+    if (state.cab.petFriendly) addons += state.admin.pricingRules.petCharge;
+    if (state.cab.nightAllowance) addons += state.admin.pricingRules.nightCharge;
+    if (state.cab.luggageCarrier) addons += state.admin.pricingRules.luggageCharge;
+
+    const subtotal = Math.round(baseFare + tolls + extraKmFare + addons);
+    discount = 0;
+    total = Math.max(subtotal - discount, 0);
   } else {
     baseFare = (fleet.baseFareMin || 0) + (dist * fleet.ratePerKm);
     tolls = state.cab.includeTolls ? (ROUTE_MATRIX[`${state.cab.fromCity}-${state.cab.toCity}`]?.toll || 0) : 0;
@@ -6931,6 +7283,11 @@ window.restorePendingPaymentDraft = async function () {
 
   // 1. Restore all Hero & Step 1 route/date/package inputs (+ coordinates)
   if (draft.inputs && typeof draft.inputs === 'object') {
+    if (typeof window.refreshLocalPackageOptions === 'function') {
+      const savedLocalCity = draft.inputs['rental-local-city']?.value || '';
+      const savedLocalPkg = draft.inputs['rental-local-package']?.value || '';
+      window.refreshLocalPackageOptions(null, { city: savedLocalCity, preserveValue: savedLocalPkg, skipRouteStats: true });
+    }
     Object.entries(draft.inputs).forEach(([id, meta]) => {
       const el = document.getElementById(id);
       if (!el || !meta || typeof meta !== 'object') return;
@@ -12927,6 +13284,14 @@ window.saveLocalPackage = async function (e) {
           const idx = window.INITIAL_LOCAL_PACKAGES.findIndex(item => item.id === p.id);
           if (idx >= 0) window.INITIAL_LOCAL_PACKAGES[idx] = p;
           else window.INITIAL_LOCAL_PACKAGES.push(p);
+        } else {
+          window.INITIAL_LOCAL_PACKAGES = [p];
+        }
+        if (typeof window.syncAdminBulkLocalPackageRow === 'function') {
+          window.syncAdminBulkLocalPackageRow(p);
+        }
+        if (typeof window.refreshLocalPackageOptions === 'function') {
+          window.refreshLocalPackageOptions(window.INITIAL_LOCAL_PACKAGES);
         }
         const pkgCarBadge = p.default_car_type ? `<div style="margin-top:3px;"><span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;" title="Specific Car Type">Car: ${String(p.default_car_type).toUpperCase()}</span></div>` : '';
         if (isEdit) {
@@ -13023,6 +13388,15 @@ window.toggleLocalPackageStatus = async function (id) {
         badge.textContent = isActive ? 'Active' : 'Inactive';
         row.dataset.status = isActive ? 'active' : 'inactive';
       }
+      if (Array.isArray(window.INITIAL_LOCAL_PACKAGES)) {
+        const pkgItem = window.INITIAL_LOCAL_PACKAGES.find(item => Number(item?.id) === Number(id));
+        if (pkgItem) pkgItem.is_active = Boolean(data.is_active);
+      }
+      const bulkChk = document.querySelector(`#admin-bulk-local-packages-tbody tr[data-package-id="${id}"] .bulk-lp-active`);
+      if (bulkChk) bulkChk.checked = Boolean(data.is_active);
+      if (typeof window.refreshLocalPackageOptions === 'function') {
+        window.refreshLocalPackageOptions(window.INITIAL_LOCAL_PACKAGES);
+      }
     }
   } catch (err) {
     showToast('Failed to toggle package status.', 'warning');
@@ -13044,6 +13418,14 @@ window.deleteLocalPackage = async function (id) {
       showToast(data.message, 'success');
       const row = document.getElementById(`admin-local-pkg-row-${id}`);
       if (row) row.remove();
+      const bulkRow = document.querySelector(`#admin-bulk-local-packages-tbody tr[data-package-id="${id}"]`);
+      if (bulkRow) bulkRow.remove();
+      if (Array.isArray(window.INITIAL_LOCAL_PACKAGES)) {
+        window.INITIAL_LOCAL_PACKAGES = window.INITIAL_LOCAL_PACKAGES.filter(item => Number(item?.id) !== Number(id));
+      }
+      if (typeof window.refreshLocalPackageOptions === 'function') {
+        window.refreshLocalPackageOptions(window.INITIAL_LOCAL_PACKAGES);
+      }
       const totalPkgs = document.querySelectorAll('#admin-local-packages-tbody tr[id^="admin-local-pkg-row-"]').length;
       const countPill = document.getElementById('admin-local-packages-filter-count');
       if (countPill) countPill.textContent = `${totalPkgs} Packages`;
@@ -13062,6 +13444,35 @@ window.deleteLocalPackageFromModal = function () {
   if (id) {
     closeModal('admin-local-package-modal');
     deleteLocalPackage(id);
+  }
+};
+
+window.syncAdminBulkLocalPackageRow = function (lp) {
+  const tbody = document.getElementById('admin-bulk-local-packages-tbody');
+  if (!tbody || !lp || !lp.id) return;
+  let row = tbody.querySelector(`tr[data-package-id="${lp.id}"]`);
+  const html = `
+    <td>
+      <div style="font-weight:700; color:#0f172a;">${escapeHtml(lp.name)}</div>
+      <div style="font-size:11px; color:#64748b;"><code>${escapeHtml(lp.package_code)}</code> &bull; ${escapeHtml(lp.city || 'All Cities')}</div>
+    </td>
+    <td><input type="number" min="1" class="form-control bulk-lp-hours" value="${Number(lp.duration_hours || 1)}" style="max-width:80px; height:34px;"></td>
+    <td><input type="number" min="1" class="form-control bulk-lp-km" value="${Number(lp.included_km || 1)}" style="max-width:90px; height:34px;"></td>
+    <td><input type="number" min="0" step="50" class="form-control bulk-lp-sedan" value="${Number(lp.sedan_fare || 0)}" style="max-width:105px; height:34px; font-weight:700;"></td>
+    <td><input type="number" min="0" step="50" class="form-control bulk-lp-suv" value="${Number(lp.suv_fare || 0)}" style="max-width:105px; height:34px; font-weight:700;"></td>
+    <td><input type="number" min="0" step="0.5" class="form-control bulk-lp-extra-km" value="${Number(lp.extra_km_rate || 0)}" style="max-width:95px; height:34px;"></td>
+    <td><input type="number" min="0" step="10" class="form-control bulk-lp-extra-hr" value="${Number(lp.extra_hour_rate || 0)}" style="max-width:95px; height:34px;"></td>
+    <td style="text-align:center;"><input type="checkbox" class="bulk-lp-active" ${lp.is_active ? 'checked' : ''}></td>
+  `;
+  if (row) {
+    row.innerHTML = html;
+  } else {
+    const emptyRow = tbody.querySelector('tr:not([data-package-id])');
+    if (emptyRow) emptyRow.remove();
+    row = document.createElement('tr');
+    row.dataset.packageId = String(lp.id);
+    row.innerHTML = html;
+    tbody.appendChild(row);
   }
 };
 
@@ -16958,7 +17369,13 @@ window.approveDriverVehicle = async function (id) {
                   row.cells[2].innerHTML = `<span style="font-size:11.5px; font-weight:600; color:#334155;">⏱️ ${lp.duration_hours} hrs &bull; 🛣️ ${lp.included_km} km</span>`;
                   row.cells[3].innerHTML = `<strong style="color:var(--primary); font-size:13px;">₹${Number(lp.sedan_fare).toLocaleString('en-IN')}</strong>`;
                   row.cells[4].innerHTML = `<strong style="color:var(--primary); font-size:13px;">₹${Number(lp.suv_fare).toLocaleString('en-IN')}</strong>`;
-                  row.cells[5].innerHTML = `<span style="font-size:11px; color:#64748b;">+₹${Number(lp.extra_km_rate).toLocaleString('en-IN')}/km &bull; +₹${Number(lp.extra_hour_rate).toLocaleString('en-IN')}/hr</span>`;
+                  const pkgCarBadge = lp.default_car_type ? `<div style="margin-top:3px;"><span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;" title="Specific Car Type">Car: ${escapeHtml(String(lp.default_car_type).toUpperCase())}</span></div>` : '';
+                  row.cells[5].innerHTML = `<span style="font-size:11px; color:#64748b;">+₹${Number(lp.extra_km_rate).toLocaleString('en-IN')}/km &bull; +₹${Number(lp.extra_hour_rate).toLocaleString('en-IN')}/hr</span>${pkgCarBadge}`;
+                  const badge = document.getElementById(`local-pkg-status-badge-${lp.id}`);
+                  if (badge) {
+                    badge.className = `admin-badge ${lp.is_active ? 'badge-success' : 'badge-danger'}`;
+                    badge.textContent = lp.is_active ? 'Active' : 'Inactive';
+                  }
                 }
               });
               if (typeof refreshLocalPackageOptions === 'function') refreshLocalPackageOptions(data.packages);
