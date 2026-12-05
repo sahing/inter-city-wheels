@@ -103,6 +103,36 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Modular Map & Routing Gateway (DB Cache First, Provider Fallback)
+    |--------------------------------------------------------------------------
+    */
+
+    'maps' => [
+        'primary_provider' => env('MAP_PRIMARY_PROVIDER', 'osm'),
+        'fallback_provider' => env('MAP_FALLBACK_PROVIDER', 'osm'),
+        'cache_first' => (bool) env('MAP_CACHE_FIRST', true),
+        'log_cache_hits' => (bool) env('MAP_LOG_CACHE_HITS', true),
+    ],
+
+    'mapbox' => [
+        'enabled' => (bool) env('MAPBOX_ENABLED', false),
+        'access_token' => env('MAPBOX_ACCESS_TOKEN', ''),
+        'base_url' => env('MAPBOX_BASE_URL', 'https://api.mapbox.com'),
+        'country_codes' => env('MAPBOX_COUNTRY_CODES', 'in'),
+        'profile' => env('MAPBOX_PROFILE', 'driving'),
+        'timeout' => (float) env('MAPBOX_TIMEOUT', 4.0),
+    ],
+
+    'google_maps' => [
+        'enabled' => (bool) env('GOOGLE_MAPS_ENABLED', false),
+        'api_key' => env('GOOGLE_MAPS_API_KEY', ''),
+        'base_url' => env('GOOGLE_MAPS_BASE_URL', 'https://maps.googleapis.com'),
+        'country_codes' => env('GOOGLE_MAPS_COUNTRY_CODES', 'in'),
+        'timeout' => (float) env('GOOGLE_MAPS_TIMEOUT', 4.0),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Network IP Geolocation (approximate initial pickup detection)
     |--------------------------------------------------------------------------
     */

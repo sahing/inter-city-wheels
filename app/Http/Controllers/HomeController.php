@@ -82,6 +82,16 @@ class HomeController extends Controller
         $adminDueSettlements = collect();
         $adminEmailLogs = collect();
         $adminEmailLogStats = ['total' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0];
+        $adminMapLogs = collect();
+        $adminMapLogStats = [
+            'total' => 0,
+            'cache_hits' => 0,
+            'billable_calls' => 0,
+            'failed' => 0,
+            'cache_hit_rate' => 0,
+            'avg_latency_ms' => 0,
+            'by_provider' => [],
+        ];
         $referralSummary = null;
         $referralSettings = \App\Models\PlatformSetting::referralSettings();
 
@@ -143,6 +153,29 @@ class HomeController extends Controller
                     'skipped' => EmailLog::where('status', EmailLog::STATUS_SKIPPED)->count(),
                 ];
             }
+            if (\Illuminate\Support\Facades\Schema::hasTable('map_api_logs')) {
+                $adminMapLogs = \App\Models\MapApiLog::orderByDesc('id')->limit(25)->get();
+                $totalMap = \App\Models\MapApiLog::count();
+                $cacheHitsMap = \App\Models\MapApiLog::where('cache_hit', true)->count();
+                $billableMap = \App\Models\MapApiLog::where('is_billable', true)->count();
+                $failedMap = \App\Models\MapApiLog::where('status', \App\Models\MapApiLog::STATUS_FAILED)->count();
+                $avgLatencyMap = (int) round((float) (\App\Models\MapApiLog::where('is_billable', true)->whereNotNull('latency_ms')->avg('latency_ms') ?? 0));
+                $byProviderMap = \App\Models\MapApiLog::query()
+                    ->where('is_billable', true)
+                    ->selectRaw('provider, COUNT(*) as calls')
+                    ->groupBy('provider')
+                    ->pluck('calls', 'provider')
+                    ->all();
+                $adminMapLogStats = [
+                    'total' => $totalMap,
+                    'cache_hits' => $cacheHitsMap,
+                    'billable_calls' => $billableMap,
+                    'failed' => $failedMap,
+                    'cache_hit_rate' => $totalMap > 0 ? (int) round(($cacheHitsMap / $totalMap) * 100) : 0,
+                    'avg_latency_ms' => $avgLatencyMap,
+                    'by_provider' => $byProviderMap,
+                ];
+            }
             $driverProfile = Driver::first();
             if ($driverProfile) {
                 $driverMyVehicles = DriverVehicle::where('driver_id', $driverProfile->id)->latest()->get();
@@ -193,6 +226,8 @@ class HomeController extends Controller
             'adminDueSettlements',
             'adminEmailLogs',
             'adminEmailLogStats',
+            'adminMapLogs',
+            'adminMapLogStats',
             'localPackages',
             'airportHubs',
             'allCarTypes',

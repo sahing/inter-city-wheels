@@ -774,9 +774,133 @@ class PlatformSetting extends Model
     }
 
     /**
-     * Load all platform settings exposed to the admin & customer UI.
+     * Default modular map provider & DB cache configuration.
      *
      * @return array<string, string>
+     */
+    public static function mapDefaults(): array
+    {
+        return [
+            'map_primary_provider' => (string) (config('services.maps.primary_provider', 'osm') ?: 'osm'),
+            'map_fallback_provider' => (string) (config('services.maps.fallback_provider', 'osm') ?: 'osm'),
+            'map_provider_routing_mode' => 'priority_fallback',
+            'map_db_cache_enabled' => config('services.maps.cache_first', true) ? '1' : '0',
+            'map_route_ttl_days' => (string) max(0, (int) config('services.osm.route_ttl_days', 30)),
+            'map_place_ttl_days' => (string) max(0, (int) config('services.osm.place_ttl_days', 90)),
+            'map_log_cache_hits' => config('services.maps.log_cache_hits', true) ? '1' : '0',
+            'map_key_rotation_mode' => 'time_window',
+            'map_key_rotation_interval_minutes' => '60',
+            'map_key_cooldown_minutes' => '15',
+            'osm_enabled' => config('services.osm.enabled', true) ? '1' : '0',
+            'mapbox_enabled' => config('services.mapbox.enabled', false) ? '1' : '0',
+            'mapbox_profile' => (string) (config('services.mapbox.profile', 'driving') ?: 'driving'),
+            'google_maps_enabled' => config('services.google_maps.enabled', false) ? '1' : '0',
+        ];
+    }
+
+    /**
+     * Admin-safe map configuration (never exposes raw API keys/tokens).
+     *
+     * @return array<string, mixed>
+     */
+    public static function mapSettings(): array
+    {
+        $defaults = static::mapDefaults();
+        try {
+            $stored = static::whereIn('key', array_keys($defaults))->pluck('value', 'key')->all();
+        } catch (\Throwable) {
+            $stored = [];
+        }
+
+        $resolved = [];
+        foreach ($defaults as $key => $default) {
+            $val = $stored[$key] ?? null;
+            $resolved[$key] = ($val !== null && $val !== '') ? (string) $val : $default;
+        }
+
+        $poolMgr = new \App\Services\Maps\ApiKeyPoolManager;
+        $mapboxPool = $poolMgr->safePoolSummary('mapbox');
+        $googlePool = $poolMgr->safePoolSummary('google');
+
+        $mapboxToken = static::mapboxAccessToken();
+        $googleKey = static::googleMapsApiKey();
+
+        $resolved['mapbox_token_configured'] = ($mapboxToken !== '' || count($mapboxPool) > 0) ? '1' : '0';
+        $resolved['mapbox_token_preview'] = $mapboxToken !== ''
+            ? static::maskSecret($mapboxToken)
+            : ($mapboxPool[0]['masked'] ?? '');
+        $resolved['mapbox_key_pool'] = $mapboxPool;
+
+        $resolved['google_maps_key_configured'] = ($googleKey !== '' || count($googlePool) > 0) ? '1' : '0';
+        $resolved['google_maps_key_preview'] = $googleKey !== ''
+            ? static::maskSecret($googleKey)
+            : ($googlePool[0]['masked'] ?? '');
+        $resolved['google_key_pool'] = $googlePool;
+
+        return $resolved;
+    }
+
+    /**
+     * Server-only Mapbox access token. Never serialize to public views.
+     */
+    public static function mapboxAccessToken(): string
+    {
+        try {
+            $stored = trim((string) (static::get('mapbox_access_token', '') ?? ''));
+            if ($stored !== '') {
+                return $stored;
+            }
+        } catch (\Throwable) {
+        }
+
+        return trim((string) (config('services.mapbox.access_token') ?? ''));
+    }
+
+    /**
+     * Server-only Google Maps API key. Never serialize to public views.
+     */
+    public static function googleMapsApiKey(): string
+    {
+        try {
+            $stored = trim((string) (static::get('google_maps_api_key', '') ?? ''));
+            if ($stored !== '') {
+                return $stored;
+            }
+        } catch (\Throwable) {
+        }
+
+        return trim((string) (config('services.google_maps.api_key') ?? ''));
+    }
+
+    /**
+     * Safe setting lookup that tolerates missing platform_settings table during isolated unit/schema tests.
+     */
+    public static function safeGet(string $key, ?string $default = null): ?string
+    {
+        try {
+            return static::get($key, $default);
+        } catch (\Throwable) {
+            return $default;
+        }
+    }
+
+    private static function maskSecret(string $secret): string
+    {
+        $len = strlen($secret);
+        if ($len === 0) {
+            return '';
+        }
+        if ($len <= 8) {
+            return str_repeat('•', $len);
+        }
+
+        return substr($secret, 0, 6).'••••'.substr($secret, -4);
+    }
+
+    /**
+     * Load all platform settings exposed to the admin & customer UI.
+     *
+     * @return array<string, mixed>
      */
     public static function allAdminSettings(): array
     {
@@ -794,6 +918,6 @@ class PlatformSetting extends Model
             'clerk_login_enabled' => static::get('clerk_login_enabled', '0') ?? '0',
             'clerk_publishable_key' => static::get('clerk_publishable_key', '') ?? (config('services.clerk.publishable_key') ?? ''),
             'clerk_secret_configured' => $clerkSecretSet,
-        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings(), static::referralSettings());
+        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings(), static::referralSettings(), static::mapSettings());
     }
 }

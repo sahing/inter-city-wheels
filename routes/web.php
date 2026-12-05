@@ -434,6 +434,14 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'emailLogs'])->name('api.admin.settings.emailLogs');
     Route::post('/admin/settings/email/logs/{id}/resend', [PlatformSettingAdminController::class, 'resendEmailLog'])->name('api.admin.settings.emailLogsResend');
     Route::delete('/admin/settings/email/logs', [PlatformSettingAdminController::class, 'clearEmailLogs'])->name('api.admin.settings.emailLogsClear');
+    Route::post('/admin/settings/maps', [PlatformSettingAdminController::class, 'updateMapSettings'])->name('api.admin.settings.maps');
+    Route::post('/admin/settings/maps/keys', [PlatformSettingAdminController::class, 'addMapProviderKeys'])->name('api.admin.settings.mapKeysAdd');
+    Route::post('/admin/settings/maps/keys/{provider}/{keyId}/toggle', [PlatformSettingAdminController::class, 'toggleMapProviderKey'])->name('api.admin.settings.mapKeysToggle');
+    Route::post('/admin/settings/maps/keys/{provider}/{keyId}/reset', [PlatformSettingAdminController::class, 'resetMapProviderKeyCooldown'])->name('api.admin.settings.mapKeysReset');
+    Route::delete('/admin/settings/maps/keys/{provider}/{keyId}', [PlatformSettingAdminController::class, 'deleteMapProviderKey'])->name('api.admin.settings.mapKeysDelete');
+    Route::post('/admin/settings/maps/test', [PlatformSettingAdminController::class, 'testMapProvider'])->name('api.admin.settings.mapsTest');
+    Route::get('/admin/settings/maps/logs', [PlatformSettingAdminController::class, 'mapApiLogs'])->name('api.admin.settings.mapLogs');
+    Route::delete('/admin/settings/maps/logs', [PlatformSettingAdminController::class, 'clearMapApiLogs'])->name('api.admin.settings.mapLogsClear');
     Route::post('/admin/users/{id}/verify-email', [UserAdminController::class, 'toggleEmailVerification'])->name('api.admin.users.verifyEmail');
 
     // Driver Bidding Marketplace

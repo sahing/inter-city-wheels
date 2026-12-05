@@ -13,6 +13,7 @@ use App\Models\LocalPackage;
 use App\Models\PlatformSetting;
 use App\Models\RouteFare;
 use App\Models\SeatLayout;
+use App\Services\Maps\MapGateway;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
@@ -63,16 +64,16 @@ class FareCalculatorService
     /** Airport trips that cannot be measured fall back to this toll. */
     public const AIRPORT_TOLL = 120.0;
 
-    /** OpenStreetMap access (Nominatim geocoding, OSRM distances). */
-    private readonly OsmGeoService $osm;
+    /** Modular map & routing gateway (DB cache first, then Mapbox / OSM / Google). */
+    private readonly MapGateway $maps;
 
     private ?bool $hasBookingTypeRatesTable = null;
 
     private ?bool $hasPriceFieldColumns = null;
 
-    public function __construct(?OsmGeoService $osm = null)
+    public function __construct(?OsmGeoService $osm = null, ?MapGateway $maps = null)
     {
-        $this->osm = $osm ?? new OsmGeoService;
+        $this->maps = $maps ?? new MapGateway;
     }
 
     /**
@@ -96,6 +97,21 @@ class FareCalculatorService
 
         if ($tripType === 'local') {
             $package = $this->resolveLocalPackage($input['local_package'] ?? null, $cleanFrom);
+            $pkgDefaultCity = $package->defaultCityName();
+            if ($cleanFrom === '' && $pkgDefaultCity !== null) {
+                $cleanFrom = $pkgDefaultCity;
+            }
+
+            $defaultDropCity = $pkgDefaultCity ?? $cleanFrom;
+            if (
+                $cleanTo === ''
+                || strtolower($cleanTo) === 'destination'
+                || strtolower($cleanTo) === 'local'
+                || ($cleanFrom !== '' && strtolower($cleanTo) === strtolower($cleanFrom.' local'))
+            ) {
+                $cleanTo = $defaultDropCity;
+            }
+
             $localStops = $this->normalizeLocalStops($input['local_stops'] ?? []);
             $measuredStopsKm = $this->measureLocalStopsDistanceKm(
                 $localStops,
@@ -1207,20 +1223,26 @@ class FareCalculatorService
             return null;
         }
 
+        $isGeocodeSource = fn (string $src): bool => str_ends_with($src, '_geocode');
         $source = match (true) {
-            $fromSource === 'osm_geocode' || $toSource === 'osm_geocode' => 'osm_geocode',
+            $isGeocodeSource($fromSource) && $fromSource === $toSource => $fromSource,
+            $isGeocodeSource($fromSource) => $fromSource,
+            $isGeocodeSource($toSource) => $toSource,
             $fromSource === 'coordinates' && $toSource === 'coordinates' => 'coordinates',
             default => 'location_dataset',
         };
 
-        $driving = $this->osm->route($fromLat, $fromLng, $toLat, $toLng, $from, $to);
+        $driving = $this->maps->route($fromLat, $fromLng, $toLat, $toLng, $from, $to);
 
         if ($driving !== null) {
+            $routeSuffix = $this->maps->routeSourceSuffixFor($driving['engine'] ?? null);
+
             return [
                 'distance_km' => (int) $driving['distance_km'],
-                'estimated_time' => $this->osm->formatDuration((int) $driving['duration_min']),
+                'estimated_time' => $this->maps->formatDuration((int) $driving['duration_min']),
                 'base_toll' => (float) round($driving['distance_km'] * 0.92),
-                'source' => $source.'+osrm_route',
+                'source' => $source.'+'.$routeSuffix,
+                'engine' => (string) ($driving['engine'] ?? 'osrm'),
                 'cached' => (bool) ($driving['cached'] ?? false),
                 'from_lat' => (float) $fromLat,
                 'from_lng' => (float) $fromLng,
@@ -1265,10 +1287,14 @@ class FareCalculatorService
             return [(float) $resolved['lat'], (float) $resolved['lng'], 'location_dataset'];
         }
 
-        $geocoded = $this->osm->geocode($name);
+        $geocoded = $this->maps->geocode($name);
 
         if ($geocoded !== null) {
-            return [(float) $geocoded['lat'], (float) $geocoded['lng'], 'osm_geocode'];
+            return [
+                (float) $geocoded['lat'],
+                (float) $geocoded['lng'],
+                $this->maps->geocodeSourceFor($geocoded['source_provider'] ?? null),
+            ];
         }
 
         return [null, null, 'unresolved'];

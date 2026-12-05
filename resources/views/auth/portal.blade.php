@@ -4,8 +4,8 @@
 @php
     $portalMeta = match($portalRole) {
         'driver' => [
-            'title' => 'Driver Partner Portal',
-            'subtitle' => 'Sign in or register your chauffeur & vehicle profile',
+            'title' => 'Driver Partner',
+            'subtitle' => 'Sign in or register profile',
             'badge' => 'DRIVER PARTNER',
             'icon' => '👨🏽‍✈️',
             'loginAction' => route('driver.login'),
@@ -73,7 +73,7 @@
                 <div class="alternate-auth-section" style="margin-top:0; margin-bottom:12px;">
                     <div class="alternate-auth-buttons">
                         <button type="button" class="btn-alternate-auth btn-firebase-google" onclick="portalAlternateLogin('firebase')" style="padding:9px 12px; font-weight:700;">
-                            <span>Firebase ID / Google</span>
+                            <span>Google</span>
                         </button>
                         <button type="button" class="btn-alternate-auth btn-clerk-auth" onclick="portalAlternateLogin('clerk')" style="padding:9px 12px; font-weight:700;">
                             <span>Clerk Auth</span>

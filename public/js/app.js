@@ -829,9 +829,12 @@ function readRawRouteSnapshot() {
   let airportDirection = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
 
   if (tripType === 'local') {
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
     const fMeta = snapValCoords('rental-local-city');
-    from = fMeta.value;
-    to = from;
+    const firstStopVal = (document.getElementById('rental-local-first-stop')?.value || '').trim();
+    from = fMeta.value || pkgCity;
+    to = firstStopVal || pkgCity || from;
     fromLat = fMeta.lat;
     fromLng = fMeta.lng;
   } else if (tripType === 'roundtrip') {
@@ -1096,7 +1099,10 @@ window.switchRentalTab = function (type, options = {}) {
 
   if (type === 'local') {
     if (typeof window.refreshLocalPackageOptions === 'function') {
-      window.refreshLocalPackageOptions(null, { skipRouteStats: true });
+      window.refreshLocalPackageOptions(null, { skipRouteStats: true, skipDefaultDropSync: true });
+    }
+    if (typeof window.syncLocalDropDefaultFromContext === 'function') {
+      window.syncLocalDropDefaultFromContext();
     }
     if (typeof window.fetchActiveLocalPackages === 'function') {
       window.fetchActiveLocalPackages({ skipRouteStats: Boolean(options.skipRouteStats) });
@@ -1279,13 +1285,16 @@ window.applySearchQueryFromUrl = function () {
     const pkgEl = document.getElementById('rental-local-package');
     if (pkgEl) {
       if (typeof window.refreshLocalPackageOptions === 'function') {
-        window.refreshLocalPackageOptions(null, { city: pickup || drop || '', preserveValue: rawPkg, skipRouteStats: true });
+        window.refreshLocalPackageOptions(null, { city: pickup || drop || '', preserveValue: rawPkg, skipRouteStats: true, skipDefaultDropSync: true });
       }
       const match = Array.from(pkgEl.options || []).find(o => o.value.toLowerCase() === rawPkg.toLowerCase());
       if (match) pkgEl.value = match.value;
     }
   } else if (mappedType === 'local' && typeof window.refreshLocalPackageOptions === 'function') {
-    window.refreshLocalPackageOptions(null, { city: pickup || drop || '', skipRouteStats: true });
+    window.refreshLocalPackageOptions(null, { city: pickup || drop || '', skipRouteStats: true, skipDefaultDropSync: true });
+  }
+  if (mappedType === 'local' && typeof window.syncLocalDropDefaultFromContext === 'function') {
+    window.syncLocalDropDefaultFromContext({ forceCityFromPackage: !pickup && !drop });
   }
   if (rawFlight) {
     const flightEl = document.getElementById('rental-airport-flight');
@@ -1355,8 +1364,14 @@ window.handleCityPickerInput = function (inputId, val) {
 
   renderCityPickerDropdown(inputId, val);
 
-  if (inputId === 'rental-local-city' && typeof window.refreshLocalPackageOptions === 'function') {
-    window.refreshLocalPackageOptions(null, { city: val, skipRouteStats: true });
+  if (inputId === 'rental-local-city') {
+    if (typedInput && typedInput.dataset) delete typedInput.dataset.autoSynced;
+    if (typeof window.refreshLocalPackageOptions === 'function') {
+      window.refreshLocalPackageOptions(null, { city: val, skipRouteStats: true });
+    }
+    if (typeof window.syncLocalDropDefaultFromContext === 'function') {
+      window.syncLocalDropDefaultFromContext();
+    }
   }
 
   // Debounced server search: long enough that the geocoder is asked once per
@@ -1510,8 +1525,8 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
         badgeHtml = `<span class="city-picker-item-badge" style="background:#e0f2fe; color:#0284c7;">${l.airport_code}</span>`;
       } else if (l.is_registered || l.badge === 'Registered Hub') {
         badgeHtml = `<span class="city-picker-item-badge" style="background:#dcfce7; color:#15803d; font-size:10px;">Registered Hub</span>`;
-      } else if (l.badge === 'OpenStreetMap') {
-        badgeHtml = `<span class="city-picker-item-badge" style="background:#e0f2fe; color:#0369a1; font-size:10px;">OpenStreetMap</span>`;
+      } else if (l.badge === 'OpenStreetMap' || l.badge === 'Mapbox' || l.badge === 'Google Maps') {
+        badgeHtml = `<span class="city-picker-item-badge" style="background:#e0f2fe; color:#0369a1; font-size:10px;">${escapeLocationHtml(l.badge)}</span>`;
       } else if (l.is_custom || l.badge === 'Desired Location') {
         badgeHtml = `<span class="city-picker-item-badge" style="background:#fef3c7; color:#b45309; font-size:10px;">Desired Location</span>`;
       } else {
@@ -1699,8 +1714,12 @@ window.selectCityFromPicker = function (inputId, cityName, stateName, lat, lng, 
   } else if (inputId === 'rental-to-city') {
     syncRentalToCity(formatted);
   } else if (inputId === 'rental-local-city') {
+    if (input && input.dataset) delete input.dataset.autoSynced;
     if (typeof window.refreshLocalPackageOptions === 'function') {
       window.refreshLocalPackageOptions(null, { city: formatted, skipRouteStats: true });
+    }
+    if (typeof window.syncLocalDropDefaultFromContext === 'function') {
+      window.syncLocalDropDefaultFromContext();
     }
     updateRentalRouteStats();
   } else if (inputId === 'rental-rt-from' || inputId === 'rental-rt-to') {
@@ -2176,6 +2195,17 @@ window.formatLocalPackageOptionLabel = function (lp) {
   return `${title} \u2022 \u20B9${Math.round(fare).toLocaleString('en-IN')}`;
 };
 
+window.getLocalPackageDefaultCity = function (pkgObj) {
+  if (!pkgObj) return '';
+  const raw = String(pkgObj.city || '').trim();
+  const lower = raw.toLowerCase();
+  if (!raw || ['all', 'all cities', 'all city', 'any', 'any city', 'everywhere', '*'].includes(lower)) {
+    return '';
+  }
+  const firstToken = raw.split(/[,/|;]+/).map(t => t.trim()).find(Boolean) || '';
+  return firstToken;
+};
+
 window.getSelectedLocalPackageObject = function () {
   const pkgCode = String(document.getElementById('rental-local-package')?.value || '').trim();
   const list = Array.isArray(window.INITIAL_LOCAL_PACKAGES) ? window.INITIAL_LOCAL_PACKAGES : [];
@@ -2184,6 +2214,52 @@ window.getSelectedLocalPackageObject = function () {
     if (exact) return exact;
   }
   return list.find(p => p && p.is_active !== false && p.is_active !== 0 && p.is_active !== '0') || null;
+};
+
+window.syncLocalDropDefaultFromContext = function (options = {}) {
+  const pkgObj = typeof window.getSelectedLocalPackageObject === 'function'
+    ? window.getSelectedLocalPackageObject()
+    : null;
+  const pkgCity = window.getLocalPackageDefaultCity(pkgObj);
+  const cityInput = document.getElementById('rental-local-city');
+
+  if (cityInput && pkgCity) {
+    const curCity = String(cityInput.value || '').trim();
+    const shouldSyncCity = !curCity
+      || cityInput.dataset?.autoSynced === '1'
+      || (options.forceCityFromPackage && pkgObj && !window.localPackageMatchesConditions(pkgObj, curCity));
+    if (shouldSyncCity) {
+      cityInput.value = pkgCity;
+      if (cityInput.dataset) cityInput.dataset.autoSynced = '1';
+      const cityKey = pkgCity.split(',')[0].trim().toLowerCase();
+      const slugKey = cityKey.replace(/[^a-z0-9]/g, '');
+      const coords = CITY_DATABASE[cityKey] || CITY_DATABASE[slugKey] || null;
+      if (coords && Number.isFinite(Number(coords.lat)) && Number.isFinite(Number(coords.lng))) {
+        cityInput.dataset.lat = String(coords.lat);
+        cityInput.dataset.lng = String(coords.lng);
+      } else if (cityInput.dataset) {
+        delete cityInput.dataset.lat;
+        delete cityInput.dataset.lng;
+      }
+    }
+  }
+
+  const activeCityShort = String(cityInput?.value || '').split(',')[0].trim();
+  const defaultDrop = pkgCity || activeCityShort;
+  const firstStopEl = document.getElementById('rental-local-first-stop');
+  const hasExplicitStops = Array.isArray(state.cab.localStops) && state.cab.localStops.length > 0;
+
+  if (firstStopEl && !hasExplicitStops) {
+    const curStop = String(firstStopEl.value || '').trim();
+    const isAuto = firstStopEl.dataset?.autoSynced === '1';
+    if (defaultDrop && (!curStop || isAuto)) {
+      firstStopEl.value = defaultDrop;
+      if (firstStopEl.dataset) firstStopEl.dataset.autoSynced = '1';
+    } else if (!defaultDrop && isAuto) {
+      firstStopEl.value = '';
+      if (firstStopEl.dataset) delete firstStopEl.dataset.autoSynced;
+    }
+  }
 };
 
 function computeLocalPackageFallbackFare(pkgObj, fleetKey) {
@@ -2290,6 +2366,10 @@ window.refreshLocalPackageOptions = function (packagesList = null, options = {})
     pkgSelect.value = String(chosen.package_code || '');
   }
 
+  if (state.cab.tripType === 'local' && !options.skipDefaultDropSync && typeof window.syncLocalDropDefaultFromContext === 'function') {
+    window.syncLocalDropDefaultFromContext();
+  }
+
   if (state.cab.tripType === 'local' && !options.skipRouteStats && typeof isCabRouteLocked === 'function' && !isCabRouteLocked() && prevValue !== pkgSelect.value) {
     updateRentalRouteStats();
   }
@@ -2326,6 +2406,9 @@ window.onLocalPackageChange = function () {
     restoreLockedRouteInputsFromState();
     notifyCabRouteLocked();
     return;
+  }
+  if (typeof window.syncLocalDropDefaultFromContext === 'function') {
+    window.syncLocalDropDefaultFromContext({ forceCityFromPackage: true });
   }
   updateRentalRouteStats();
 };
@@ -2551,8 +2634,12 @@ function updateRentalRouteStats() {
     state.cab.fromCity = from;
     state.cab.toCity = to;
   } else if (state.cab.tripType === 'local') {
-    from = document.getElementById('rental-local-city')?.value?.split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '') || '';
-    to = from ? `${from}_local` : '';
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
+    const rawCity = (document.getElementById('rental-local-city')?.value || pkgCity || '').split(',')[0].trim();
+    const rawDrop = (document.getElementById('rental-local-first-stop')?.value || pkgCity || rawCity).split(',')[0].trim();
+    from = rawCity.toLowerCase().replace(/[^a-z0-9]/g, '');
+    to = (rawDrop || rawCity).toLowerCase().replace(/[^a-z0-9]/g, '');
     state.cab.fromCity = from;
     state.cab.toCity = to;
   } else if (state.cab.tripType === 'airport') {
@@ -2605,9 +2692,8 @@ function updateRentalRouteStats() {
   const reverseKey = `${to}-${from}`;
   const reverseAliasKey = `${ALIAS_MAP[to] || to}-${ALIAS_MAP[from] || from}`;
 
-  let route = ROUTE_MATRIX[routeKey] || ROUTE_MATRIX[aliasKey] || ROUTE_MATRIX[reverseKey] || ROUTE_MATRIX[reverseAliasKey];
-
-  if (!route && state.cab.tripType === 'local' && from) {
+  let route = null;
+  if (state.cab.tripType === 'local') {
     const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
     if (pkgObj) {
       route = {
@@ -2616,6 +2702,8 @@ function updateRentalRouteStats() {
         toll: 0
       };
     }
+  } else {
+    route = ROUTE_MATRIX[routeKey] || ROUTE_MATRIX[aliasKey] || ROUTE_MATRIX[reverseKey] || ROUTE_MATRIX[reverseAliasKey];
   }
 
   if (!route) {
@@ -2677,8 +2765,10 @@ function cabQuoteParams() {
   let to = '';
 
   if (tripType === 'local') {
-    from = snap.fromText || '';
-    to = from;
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
+    from = snap.fromText || pkgCity || '';
+    to = snap.toText || pkgCity || from;
     params.set('local_package', snap.localPackage || '8_80');
     const localStops = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [], coords: [] };
     localStops.labels.forEach(stop => params.append('local_stops[]', stop));
@@ -3064,6 +3154,9 @@ window.exploreCabs = function () {
       return;
     }
   } else if (tripType === 'local') {
+    if (typeof window.syncLocalDropDefaultFromContext === 'function') {
+      window.syncLocalDropDefaultFromContext();
+    }
     const localCity = document.getElementById('rental-local-city')?.value.trim();
     if (!localCity) {
       showToast('Please select a City for Local Rental.', 'warning');
@@ -3279,8 +3372,14 @@ window.selectRentalVehicle = function (fleetKey) {
     fromVal = snap.fromText || document.getElementById('rental-rt-from')?.value?.trim() || '';
     toVal = snap.toText || document.getElementById('rental-rt-to')?.value?.trim() || '';
   } else if (state.cab.tripType === 'local') {
-    fromVal = snap.fromText || document.getElementById('rental-local-city')?.value?.trim() || '';
-    toVal = fromVal ? `${fromVal} Local Sightseeing` : '';
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
+    const localStopsPayload = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [] };
+    fromVal = snap.fromText || document.getElementById('rental-local-city')?.value?.trim() || pkgCity || '';
+    const defaultDrop = pkgCity || fromVal.split(',')[0].trim();
+    toVal = localStopsPayload.labels.length > 0
+      ? localStopsPayload.labels[localStopsPayload.labels.length - 1]
+      : (snap.toText || defaultDrop);
   } else if (state.cab.tripType === 'airport') {
     const dir = snap.airportDirection || document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
     const apt = snap.airportName || document.getElementById('rental-airport-name')?.value?.trim() || '';
@@ -3305,7 +3404,9 @@ window.selectRentalVehicle = function (fleetKey) {
     }
   }
   if (dInput && (!dInput.value.trim() || dInput.dataset.autoSynced === '1') && toVal) {
-    dInput.value = toVal.includes('Sector') || toVal.includes('Bay') || toVal.includes('Terminal') ? toVal : `${toVal} Landmark`;
+    dInput.value = (state.cab.tripType === 'local' || toVal.includes('Sector') || toVal.includes('Bay') || toVal.includes('Terminal'))
+      ? toVal
+      : `${toVal} Landmark`;
     dInput.dataset.autoSynced = '1';
   }
 
@@ -3556,15 +3657,14 @@ function updateRouteRecapTexts() {
       ? `${rtStops.labels.join(' -> ')} -> ${rtTo}`
       : rtTo;
   } else if (state.cab.tripType === 'local') {
-    fromName = document.getElementById('rental-local-city')?.value?.trim() || '';
-    const stopsPayload = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [] };
     const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
-    const pkgRecap = pkgObj
-      ? `${pkgObj.name}${Number(pkgObj.included_km) > 0 && !/\bkm\b/i.test(String(pkgObj.name || '')) ? ` (${pkgObj.included_km} KM)` : ''}`
-      : 'Local Package';
+    const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
+    fromName = document.getElementById('rental-local-city')?.value?.trim() || pkgCity || '';
+    const stopsPayload = typeof window.getLocalStopsPayload === 'function' ? window.getLocalStopsPayload() : { labels: [] };
+    const defaultDrop = pkgCity || fromName.split(',')[0].trim();
     toName = stopsPayload.labels.length > 0
       ? stopsPayload.labels.join(' -> ')
-      : (fromName ? pkgRecap : '');
+      : defaultDrop;
   } else if (state.cab.tripType === 'airport') {
     const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
     const aptName = document.getElementById('rental-airport-name')?.value?.trim() || '';
@@ -3712,10 +3812,13 @@ async function handleConfirmCabBooking() {
     pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : (fromCityName ? `${fromCityName} Central Area` : '');
     dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : (toCityName ? `${toCityName} Center` : '');
   } else if (state.cab.tripType === 'local') {
-    fromCityName = document.getElementById('rental-local-city')?.value.split(',')[0].trim() || '';
-    toCityName = fromCityName ? `${fromCityName} Local` : '';
-    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : (fromCityName ? `${fromCityName} Central` : '');
-    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : (fromCityName ? `${fromCityName} Sightseeing` : '');
+    const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
+    const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
+    fromCityName = document.getElementById('rental-local-city')?.value.split(',')[0].trim() || pkgCity || '';
+    const defaultDropCity = pkgCity || fromCityName;
+    toCityName = defaultDropCity;
+    pickupLoc = (pickupInput && pickupInput.value.trim()) ? pickupInput.value.trim() : fromCityName;
+    dropLoc = (dropInput && dropInput.value.trim()) ? dropInput.value.trim() : defaultDropCity;
   } else if (state.cab.tripType === 'airport') {
     const airportDirection = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
     const airportName = document.getElementById('rental-airport-name')?.value.trim() || '';
@@ -5053,9 +5156,9 @@ function renderFilteredBiddingCards() {
         + '<div class="admin-actions-compact">'
         + (canPlaceHere
           ? '<button type="button" class="btn btn-sm ' + (isExpanded ? 'btn-outline' : 'btn-primary') + ' driver-table-bid-btn" onclick="toggleAuctionBidDrawer(' + auctionId + ')">'
-            + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
-            + '<span>' + actionLabel + '</span>'
-            + '</button>'
+          + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
+          + '<span>' + actionLabel + '</span>'
+          + '</button>'
           : '<span class="admin-badge badge-secondary" style="font-size:10px;">' + (remainingBids === 0 ? 'Limit Reached' : 'Pending KYC') + '</span>')
         + '<button type="button" class="btn-action-icon btn-action-view" onclick="openDriverAuctionDetails(' + auctionId + ')" aria-label="Quick view trip details for ' + auctionEscape(auction.booking_reference) + '" title="Trip Details">'
         + '<span class="material-symbols-outlined" aria-hidden="true">visibility</span>'
@@ -6631,7 +6734,7 @@ window.switchAuthMode = function (mode) {
   if (tabSignIn) tabSignIn.classList.toggle('active', isSignIn);
   if (tabSignUp) tabSignUp.classList.toggle('active', !isSignIn);
 
-  if (title) title.textContent = isSignIn ? 'Portal Sign In' : 'Create Account';
+  if (title) title.textContent = isSignIn ? 'User Sign In' : 'Create Account';
   if (subtitle) subtitle.textContent = isSignIn ? 'Select role & authenticate securely' : 'Sign up for Intercity Wheels cabs & outstation services';
 };
 
@@ -7714,9 +7817,9 @@ window.openAlternateAuthModal = function (provider = 'firebase', role = 'custome
 
   if (provider === 'firebase') {
     if (brandIcon) brandIcon.textContent = '🔥';
-    if (title) title.textContent = 'Firebase ID & Google Sign-In';
+    if (title) title.textContent = ' Google Sign-In';
     if (subtitle) subtitle.textContent = 'Authenticate with your Firebase User ID or Google account';
-    if (providerName) providerName.textContent = 'Firebase ID / Google';
+    if (providerName) providerName.textContent = 'Google';
     if (submitLabel) submitLabel.textContent = `Sign In as ${roleTitle} via Firebase ID`;
     if (envTip) envTip.innerHTML = '💡 <strong>Live Firebase Setup:</strong> Set <code>FIREBASE_API_KEY</code> & <code>FIREBASE_PROJECT_ID</code> in <code>.env</code> to activate native Google popup.';
     if (fbGroup) fbGroup.style.display = 'block';
@@ -11977,9 +12080,14 @@ window.calculateAdminCabRouteDistance = async function () {
     if (d.to_lat != null) document.getElementById('admin-cab-route-to-lat').value = d.to_lat;
     if (d.to_lng != null) document.getElementById('admin-cab-route-to-lng').value = d.to_lng;
 
-    const sourceLabel = String(d.source || '').includes('osrm_route')
-      ? 'OSRM Road API'
-      : (String(d.source || '').includes('osm_geocode') ? 'OSM Geocode + Estimate' : 'Location Matrix API');
+    const srcStr = String(d.source || '');
+    const sourceLabel = srcStr.includes('mapbox_route')
+      ? (d.cached ? 'Mapbox (DB Cached)' : 'Mapbox Directions API')
+      : (srcStr.includes('google_route')
+        ? (d.cached ? 'Google Maps (DB Cached)' : 'Google Maps Directions API')
+        : (srcStr.includes('osrm_route')
+          ? (d.cached ? 'OSRM (DB Cached)' : 'OSRM Road API')
+          : (srcStr.includes('_geocode') ? 'Map Geocode + Estimate' : 'Location Matrix API')));
     window.setCabRouteCalcMode('api', `Calculated via ${sourceLabel} (${d.distance_km} KM)`);
     showToast(`Distance calculated via ${sourceLabel}: ${d.distance_km} KM (${d.estimated_time})`, 'success');
     if (typeof window.refreshAdminCabRouteFarePreview === 'function') {
@@ -14548,435 +14656,435 @@ window.approveDriverVehicle = async function (id) {
   }
 };
 
-      window.rejectDriverVehicle = async function (id) {
-        const reason = prompt('Please specify the reason for rejection (e.g. Invalid RC or expired fitness certificate):', 'Expired commercial taxi fitness certificate');
-        if (!reason) return;
+window.rejectDriverVehicle = async function (id) {
+  const reason = prompt('Please specify the reason for rejection (e.g. Invalid RC or expired fitness certificate):', 'Expired commercial taxi fitness certificate');
+  if (!reason) return;
 
-        try {
-          const res = await fetch(`/api/admin/vehicles/${id}/reject`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken()
-            },
-            body: JSON.stringify({ admin_notes: reason })
-          });
-          const data = await res.json();
-          if (data.success) {
-            showToast(data.message, 'info');
-            updateVehicleRowStatusInDOM(id, 'Rejected', reason);
-          } else {
-            showToast(data.message || 'Failed to reject vehicle.', 'danger');
-          }
-        } catch (err) {
-          showToast('Failed to reject vehicle.', 'warning');
-        }
+  try {
+    const res = await fetch(`/api/admin/vehicles/${id}/reject`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      },
+      body: JSON.stringify({ admin_notes: reason })
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast(data.message, 'info');
+      updateVehicleRowStatusInDOM(id, 'Rejected', reason);
+    } else {
+      showToast(data.message || 'Failed to reject vehicle.', 'danger');
+    }
+  } catch (err) {
+    showToast('Failed to reject vehicle.', 'warning');
+  }
+};
+
+window.deleteVehicle = async function (id) {
+  if (!confirm('Are you sure you want to permanently delete this vehicle record?')) return;
+  try {
+    const res = await fetch(`/api/admin/vehicles/${id}`, {
+      method: 'DELETE',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      }
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast(data.message, 'success');
+      const row = document.getElementById(`admin-veh-row-${id}`);
+      if (row) row.remove();
+      updateVehiclePendingBadgeInDOM();
+    } else {
+      showToast(data.message || 'Failed to delete vehicle.', 'danger');
+    }
+  } catch (err) {
+    showToast('Failed to delete vehicle.', 'warning');
+  }
+};
+
+window.deleteVehicleFromModal = function () {
+  if (window.currentEditingVehicleId) {
+    closeModal('admin-vehicle-modal');
+    deleteVehicle(window.currentEditingVehicleId);
+  }
+};
+
+window.handleLocationSearch = function (query) {
+  const q = (query || '').toLowerCase().trim();
+  const rows = document.querySelectorAll('#admin-locations-tbody tr');
+  rows.forEach(row => {
+    const searchData = row.getAttribute('data-search') || row.innerText || '';
+    if (!q || searchData.toLowerCase().includes(q)) {
+      row.style.display = '';
+    } else {
+      row.style.display = 'none';
+    }
+  });
+
+  if (typeof window.renderAdminTablePagination === 'function') {
+    window.renderAdminTablePagination('admin-locations', true);
+  }
+};
+
+window.openTicketModal = async function (reference) {
+  let b = null;
+  try {
+    // Fetch live booking record first so newly allotted chauffeur contact & status are always current.
+    const phone = window.CURRENT_USER && window.CURRENT_USER.phone ? window.CURRENT_USER.phone : '';
+    const withPhone = phone ? `?phone=${encodeURIComponent(phone)}` : '';
+
+    let res = await fetch(`/api/bookings/${encodeURIComponent(reference)}${withPhone}`);
+    let data = await res.json().catch(() => ({}));
+
+    if ((!res.ok || !data.success) && phone) {
+      res = await fetch(`/api/bookings/${encodeURIComponent(reference)}`);
+      data = await res.json().catch(() => ({}));
+    }
+
+    if (data && data.success && data.booking) {
+      const dbBooking = data.booking;
+      b = {
+        id: dbBooking.booking_reference,
+        route: dbBooking.route_summary || '',
+        operator: dbBooking.driver
+          ? `${dbBooking.driver.name} (${dbBooking.driver.vehicle_model || 'Cab'})`
+          : (dbBooking.service_type === 'bus' ? 'Intercity Sleeper Bus' : 'Intercity Verified Cab'),
+        berths: Array.isArray(dbBooking.selected_units) && dbBooking.selected_units.length
+          ? dbBooking.selected_units
+          : ['Private Cab'],
+        driver: dbBooking.driver || null,
+        customer_name: dbBooking.customer_name || '',
+        customer_phone: dbBooking.customer_phone || '',
+        amount: Number(dbBooking.total_amount || 0),
+        otp: dbBooking.start_otp || '----'
       };
+    }
+  } catch (err) {
+    console.error('Failed to fetch ticket info:', err);
+  }
 
-      window.deleteVehicle = async function (id) {
-        if (!confirm('Are you sure you want to permanently delete this vehicle record?')) return;
-        try {
-          const res = await fetch(`/api/admin/vehicles/${id}`, {
-            method: 'DELETE',
-            headers: {
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken()
-            }
-          });
-          const data = await res.json();
-          if (data.success) {
-            showToast(data.message, 'success');
-            const row = document.getElementById(`admin-veh-row-${id}`);
-            if (row) row.remove();
-            updateVehiclePendingBadgeInDOM();
-          } else {
-            showToast(data.message || 'Failed to delete vehicle.', 'danger');
-          }
-        } catch (err) {
-          showToast('Failed to delete vehicle.', 'warning');
-        }
-      };
+  if (!b) {
+    b = (state.bookings || []).find(item => item.id === reference || item.booking_reference === reference) || null;
+  }
 
-      window.deleteVehicleFromModal = function () {
-        if (window.currentEditingVehicleId) {
-          closeModal('admin-vehicle-modal');
-          deleteVehicle(window.currentEditingVehicleId);
-        }
-      };
+  if (b) {
+    showTicketModal(b);
+  } else {
+    showToast('Booking ticket details not found.', 'warning');
+  }
+};
 
-      window.handleLocationSearch = function (query) {
-        const q = (query || '').toLowerCase().trim();
-        const rows = document.querySelectorAll('#admin-locations-tbody tr');
-        rows.forEach(row => {
-          const searchData = row.getAttribute('data-search') || row.innerText || '';
-          if (!q || searchData.toLowerCase().includes(q)) {
-            row.style.display = '';
-          } else {
-            row.style.display = 'none';
-          }
-        });
+window.updatePolicyPreview = function () {
+  const privUrl = document.getElementById('setting-privacy-url')?.value.trim() || '/privacy-policy';
+  const termsUrl = document.getElementById('setting-terms-url')?.value.trim() || '/terms-conditions';
 
-        if (typeof window.renderAdminTablePagination === 'function') {
-          window.renderAdminTablePagination('admin-locations', true);
-        }
-      };
+  const privPreview = document.getElementById('preview-link-privacy');
+  const termsPreview = document.getElementById('preview-link-terms');
+  if (privPreview) privPreview.href = privUrl;
+  if (termsPreview) termsPreview.href = termsUrl;
 
-      window.openTicketModal = async function (reference) {
-        let b = null;
-        try {
-          // Fetch live booking record first so newly allotted chauffeur contact & status are always current.
-          const phone = window.CURRENT_USER && window.CURRENT_USER.phone ? window.CURRENT_USER.phone : '';
-          const withPhone = phone ? `?phone=${encodeURIComponent(phone)}` : '';
+  const loginPriv = document.getElementById('login-link-privacy');
+  const loginTerms = document.getElementById('login-link-terms');
+  if (loginPriv) loginPriv.href = privUrl;
+  if (loginTerms) loginTerms.href = termsUrl;
+};
 
-          let res = await fetch(`/api/bookings/${encodeURIComponent(reference)}${withPhone}`);
-          let data = await res.json().catch(() => ({}));
+window.saveAdminPolicyUrls = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
 
-          if ((!res.ok || !data.success) && phone) {
-            res = await fetch(`/api/bookings/${encodeURIComponent(reference)}`);
-            data = await res.json().catch(() => ({}));
-          }
+  const privUrl = document.getElementById('setting-privacy-url')?.value.trim() || '/privacy-policy';
+  const termsUrl = document.getElementById('setting-terms-url')?.value.trim() || '/terms-conditions';
 
-          if (data && data.success && data.booking) {
-            const dbBooking = data.booking;
-            b = {
-              id: dbBooking.booking_reference,
-              route: dbBooking.route_summary || '',
-              operator: dbBooking.driver
-                ? `${dbBooking.driver.name} (${dbBooking.driver.vehicle_model || 'Cab'})`
-                : (dbBooking.service_type === 'bus' ? 'Intercity Sleeper Bus' : 'Intercity Verified Cab'),
-              berths: Array.isArray(dbBooking.selected_units) && dbBooking.selected_units.length
-                ? dbBooking.selected_units
-                : ['Private Cab'],
-              driver: dbBooking.driver || null,
-              customer_name: dbBooking.customer_name || '',
-              customer_phone: dbBooking.customer_phone || '',
-              amount: Number(dbBooking.total_amount || 0),
-              otp: dbBooking.start_otp || '----'
-            };
-          }
-        } catch (err) {
-          console.error('Failed to fetch ticket info:', err);
-        }
+  try {
+    const res = await fetch('/api/admin/settings/policy-urls', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      },
+      body: JSON.stringify({
+        privacy_policy_url: privUrl,
+        terms_conditions_url: termsUrl
+      })
+    });
 
-        if (!b) {
-          b = (state.bookings || []).find(item => item.id === reference || item.booking_reference === reference) || null;
-        }
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Legal & Policy URLs updated successfully!', 'success');
+      updatePolicyPreview();
+    } else {
+      showToast(data.message || 'Failed to update policy URLs.', 'danger');
+    }
+  } catch (err) {
+    console.error('Save policy error:', err);
+    showToast('Network error while saving policy URLs.', 'warning');
+  }
+};
 
-        if (b) {
-          showTicketModal(b);
-        } else {
-          showToast('Booking ticket details not found.', 'warning');
-        }
-      };
+window.saveAdminLegalPages = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
 
-      window.updatePolicyPreview = function () {
-        const privUrl = document.getElementById('setting-privacy-url')?.value.trim() || '/privacy-policy';
-        const termsUrl = document.getElementById('setting-terms-url')?.value.trim() || '/terms-conditions';
+  const payload = {
+    privacy_policy_title: document.getElementById('setting-privacy-title')?.value.trim() || '',
+    privacy_policy_updated_at: document.getElementById('setting-privacy-updated')?.value.trim() || '',
+    privacy_policy_body: document.getElementById('setting-privacy-body')?.value.trim() || '',
+    terms_conditions_title: document.getElementById('setting-terms-title')?.value.trim() || '',
+    terms_conditions_updated_at: document.getElementById('setting-terms-updated')?.value.trim() || '',
+    terms_conditions_body: document.getElementById('setting-terms-body')?.value.trim() || '',
+    about_us_title: document.getElementById('setting-about-title')?.value.trim() || '',
+    about_us_updated_at: document.getElementById('setting-about-updated')?.value.trim() || '',
+    about_us_body: document.getElementById('setting-about-body')?.value.trim() || '',
+    legal_contact_helpline: document.getElementById('setting-legal-helpline')?.value.trim() || '',
+    legal_contact_email: document.getElementById('setting-legal-email')?.value.trim() || '',
+  };
 
-        const privPreview = document.getElementById('preview-link-privacy');
-        const termsPreview = document.getElementById('preview-link-terms');
-        if (privPreview) privPreview.href = privUrl;
-        if (termsPreview) termsPreview.href = termsUrl;
+  try {
+    const res = await fetch('/api/admin/settings/legal-pages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
 
-        const loginPriv = document.getElementById('login-link-privacy');
-        const loginTerms = document.getElementById('login-link-terms');
-        if (loginPriv) loginPriv.href = privUrl;
-        if (loginTerms) loginTerms.href = termsUrl;
-      };
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      showToast(data.message || 'Privacy Policy & Terms content updated!', 'success');
+    } else {
+      showToast(data.message || 'Failed to save legal pages.', 'danger');
+    }
+  } catch (err) {
+    console.error('saveAdminLegalPages', err);
+    showToast('Network error while saving legal pages.', 'warning');
+  }
+};
 
-      window.saveAdminPolicyUrls = async function (e) {
-        if (e && e.preventDefault) e.preventDefault();
+window.toggleClerkAdminBadge = function () {
+  const checked = Boolean(document.getElementById('setting-clerk-enabled')?.checked);
+  const badge = document.getElementById('setting-clerk-status-badge');
+  if (badge) {
+    badge.className = `badge ${checked ? 'badge-success' : 'badge-secondary'}`;
+    badge.textContent = checked ? 'CLERK ENABLED' : 'HIDDEN FROM LOGIN';
+  }
+};
 
-        const privUrl = document.getElementById('setting-privacy-url')?.value.trim() || '/privacy-policy';
-        const termsUrl = document.getElementById('setting-terms-url')?.value.trim() || '/terms-conditions';
+window.saveAdminClerkAuthSettings = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
 
-        try {
-          const res = await fetch('/api/admin/settings/policy-urls', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken()
-            },
-            body: JSON.stringify({
-              privacy_policy_url: privUrl,
-              terms_conditions_url: termsUrl
-            })
-          });
+  const payload = {
+    clerk_login_enabled: Boolean(document.getElementById('setting-clerk-enabled')?.checked),
+    clerk_publishable_key: document.getElementById('setting-clerk-publishable-key')?.value.trim() || '',
+    clerk_secret_key: document.getElementById('setting-clerk-secret-key')?.value.trim() || '',
+  };
 
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Legal & Policy URLs updated successfully!', 'success');
-            updatePolicyPreview();
-          } else {
-            showToast(data.message || 'Failed to update policy URLs.', 'danger');
-          }
-        } catch (err) {
-          console.error('Save policy error:', err);
-          showToast('Network error while saving policy URLs.', 'warning');
-        }
-      };
+  try {
+    const res = await fetch('/api/admin/settings/clerk-auth', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
 
-      window.saveAdminLegalPages = async function (e) {
-        if (e && e.preventDefault) e.preventDefault();
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const secretInput = document.getElementById('setting-clerk-secret-key');
+      if (secretInput) secretInput.value = '';
+      const hint = document.getElementById('setting-clerk-secret-hint');
+      if (hint && data.settings?.clerk_secret_configured === '1') {
+        hint.textContent = '(Saved — leave blank to keep)';
+        hint.style.color = '#16a34a';
+      }
+      if (window.ALTERNATE_AUTH_CONFIG && window.ALTERNATE_AUTH_CONFIG.clerk) {
+        window.ALTERNATE_AUTH_CONFIG.clerk.enabled = payload.clerk_login_enabled;
+        window.ALTERNATE_AUTH_CONFIG.clerk.publishableKey = payload.clerk_login_enabled ? payload.clerk_publishable_key : '';
+        window.ALTERNATE_AUTH_CONFIG.clerk.is_configured = Boolean(payload.clerk_login_enabled && payload.clerk_publishable_key);
+      }
+      window.toggleClerkAdminBadge();
+      showToast(data.message || 'Clerk auth settings saved!', 'success');
+    } else {
+      showToast(data.message || 'Failed to save Clerk auth settings.', 'warning');
+    }
+  } catch (err) {
+    console.error('saveAdminClerkAuthSettings', err);
+    showToast('Network error while saving Clerk settings.', 'warning');
+  }
+};
 
-        const payload = {
-          privacy_policy_title: document.getElementById('setting-privacy-title')?.value.trim() || '',
-          privacy_policy_updated_at: document.getElementById('setting-privacy-updated')?.value.trim() || '',
-          privacy_policy_body: document.getElementById('setting-privacy-body')?.value.trim() || '',
-          terms_conditions_title: document.getElementById('setting-terms-title')?.value.trim() || '',
-          terms_conditions_updated_at: document.getElementById('setting-terms-updated')?.value.trim() || '',
-          terms_conditions_body: document.getElementById('setting-terms-body')?.value.trim() || '',
-          about_us_title: document.getElementById('setting-about-title')?.value.trim() || '',
-          about_us_updated_at: document.getElementById('setting-about-updated')?.value.trim() || '',
-          about_us_body: document.getElementById('setting-about-body')?.value.trim() || '',
-          legal_contact_helpline: document.getElementById('setting-legal-helpline')?.value.trim() || '',
-          legal_contact_email: document.getElementById('setting-legal-email')?.value.trim() || '',
-        };
+// ===== ADMIN DASHBOARD & TABLE PAGINATION =====
+(function () {
+  const ADMIN_TABLES_CONFIG = {
+    'dashboard-fleet': {
+      tbodyId: 'admin-dashboard-fleet-tbody',
+      barId: 'pag-bar-dashboard-fleet',
+      pageSize: 5,
+      sizes: [5, 10, 25],
+      page: 1,
+    },
+    'dashboard-bookings': {
+      tbodyId: 'admin-recent-bookings-tbody',
+      barId: 'pag-bar-dashboard-bookings',
+      pageSize: 5,
+      sizes: [5, 10, 25],
+      page: 1,
+    },
+    'admin-bookings': {
+      tbodyId: 'admin-bookings-table-tbody',
+      barId: 'pag-bar-admin-bookings',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-biddings': {
+      tbodyId: 'admin-biddings-tbody',
+      barId: 'pag-bar-admin-biddings',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-users': {
+      tbodyId: 'admin-users-table-tbody',
+      barId: 'pag-bar-admin-users',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-fleet': {
+      tbodyId: 'admin-fleet-directory-tbody',
+      barId: 'pag-bar-admin-fleet',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-locations': {
+      tbodyId: 'admin-locations-tbody',
+      barId: 'pag-bar-admin-locations',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-cab-routes': {
+      tbodyId: 'admin-cab-routes-tbody',
+      barId: 'pag-bar-admin-cab-routes',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-berth-routes': {
+      tbodyId: 'admin-berth-routes-tbody',
+      barId: 'pag-bar-admin-berth-routes',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-berths': {
+      tbodyId: 'admin-berths-tbody',
+      barId: 'pag-bar-admin-berths',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+    'admin-vehicles': {
+      tbodyId: 'admin-vehicles-tbody',
+      barId: 'pag-bar-admin-vehicles',
+      pageSize: 10,
+      sizes: [10, 25, 50],
+      page: 1,
+    },
+  };
 
-        try {
-          const res = await fetch('/api/admin/settings/legal-pages', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
+  function getPaginatableRows(tbody) {
+    if (!tbody) return [];
+    return Array.from(tbody.querySelectorAll('tr')).filter(row => {
+      if (row.dataset.emptyRow === '1') return false;
+      if (row.id === 'admin-bookings-empty-row' || row.id === 'admin-bookings-no-results-row' || row.id === 'admin-users-empty-row' || row.id === 'admin-fleet-empty-row') return false;
+      if (row.querySelector('td[colspan]') && tbody.querySelectorAll('tr').length === 1) return false;
+      if (row.style.display === 'none') return false;
+      if (row.classList.contains('table-col-filtered-out')) return false;
+      return true;
+    });
+  }
 
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            showToast(data.message || 'Privacy Policy & Terms content updated!', 'success');
-          } else {
-            showToast(data.message || 'Failed to save legal pages.', 'danger');
-          }
-        } catch (err) {
-          console.error('saveAdminLegalPages', err);
-          showToast('Network error while saving legal pages.', 'warning');
-        }
-      };
+  window.findAdminPaginationKeyByTbody = function (tbodyId) {
+    if (!tbodyId) return null;
+    for (const [k, cfg] of Object.entries(ADMIN_TABLES_CONFIG)) {
+      if (cfg.tbodyId === tbodyId) return k;
+    }
+    return null;
+  };
 
-      window.toggleClerkAdminBadge = function () {
-        const checked = Boolean(document.getElementById('setting-clerk-enabled')?.checked);
-        const badge = document.getElementById('setting-clerk-status-badge');
-        if (badge) {
-          badge.className = `badge ${checked ? 'badge-success' : 'badge-secondary'}`;
-          badge.textContent = checked ? 'CLERK ENABLED' : 'HIDDEN FROM LOGIN';
-        }
-      };
+  function buildPageList(current, total) {
+    if (total <= 7) {
+      return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    const pages = [1];
+    if (current > 3) pages.push('...');
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (current < total - 2) pages.push('...');
+    pages.push(total);
+    return pages;
+  }
 
-      window.saveAdminClerkAuthSettings = async function (e) {
-        if (e && e.preventDefault) e.preventDefault();
+  window.renderAdminTablePagination = function (key, resetPage = false) {
+    const cfg = ADMIN_TABLES_CONFIG[key];
+    if (!cfg) return;
 
-        const payload = {
-          clerk_login_enabled: Boolean(document.getElementById('setting-clerk-enabled')?.checked),
-          clerk_publishable_key: document.getElementById('setting-clerk-publishable-key')?.value.trim() || '',
-          clerk_secret_key: document.getElementById('setting-clerk-secret-key')?.value.trim() || '',
-        };
+    const tbody = document.getElementById(cfg.tbodyId);
+    const bar = document.getElementById(cfg.barId);
+    if (!tbody || !bar) return;
 
-        try {
-          const res = await fetch('/api/admin/settings/clerk-auth', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
+    if (resetPage) cfg.page = 1;
 
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const secretInput = document.getElementById('setting-clerk-secret-key');
-            if (secretInput) secretInput.value = '';
-            const hint = document.getElementById('setting-clerk-secret-hint');
-            if (hint && data.settings?.clerk_secret_configured === '1') {
-              hint.textContent = '(Saved — leave blank to keep)';
-              hint.style.color = '#16a34a';
-            }
-            if (window.ALTERNATE_AUTH_CONFIG && window.ALTERNATE_AUTH_CONFIG.clerk) {
-              window.ALTERNATE_AUTH_CONFIG.clerk.enabled = payload.clerk_login_enabled;
-              window.ALTERNATE_AUTH_CONFIG.clerk.publishableKey = payload.clerk_login_enabled ? payload.clerk_publishable_key : '';
-              window.ALTERNATE_AUTH_CONFIG.clerk.is_configured = Boolean(payload.clerk_login_enabled && payload.clerk_publishable_key);
-            }
-            window.toggleClerkAdminBadge();
-            showToast(data.message || 'Clerk auth settings saved!', 'success');
-          } else {
-            showToast(data.message || 'Failed to save Clerk auth settings.', 'warning');
-          }
-        } catch (err) {
-          console.error('saveAdminClerkAuthSettings', err);
-          showToast('Network error while saving Clerk settings.', 'warning');
-        }
-      };
+    // Clear previous pagination hiding before measuring active (filter-matching) rows
+    Array.from(tbody.querySelectorAll('tr')).forEach(r => r.classList.remove('admin-page-hidden'));
 
-      // ===== ADMIN DASHBOARD & TABLE PAGINATION =====
-      (function () {
-        const ADMIN_TABLES_CONFIG = {
-          'dashboard-fleet': {
-            tbodyId: 'admin-dashboard-fleet-tbody',
-            barId: 'pag-bar-dashboard-fleet',
-            pageSize: 5,
-            sizes: [5, 10, 25],
-            page: 1,
-          },
-          'dashboard-bookings': {
-            tbodyId: 'admin-recent-bookings-tbody',
-            barId: 'pag-bar-dashboard-bookings',
-            pageSize: 5,
-            sizes: [5, 10, 25],
-            page: 1,
-          },
-          'admin-bookings': {
-            tbodyId: 'admin-bookings-table-tbody',
-            barId: 'pag-bar-admin-bookings',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-biddings': {
-            tbodyId: 'admin-biddings-tbody',
-            barId: 'pag-bar-admin-biddings',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-users': {
-            tbodyId: 'admin-users-table-tbody',
-            barId: 'pag-bar-admin-users',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-fleet': {
-            tbodyId: 'admin-fleet-directory-tbody',
-            barId: 'pag-bar-admin-fleet',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-locations': {
-            tbodyId: 'admin-locations-tbody',
-            barId: 'pag-bar-admin-locations',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-cab-routes': {
-            tbodyId: 'admin-cab-routes-tbody',
-            barId: 'pag-bar-admin-cab-routes',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-berth-routes': {
-            tbodyId: 'admin-berth-routes-tbody',
-            barId: 'pag-bar-admin-berth-routes',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-berths': {
-            tbodyId: 'admin-berths-tbody',
-            barId: 'pag-bar-admin-berths',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-          'admin-vehicles': {
-            tbodyId: 'admin-vehicles-tbody',
-            barId: 'pag-bar-admin-vehicles',
-            pageSize: 10,
-            sizes: [10, 25, 50],
-            page: 1,
-          },
-        };
+    const rows = getPaginatableRows(tbody);
+    const total = rows.length;
 
-        function getPaginatableRows(tbody) {
-          if (!tbody) return [];
-          return Array.from(tbody.querySelectorAll('tr')).filter(row => {
-            if (row.dataset.emptyRow === '1') return false;
-            if (row.id === 'admin-bookings-empty-row' || row.id === 'admin-bookings-no-results-row' || row.id === 'admin-users-empty-row' || row.id === 'admin-fleet-empty-row') return false;
-            if (row.querySelector('td[colspan]') && tbody.querySelectorAll('tr').length === 1) return false;
-            if (row.style.display === 'none') return false;
-            if (row.classList.contains('table-col-filtered-out')) return false;
-            return true;
-          });
-        }
+    if (total === 0) {
+      bar.style.display = 'none';
+      return;
+    }
 
-        window.findAdminPaginationKeyByTbody = function (tbodyId) {
-          if (!tbodyId) return null;
-          for (const [k, cfg] of Object.entries(ADMIN_TABLES_CONFIG)) {
-            if (cfg.tbodyId === tbodyId) return k;
-          }
-          return null;
-        };
+    bar.style.display = 'flex';
+    const totalPages = Math.max(1, Math.ceil(total / cfg.pageSize));
+    if (cfg.page > totalPages) cfg.page = totalPages;
+    if (cfg.page < 1) cfg.page = 1;
 
-        function buildPageList(current, total) {
-          if (total <= 7) {
-            return Array.from({ length: total }, (_, i) => i + 1);
-          }
-          const pages = [1];
-          if (current > 3) pages.push('...');
-          const start = Math.max(2, current - 1);
-          const end = Math.min(total - 1, current + 1);
-          for (let p = start; p <= end; p++) pages.push(p);
-          if (current < total - 2) pages.push('...');
-          pages.push(total);
-          return pages;
-        }
+    const startIdx = (cfg.page - 1) * cfg.pageSize;
+    const endIdx = Math.min(total, startIdx + cfg.pageSize);
 
-        window.renderAdminTablePagination = function (key, resetPage = false) {
-          const cfg = ADMIN_TABLES_CONFIG[key];
-          if (!cfg) return;
+    rows.forEach((row, idx) => {
+      if (idx < startIdx || idx >= endIdx) {
+        row.classList.add('admin-page-hidden');
+      }
+    });
 
-          const tbody = document.getElementById(cfg.tbodyId);
-          const bar = document.getElementById(cfg.barId);
-          if (!tbody || !bar) return;
+    const pagesHtml = buildPageList(cfg.page, totalPages).map(item => {
+      if (item === '...') {
+        return '<span class="admin-pag-ellipsis">…</span>';
+      }
+      return `<button type="button" class="admin-pag-btn ${item === cfg.page ? 'active' : ''}" onclick="setAdminTablePage('${key}', ${item})">${item}</button>`;
+    }).join('');
 
-          if (resetPage) cfg.page = 1;
+    const sizeOptions = cfg.sizes.map(sz =>
+      `<option value="${sz}" ${sz === cfg.pageSize ? 'selected' : ''}>${sz} / page</option>`
+    ).join('');
 
-          // Clear previous pagination hiding before measuring active (filter-matching) rows
-          Array.from(tbody.querySelectorAll('tr')).forEach(r => r.classList.remove('admin-page-hidden'));
-
-          const rows = getPaginatableRows(tbody);
-          const total = rows.length;
-
-          if (total === 0) {
-            bar.style.display = 'none';
-            return;
-          }
-
-          bar.style.display = 'flex';
-          const totalPages = Math.max(1, Math.ceil(total / cfg.pageSize));
-          if (cfg.page > totalPages) cfg.page = totalPages;
-          if (cfg.page < 1) cfg.page = 1;
-
-          const startIdx = (cfg.page - 1) * cfg.pageSize;
-          const endIdx = Math.min(total, startIdx + cfg.pageSize);
-
-          rows.forEach((row, idx) => {
-            if (idx < startIdx || idx >= endIdx) {
-              row.classList.add('admin-page-hidden');
-            }
-          });
-
-          const pagesHtml = buildPageList(cfg.page, totalPages).map(item => {
-            if (item === '...') {
-              return '<span class="admin-pag-ellipsis">…</span>';
-            }
-            return `<button type="button" class="admin-pag-btn ${item === cfg.page ? 'active' : ''}" onclick="setAdminTablePage('${key}', ${item})">${item}</button>`;
-          }).join('');
-
-          const sizeOptions = cfg.sizes.map(sz =>
-            `<option value="${sz}" ${sz === cfg.pageSize ? 'selected' : ''}>${sz} / page</option>`
-          ).join('');
-
-          bar.innerHTML = `
+    bar.innerHTML = `
       <div class="admin-pag-left">
         <span class="admin-pag-info">Showing ${startIdx + 1}–${endIdx} of ${total}</span>
         <select class="admin-pag-size-select" aria-label="Rows per page" onchange="setAdminTablePageSize('${key}', this.value)">
@@ -14989,657 +15097,657 @@ window.approveDriverVehicle = async function (id) {
         <button type="button" class="admin-pag-btn" ${cfg.page >= totalPages ? 'disabled' : ''} onclick="setAdminTablePage('${key}', ${cfg.page + 1})">Next</button>
       </div>
     `;
-        };
+  };
 
-        window.setAdminTablePage = function (key, page) {
-          const cfg = ADMIN_TABLES_CONFIG[key];
-          if (!cfg) return;
-          cfg.page = Number(page) || 1;
-          window.renderAdminTablePagination(key, false);
-        };
+  window.setAdminTablePage = function (key, page) {
+    const cfg = ADMIN_TABLES_CONFIG[key];
+    if (!cfg) return;
+    cfg.page = Number(page) || 1;
+    window.renderAdminTablePagination(key, false);
+  };
 
-        window.setAdminTablePageSize = function (key, size) {
-          const cfg = ADMIN_TABLES_CONFIG[key];
-          if (!cfg) return;
-          cfg.pageSize = Math.max(1, parseInt(size, 10) || cfg.sizes[0]);
-          cfg.page = 1;
-          window.renderAdminTablePagination(key, false);
-        };
+  window.setAdminTablePageSize = function (key, size) {
+    const cfg = ADMIN_TABLES_CONFIG[key];
+    if (!cfg) return;
+    cfg.pageSize = Math.max(1, parseInt(size, 10) || cfg.sizes[0]);
+    cfg.page = 1;
+    window.renderAdminTablePagination(key, false);
+  };
 
-        function initAllAdminPaginations() {
-          Object.keys(ADMIN_TABLES_CONFIG).forEach(key => {
-            window.renderAdminTablePagination(key, true);
-          });
-        }
+  function initAllAdminPaginations() {
+    Object.keys(ADMIN_TABLES_CONFIG).forEach(key => {
+      window.renderAdminTablePagination(key, true);
+    });
+  }
 
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', initAllAdminPaginations);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAllAdminPaginations);
+  } else {
+    initAllAdminPaginations();
+  }
+})();
+
+// ===== UNIVERSAL COLUMN-WISE SORT & FILTER FOR ALL DATA TABLES =====
+(function () {
+  const NON_SORTABLE_LABELS = new Set([
+    '', 'actions', 'action', 'screen view', 'bid action', 'reconciliation'
+  ]);
+
+  function getRowCells(row) {
+    return Array.from(row.children).filter(el => el.tagName === 'TD' || el.tagName === 'TH');
+  }
+
+  function isDataRow(row, tbody) {
+    if (!row || row.tagName !== 'TR') return false;
+    if (row.dataset.emptyRow === '1') return false;
+    if (row.dataset.colFilterEmpty === '1') return false;
+    if (['admin-bookings-empty-row', 'admin-bookings-no-results-row', 'admin-users-empty-row', 'admin-fleet-empty-row'].includes(row.id)) return false;
+    const cells = getRowCells(row);
+    if (cells.length === 1 && cells[0].hasAttribute('colspan')) return false;
+    return true;
+  }
+
+  function extractCellTextAndSort(row, colIdx) {
+    const cells = getRowCells(row);
+    const cell = cells[colIdx];
+    if (!cell) return { filterText: '', sortRaw: '', num: NaN, isNum: false };
+
+    let sortRaw = cell.dataset.sortValue !== undefined ? String(cell.dataset.sortValue) : '';
+    let filterParts = [];
+
+    const controls = cell.querySelectorAll('input, select, textarea');
+    if (controls.length > 0) {
+      controls.forEach(ctrl => {
+        if (ctrl.type === 'checkbox') {
+          filterParts.push(ctrl.checked ? 'active yes' : 'inactive no');
+          if (sortRaw === '') sortRaw = ctrl.checked ? '1' : '0';
         } else {
-          initAllAdminPaginations();
+          const v = String(ctrl.value ?? '').trim();
+          filterParts.push(v);
+          if (sortRaw === '' && v !== '') sortRaw = v;
         }
-      })();
+      });
+    }
 
-      // ===== UNIVERSAL COLUMN-WISE SORT & FILTER FOR ALL DATA TABLES =====
-      (function () {
-        const NON_SORTABLE_LABELS = new Set([
-          '', 'actions', 'action', 'screen view', 'bid action', 'reconciliation'
-        ]);
+    const plainText = cell.textContent.replace(/\s+/g, ' ').trim();
+    if (plainText !== '') filterParts.push(plainText);
+    const titleText = cell.getAttribute('title') || '';
+    if (titleText) filterParts.push(titleText);
+    cell.querySelectorAll('[title]').forEach(el => {
+      const t = el.getAttribute('title');
+      if (t) filterParts.push(t);
+    });
 
-        function getRowCells(row) {
-          return Array.from(row.children).filter(el => el.tagName === 'TD' || el.tagName === 'TH');
-        }
+    if (sortRaw === '') sortRaw = plainText;
 
-        function isDataRow(row, tbody) {
-          if (!row || row.tagName !== 'TR') return false;
-          if (row.dataset.emptyRow === '1') return false;
-          if (row.dataset.colFilterEmpty === '1') return false;
-          if (['admin-bookings-empty-row', 'admin-bookings-no-results-row', 'admin-users-empty-row', 'admin-fleet-empty-row'].includes(row.id)) return false;
-          const cells = getRowCells(row);
-          if (cells.length === 1 && cells[0].hasAttribute('colspan')) return false;
-          return true;
-        }
+    let num = NaN;
+    const cleanedNum = sortRaw
+      .replace(/[₹$,]/g, '')
+      .replace(/⭐|★|🔁|🛣️|⏱️|📍|💺|🧳|⚡|✓/g, '')
+      .replace(/\b(km|hrs?|min|bookings?|trips?|requests?|extra|after|\/km|\/hr)\b/gi, '')
+      .trim();
 
-        function extractCellTextAndSort(row, colIdx) {
-          const cells = getRowCells(row);
-          const cell = cells[colIdx];
-          if (!cell) return { filterText: '', sortRaw: '', num: NaN, isNum: false };
+    if (/^[+-]?\d+(?:\.\d+)?$/.test(cleanedNum)) {
+      num = parseFloat(cleanedNum);
+    } else {
+      const leadingMatch = cleanedNum.match(/^([+-]?\d+(?:\.\d+)?)\b/);
+      if (leadingMatch && (sortRaw.includes('₹') || /\b(km|hrs?|⭐|★)\b/i.test(sortRaw))) {
+        num = parseFloat(leadingMatch[1]);
+      }
+    }
 
-          let sortRaw = cell.dataset.sortValue !== undefined ? String(cell.dataset.sortValue) : '';
-          let filterParts = [];
+    return {
+      filterText: filterParts.join(' ').toLowerCase(),
+      sortRaw: sortRaw.toLowerCase(),
+      num,
+      isNum: !Number.isNaN(num),
+    };
+  }
 
-          const controls = cell.querySelectorAll('input, select, textarea');
-          if (controls.length > 0) {
-            controls.forEach(ctrl => {
-              if (ctrl.type === 'checkbox') {
-                filterParts.push(ctrl.checked ? 'active yes' : 'inactive no');
-                if (sortRaw === '') sortRaw = ctrl.checked ? '1' : '0';
-              } else {
-                const v = String(ctrl.value ?? '').trim();
-                filterParts.push(v);
-                if (sortRaw === '' && v !== '') sortRaw = v;
-              }
-            });
-          }
+  function recordOriginalOrder(tbody) {
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody));
+    rows.forEach((row, idx) => {
+      if (row.dataset.origIndex === undefined) {
+        row.dataset.origIndex = String(idx);
+      }
+    });
+  }
 
-          const plainText = cell.textContent.replace(/\s+/g, ' ').trim();
-          if (plainText !== '') filterParts.push(plainText);
-          const titleText = cell.getAttribute('title') || '';
-          if (titleText) filterParts.push(titleText);
-          cell.querySelectorAll('[title]').forEach(el => {
-            const t = el.getAttribute('title');
-            if (t) filterParts.push(t);
-          });
+  function refreshResetBtnState(table) {
+    const resetBtn = table.querySelector('thead .table-col-filter-clear-btn');
+    if (!resetBtn) return;
+    const hasFilter = Array.from(table.querySelectorAll('thead .table-col-filter-input'))
+      .some(inp => inp.value.trim() !== '');
+    const hasSort = Array.from(table.querySelectorAll('thead th.table-th-sortable'))
+      .some(th => th.dataset.sortDir === 'asc' || th.dataset.sortDir === 'desc');
+    resetBtn.style.display = (hasFilter || hasSort) ? 'inline-block' : 'none';
+  }
 
-          if (sortRaw === '') sortRaw = plainText;
+  function refreshLinkedCountOrPagination(table, resetPage = false) {
+    const tbody = table.tBodies[0];
+    if (!tbody) return;
 
-          let num = NaN;
-          const cleanedNum = sortRaw
-            .replace(/[₹$,]/g, '')
-            .replace(/⭐|★|🔁|🛣️|⏱️|📍|💺|🧳|⚡|✓/g, '')
-            .replace(/\b(km|hrs?|min|bookings?|trips?|requests?|extra|after|\/km|\/hr)\b/gi, '')
-            .trim();
+    if (tbody.id === 'admin-bookings-table-tbody') {
+      const visibleRows = Array.from(tbody.querySelectorAll('tr[data-search]')).filter(
+        r => r.style.display !== 'none' && !r.classList.contains('table-col-filtered-out')
+      );
+      const countBadge = document.getElementById('admin-bookings-filter-count');
+      if (countBadge) countBadge.textContent = `${visibleRows.length} Bookings`;
+      const emptyRow = document.getElementById('admin-bookings-empty-row');
+      if (emptyRow) emptyRow.style.display = visibleRows.length === 0 ? '' : 'none';
+    }
 
-          if (/^[+-]?\d+(?:\.\d+)?$/.test(cleanedNum)) {
-            num = parseFloat(cleanedNum);
-          } else {
-            const leadingMatch = cleanedNum.match(/^([+-]?\d+(?:\.\d+)?)\b/);
-            if (leadingMatch && (sortRaw.includes('₹') || /\b(km|hrs?|⭐|★)\b/i.test(sortRaw))) {
-              num = parseFloat(leadingMatch[1]);
-            }
-          }
+    const pagKey = typeof window.findAdminPaginationKeyByTbody === 'function'
+      ? window.findAdminPaginationKeyByTbody(tbody.id)
+      : null;
+    if (pagKey && typeof window.renderAdminTablePagination === 'function') {
+      window.renderAdminTablePagination(pagKey, resetPage);
+    }
+  }
 
-          return {
-            filterText: filterParts.join(' ').toLowerCase(),
-            sortRaw: sortRaw.toLowerCase(),
-            num,
-            isNum: !Number.isNaN(num),
-          };
-        }
+  function matchesFilterQuery(extracted, rawQuery) {
+    const q = rawQuery.trim().toLowerCase();
+    if (!q) return true;
 
-        function recordOriginalOrder(tbody) {
-          if (!tbody) return;
-          const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody));
-          rows.forEach((row, idx) => {
-            if (row.dataset.origIndex === undefined) {
-              row.dataset.origIndex = String(idx);
-            }
-          });
-        }
+    const cmpMatch = q.match(/^(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)$/);
+    if (cmpMatch && extracted.isNum) {
+      const op = cmpMatch[1];
+      const target = parseFloat(cmpMatch[2]);
+      if (op === '>') return extracted.num > target;
+      if (op === '<') return extracted.num < target;
+      if (op === '>=') return extracted.num >= target;
+      if (op === '<=') return extracted.num <= target;
+      if (op === '=') return extracted.num === target;
+    }
 
-        function refreshResetBtnState(table) {
-          const resetBtn = table.querySelector('thead .table-col-filter-clear-btn');
-          if (!resetBtn) return;
-          const hasFilter = Array.from(table.querySelectorAll('thead .table-col-filter-input'))
-            .some(inp => inp.value.trim() !== '');
-          const hasSort = Array.from(table.querySelectorAll('thead th.table-th-sortable'))
-            .some(th => th.dataset.sortDir === 'asc' || th.dataset.sortDir === 'desc');
-          resetBtn.style.display = (hasFilter || hasSort) ? 'inline-block' : 'none';
-        }
+    return extracted.filterText.includes(q);
+  }
 
-        function refreshLinkedCountOrPagination(table, resetPage = false) {
-          const tbody = table.tBodies[0];
-          if (!tbody) return;
+  window.applyTableColumnFilters = function (table) {
+    const tbody = table?.tBodies?.[0];
+    if (!tbody) return;
+    const inputs = Array.from(table.querySelectorAll('thead .table-col-filter-input'));
+    const activeFilters = inputs
+      .map(inp => ({ colIdx: parseInt(inp.dataset.colIdx, 10), val: inp.value.trim() }))
+      .filter(f => f.val !== '');
 
-          if (tbody.id === 'admin-bookings-table-tbody') {
-            const visibleRows = Array.from(tbody.querySelectorAll('tr[data-search]')).filter(
-              r => r.style.display !== 'none' && !r.classList.contains('table-col-filtered-out')
-            );
-            const countBadge = document.getElementById('admin-bookings-filter-count');
-            if (countBadge) countBadge.textContent = `${visibleRows.length} Bookings`;
-            const emptyRow = document.getElementById('admin-bookings-empty-row');
-            if (emptyRow) emptyRow.style.display = visibleRows.length === 0 ? '' : 'none';
-          }
+    const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody));
+    rows.forEach(row => {
+      if (activeFilters.length === 0) {
+        row.classList.remove('table-col-filtered-out');
+        return;
+      }
+      const allMatch = activeFilters.every(f => {
+        const ext = extractCellTextAndSort(row, f.colIdx);
+        return matchesFilterQuery(ext, f.val);
+      });
+      row.classList.toggle('table-col-filtered-out', !allMatch);
+    });
 
-          const pagKey = typeof window.findAdminPaginationKeyByTbody === 'function'
-            ? window.findAdminPaginationKeyByTbody(tbody.id)
-            : null;
-          if (pagKey && typeof window.renderAdminTablePagination === 'function') {
-            window.renderAdminTablePagination(pagKey, resetPage);
-          }
-        }
+    refreshResetBtnState(table);
+    refreshLinkedCountOrPagination(table, true);
+  };
 
-        function matchesFilterQuery(extracted, rawQuery) {
-          const q = rawQuery.trim().toLowerCase();
-          if (!q) return true;
+  function applySortToTable(table, colIdx, dir) {
+    const tbody = table?.tBodies?.[0];
+    if (!tbody) return;
+    recordOriginalOrder(tbody);
 
-          const cmpMatch = q.match(/^(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)$/);
-          if (cmpMatch && extracted.isNum) {
-            const op = cmpMatch[1];
-            const target = parseFloat(cmpMatch[2]);
-            if (op === '>') return extracted.num > target;
-            if (op === '<') return extracted.num < target;
-            if (op === '>=') return extracted.num >= target;
-            if (op === '<=') return extracted.num <= target;
-            if (op === '=') return extracted.num === target;
-          }
-
-          return extracted.filterText.includes(q);
-        }
-
-        window.applyTableColumnFilters = function (table) {
-          const tbody = table?.tBodies?.[0];
-          if (!tbody) return;
-          const inputs = Array.from(table.querySelectorAll('thead .table-col-filter-input'));
-          const activeFilters = inputs
-            .map(inp => ({ colIdx: parseInt(inp.dataset.colIdx, 10), val: inp.value.trim() }))
-            .filter(f => f.val !== '');
-
-          const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody));
-          rows.forEach(row => {
-            if (activeFilters.length === 0) {
-              row.classList.remove('table-col-filtered-out');
-              return;
-            }
-            const allMatch = activeFilters.every(f => {
-              const ext = extractCellTextAndSort(row, f.colIdx);
-              return matchesFilterQuery(ext, f.val);
-            });
-            row.classList.toggle('table-col-filtered-out', !allMatch);
-          });
-
-          refreshResetBtnState(table);
-          refreshLinkedCountOrPagination(table, true);
-        };
-
-        function applySortToTable(table, colIdx, dir) {
-          const tbody = table?.tBodies?.[0];
-          if (!tbody) return;
-          recordOriginalOrder(tbody);
-
-          const headerRow = table.tHead?.querySelector('tr:not(.table-col-filter-row)');
-          if (headerRow) {
-            Array.from(headerRow.children).forEach((th, idx) => {
-              if (!th.classList.contains('table-th-sortable')) return;
-              const ind = th.querySelector('.table-sort-indicator');
-              if (idx === colIdx && (dir === 'asc' || dir === 'desc')) {
-                th.dataset.sortDir = dir;
-                th.classList.toggle('is-sorted-asc', dir === 'asc');
-                th.classList.toggle('is-sorted-desc', dir === 'desc');
-                if (ind) ind.textContent = dir === 'asc' ? '↑' : '↓';
-              } else {
-                delete th.dataset.sortDir;
-                th.classList.remove('is-sorted-asc', 'is-sorted-desc');
-                if (ind) ind.textContent = '⇅';
-              }
-            });
-          }
-
-          const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody));
-          if (rows.length <= 1) {
-            refreshResetBtnState(table);
-            return;
-          }
-
-          rows.sort((a, b) => {
-            if (dir === 'none') {
-              return (parseInt(a.dataset.origIndex || '0', 10)) - (parseInt(b.dataset.origIndex || '0', 10));
-            }
-            const valA = extractCellTextAndSort(a, colIdx);
-            const valB = extractCellTextAndSort(b, colIdx);
-            let cmp = 0;
-            if (valA.isNum && valB.isNum) {
-              cmp = valA.num - valB.num;
-            } else {
-              cmp = valA.sortRaw.localeCompare(valB.sortRaw, undefined, { numeric: true, sensitivity: 'base' });
-            }
-            if (cmp === 0) {
-              cmp = (parseInt(a.dataset.origIndex || '0', 10)) - (parseInt(b.dataset.origIndex || '0', 10));
-            }
-            return dir === 'desc' ? -cmp : cmp;
-          });
-
-          const specialTailRows = Array.from(tbody.querySelectorAll('tr')).filter(r => !isDataRow(r, tbody));
-          rows.forEach(r => tbody.appendChild(r));
-          specialTailRows.forEach(r => tbody.appendChild(r));
-
-          refreshResetBtnState(table);
-          refreshLinkedCountOrPagination(table, true);
-        }
-
-        window.clearTableToolsForTable = function (table, reapplySort = true) {
-          if (!table) return;
-          table.querySelectorAll('thead .table-col-filter-input').forEach(inp => {
-            inp.value = '';
-          });
-          table.querySelectorAll('tbody tr.table-col-filtered-out').forEach(r => r.classList.remove('table-col-filtered-out'));
-          if (reapplySort) {
-            applySortToTable(table, -1, 'none');
-          } else {
-            table.querySelectorAll('thead th.table-th-sortable').forEach(th => {
-              delete th.dataset.sortDir;
-              th.classList.remove('is-sorted-asc', 'is-sorted-desc');
-              const ind = th.querySelector('.table-sort-indicator');
-              if (ind) ind.textContent = '⇅';
-            });
-          }
-          applyTableColumnFilters(table);
-        };
-
-        function enhanceTable(table) {
-          if (!table || table.classList.contains('invoice-table') || table.dataset.noTableTools === '1') return;
-          const thead = table.tHead;
-          const tbody = table.tBodies?.[0];
-          if (!thead || !tbody) return;
-
-          recordOriginalOrder(tbody);
-
-          if (table.dataset.tableToolsReady === '1') return;
-          const headerRow = thead.querySelector('tr:not(.table-col-filter-row)');
-          if (!headerRow) return;
-          const headers = Array.from(headerRow.children).filter(el => el.tagName === 'TH');
-          if (headers.length < 2) return;
-
-          table.dataset.tableToolsReady = '1';
-
-          const filterRow = document.createElement('tr');
-          filterRow.className = 'table-col-filter-row';
-
-          headers.forEach((th, colIdx) => {
-            const rawLabel = th.textContent.replace(/\s+/g, ' ').trim();
-            const normLabel = rawLabel.toLowerCase();
-            const isActionCol = th.hasAttribute('data-no-sort')
-              || NON_SORTABLE_LABELS.has(normLabel)
-              || th.querySelector('input[type="checkbox"]') !== null;
-
-            const fTh = document.createElement('th');
-
-            if (!isActionCol) {
-              th.classList.add('table-th-sortable');
-              th.title = `Click to sort ascending / descending (${rawLabel})`;
-
-              const wrap = document.createElement('span');
-              wrap.className = 'table-th-sort-wrap';
-              while (th.firstChild) {
-                wrap.appendChild(th.firstChild);
-              }
-              const ind = document.createElement('span');
-              ind.className = 'table-sort-indicator';
-              ind.textContent = '⇅';
-              wrap.appendChild(ind);
-              th.appendChild(wrap);
-
-              th.addEventListener('click', (ev) => {
-                if (ev.target && ev.target.closest('input, select, button, a')) return;
-                const cur = th.dataset.sortDir || 'none';
-                const next = cur === 'asc' ? 'desc' : (cur === 'desc' ? 'none' : 'asc');
-                applySortToTable(table, colIdx, next);
-              });
-
-              const input = document.createElement('input');
-              input.type = 'search';
-              input.className = 'table-col-filter-input';
-              input.dataset.colIdx = String(colIdx);
-              input.placeholder = 'Filter...';
-              input.setAttribute('aria-label', `Filter ${rawLabel}`);
-              input.addEventListener('input', () => applyTableColumnFilters(table));
-              fTh.appendChild(input);
-            } else {
-              const clrBtn = document.createElement('button');
-              clrBtn.type = 'button';
-              clrBtn.className = 'table-col-filter-clear-btn';
-              clrBtn.textContent = '× Reset';
-              clrBtn.style.display = 'none';
-              clrBtn.title = 'Clear column filters & sort';
-              clrBtn.addEventListener('click', () => window.clearTableToolsForTable(table, true));
-              fTh.style.textAlign = 'right';
-              fTh.appendChild(clrBtn);
-            }
-
-            filterRow.appendChild(fTh);
-          });
-
-          thead.appendChild(filterRow);
-        }
-
-        window.reapplyTableEnhancements = function (table) {
-          if (!table) return;
-          enhanceTable(table);
-          const tbody = table.tBodies?.[0];
-          if (!tbody) return;
-          Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody)).forEach((row, idx) => {
-            row.dataset.origIndex = String(idx);
-          });
-          const activeTh = table.querySelector('thead th.table-th-sortable[data-sort-dir]');
-          if (activeTh) {
-            const headerRow = table.tHead?.querySelector('tr:not(.table-col-filter-row)');
-            const colIdx = headerRow ? Array.from(headerRow.children).indexOf(activeTh) : -1;
-            if (colIdx >= 0) applySortToTable(table, colIdx, activeTh.dataset.sortDir);
-          }
-          const hasColFilter = Array.from(table.querySelectorAll('thead .table-col-filter-input'))
-            .some(inp => inp.value.trim() !== '');
-          if (hasColFilter) {
-            applyTableColumnFilters(table);
-          }
-        };
-
-        function scanAndEnhanceAllTables() {
-          document.querySelectorAll('table.admin-data-table, table.admin-table-compact, table.admin-table').forEach(enhanceTable);
-        }
-
-        let obsTimer = null;
-        function startTableObserver() {
-          if (typeof MutationObserver !== 'function') return;
-          const observer = new MutationObserver((mutations) => {
-            let touched = false;
-            for (const m of mutations) {
-              if (m.type !== 'childList' || m.addedNodes.length === 0) continue;
-              const targetEl = m.target;
-              if (targetEl && (targetEl.tagName === 'TBODY' || targetEl.querySelector?.('table'))) {
-                touched = true;
-                break;
-              }
-            }
-            if (!touched) return;
-            if (obsTimer) clearTimeout(obsTimer);
-            obsTimer = setTimeout(() => {
-              scanAndEnhanceAllTables();
-            }, 40);
-          });
-          observer.observe(document.body, { childList: true, subtree: true });
-        }
-
-        window.initUniversalTableTools = function () {
-          scanAndEnhanceAllTables();
-          startTableObserver();
-        };
-
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', window.initUniversalTableTools);
+    const headerRow = table.tHead?.querySelector('tr:not(.table-col-filter-row)');
+    if (headerRow) {
+      Array.from(headerRow.children).forEach((th, idx) => {
+        if (!th.classList.contains('table-th-sortable')) return;
+        const ind = th.querySelector('.table-sort-indicator');
+        if (idx === colIdx && (dir === 'asc' || dir === 'desc')) {
+          th.dataset.sortDir = dir;
+          th.classList.toggle('is-sorted-asc', dir === 'asc');
+          th.classList.toggle('is-sorted-desc', dir === 'desc');
+          if (ind) ind.textContent = dir === 'asc' ? '↑' : '↓';
         } else {
-          window.initUniversalTableTools();
+          delete th.dataset.sortDir;
+          th.classList.remove('is-sorted-asc', 'is-sorted-desc');
+          if (ind) ind.textContent = '⇅';
         }
-      })();
+      });
+    }
 
-      window.toggleAdminSchedulesAndBerths = async function (enable) {
-        const toggle = document.getElementById('setting-schedules-berths-toggle');
-        const badge = document.getElementById('setting-schedules-berths-badge');
-        const btn = document.getElementById('setting-schedules-berths-btn');
-        const previewBadge = document.getElementById('admin-preview-berths-badge');
-        const berthAlert = document.getElementById('berth-routes-feature-alert');
-        const schedulesContainer = document.getElementById('schedules-booking-container');
-        const disabledCard = document.getElementById('schedules-disabled-notice-card');
+    const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody));
+    if (rows.length <= 1) {
+      refreshResetBtnState(table);
+      return;
+    }
 
-        try {
-          const res = await fetch('/api/admin/settings/toggle-feature', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken()
-            },
-            body: JSON.stringify({
-              feature: 'schedules_and_berths',
-              enabled: enable
-            })
-          });
+    rows.sort((a, b) => {
+      if (dir === 'none') {
+        return (parseInt(a.dataset.origIndex || '0', 10)) - (parseInt(b.dataset.origIndex || '0', 10));
+      }
+      const valA = extractCellTextAndSort(a, colIdx);
+      const valB = extractCellTextAndSort(b, colIdx);
+      let cmp = 0;
+      if (valA.isNum && valB.isNum) {
+        cmp = valA.num - valB.num;
+      } else {
+        cmp = valA.sortRaw.localeCompare(valB.sortRaw, undefined, { numeric: true, sensitivity: 'base' });
+      }
+      if (cmp === 0) {
+        cmp = (parseInt(a.dataset.origIndex || '0', 10)) - (parseInt(b.dataset.origIndex || '0', 10));
+      }
+      return dir === 'desc' ? -cmp : cmp;
+    });
 
-          const data = await res.json();
-          if (res.ok && data.success) {
-            const isNowOn = data.enabled;
-            if (toggle) toggle.checked = isNowOn;
-            if (badge) {
-              badge.className = 'badge ' + (isNowOn ? 'badge-success' : 'badge-danger');
-              badge.textContent = isNowOn ? 'ON (Active)' : 'OFF (Disabled)';
-            }
-            if (btn) {
-              btn.className = 'btn btn-sm ' + (isNowOn ? 'btn-outline-danger' : 'btn-primary');
-              btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:15px;">${isNowOn ? 'power_settings_new' : 'check_circle'}</span><span>${isNowOn ? 'Turn OFF' : 'Turn ON'}</span>`;
-            }
-            if (previewBadge) {
-              previewBadge.className = 'badge ' + (isNowOn ? 'badge-success' : 'badge-gold');
-              previewBadge.textContent = isNowOn ? 'LIVE' : 'OFF';
-            }
-            if (berthAlert) {
-              berthAlert.style.display = isNowOn ? 'none' : 'flex';
-            }
-            // Update slider visually
-            const slider = toggle?.nextElementSibling;
-            if (slider) {
-              slider.style.backgroundColor = isNowOn ? '#10b981' : '#cbd5e1';
-              const knob = slider.querySelector('span');
-              if (knob) knob.style.left = isNowOn ? '28px' : '4px';
-            }
+    const specialTailRows = Array.from(tbody.querySelectorAll('tr')).filter(r => !isDataRow(r, tbody));
+    rows.forEach(r => tbody.appendChild(r));
+    specialTailRows.forEach(r => tbody.appendChild(r));
 
-            // Update global platform settings in memory
-            if (!window.PLATFORM_SETTINGS) window.PLATFORM_SETTINGS = {};
-            window.PLATFORM_SETTINGS.enable_schedules_and_berths = isNowOn ? '1' : '0';
+    refreshResetBtnState(table);
+    refreshLinkedCountOrPagination(table, true);
+  }
 
-            // Toggle visibility of navigation buttons if present
-            const navBtn = document.getElementById('nav-tab-btn-schedules');
-            if (navBtn) navBtn.style.display = isNowOn ? '' : 'none';
-            const dockBtn = document.getElementById('mobile-dock-btn-schedules');
-            if (dockBtn) dockBtn.style.display = isNowOn ? '' : 'none';
-            const dropdownItem = document.getElementById('dropdown-item-schedules');
-            if (dropdownItem) dropdownItem.style.display = isNowOn ? '' : 'none';
+  window.clearTableToolsForTable = function (table, reapplySort = true) {
+    if (!table) return;
+    table.querySelectorAll('thead .table-col-filter-input').forEach(inp => {
+      inp.value = '';
+    });
+    table.querySelectorAll('tbody tr.table-col-filtered-out').forEach(r => r.classList.remove('table-col-filtered-out'));
+    if (reapplySort) {
+      applySortToTable(table, -1, 'none');
+    } else {
+      table.querySelectorAll('thead th.table-th-sortable').forEach(th => {
+        delete th.dataset.sortDir;
+        th.classList.remove('is-sorted-asc', 'is-sorted-desc');
+        const ind = th.querySelector('.table-sort-indicator');
+        if (ind) ind.textContent = '⇅';
+      });
+    }
+    applyTableColumnFilters(table);
+  };
 
-            if (schedulesContainer && (!window.CURRENT_USER || window.CURRENT_USER.role === 'customer')) {
-              schedulesContainer.style.display = isNowOn ? '' : 'none';
-            }
-            if (disabledCard) {
-              disabledCard.style.display = isNowOn ? 'none' : 'block';
-            }
+  function enhanceTable(table) {
+    if (!table || table.classList.contains('invoice-table') || table.dataset.noTableTools === '1') return;
+    const thead = table.tHead;
+    const tbody = table.tBodies?.[0];
+    if (!thead || !tbody) return;
 
-            showToast(data.message || (isNowOn ? 'Schedules & Berths option enabled!' : 'Schedules & Berths option disabled!'), isNowOn ? 'success' : 'warning');
-          } else {
-            if (toggle) toggle.checked = !enable;
-            showToast(data.message || 'Failed to update feature setting.', 'danger');
-          }
-        } catch (err) {
-          console.error('Toggle feature error:', err);
-          if (toggle) toggle.checked = !enable;
-          showToast('Network error while updating feature setting.', 'warning');
+    recordOriginalOrder(tbody);
+
+    if (table.dataset.tableToolsReady === '1') return;
+    const headerRow = thead.querySelector('tr:not(.table-col-filter-row)');
+    if (!headerRow) return;
+    const headers = Array.from(headerRow.children).filter(el => el.tagName === 'TH');
+    if (headers.length < 2) return;
+
+    table.dataset.tableToolsReady = '1';
+
+    const filterRow = document.createElement('tr');
+    filterRow.className = 'table-col-filter-row';
+
+    headers.forEach((th, colIdx) => {
+      const rawLabel = th.textContent.replace(/\s+/g, ' ').trim();
+      const normLabel = rawLabel.toLowerCase();
+      const isActionCol = th.hasAttribute('data-no-sort')
+        || NON_SORTABLE_LABELS.has(normLabel)
+        || th.querySelector('input[type="checkbox"]') !== null;
+
+      const fTh = document.createElement('th');
+
+      if (!isActionCol) {
+        th.classList.add('table-th-sortable');
+        th.title = `Click to sort ascending / descending (${rawLabel})`;
+
+        const wrap = document.createElement('span');
+        wrap.className = 'table-th-sort-wrap';
+        while (th.firstChild) {
+          wrap.appendChild(th.firstChild);
         }
-      };
+        const ind = document.createElement('span');
+        ind.className = 'table-sort-indicator';
+        ind.textContent = '⇅';
+        wrap.appendChild(ind);
+        th.appendChild(wrap);
 
-      // ==========================================
-      // DRIVER PROFILE & DUTY STATUS CONTROLS
-      // ==========================================
-      window.openDriverEditProfileModal = function () {
-        const modal = document.getElementById('driver-edit-profile-modal');
-        if (modal) {
-          modal.classList.add('active');
-        }
-      };
-
-      window.selectDriverAvatar = function (avatar) {
-        const hiddenInput = document.getElementById('driver-edit-avatar');
-        if (hiddenInput) hiddenInput.value = avatar;
-        document.querySelectorAll('.avatar-picker-grid .avatar-option').forEach(el => {
-          el.classList.toggle('active', el.textContent.trim() === avatar);
+        th.addEventListener('click', (ev) => {
+          if (ev.target && ev.target.closest('input, select, button, a')) return;
+          const cur = th.dataset.sortDir || 'none';
+          const next = cur === 'asc' ? 'desc' : (cur === 'desc' ? 'none' : 'asc');
+          applySortToTable(table, colIdx, next);
         });
-      };
 
-      window.saveDriverProfile = async function (e) {
-        if (e && e.preventDefault) e.preventDefault();
-        const btn = document.getElementById('driver-save-profile-btn');
-        if (btn) btn.disabled = true;
+        const input = document.createElement('input');
+        input.type = 'search';
+        input.className = 'table-col-filter-input';
+        input.dataset.colIdx = String(colIdx);
+        input.placeholder = 'Filter...';
+        input.setAttribute('aria-label', `Filter ${rawLabel}`);
+        input.addEventListener('input', () => applyTableColumnFilters(table));
+        fTh.appendChild(input);
+      } else {
+        const clrBtn = document.createElement('button');
+        clrBtn.type = 'button';
+        clrBtn.className = 'table-col-filter-clear-btn';
+        clrBtn.textContent = '× Reset';
+        clrBtn.style.display = 'none';
+        clrBtn.title = 'Clear column filters & sort';
+        clrBtn.addEventListener('click', () => window.clearTableToolsForTable(table, true));
+        fTh.style.textAlign = 'right';
+        fTh.appendChild(clrBtn);
+      }
 
-        const payload = {
-          name: document.getElementById('driver-edit-name')?.value.trim(),
-          phone: document.getElementById('driver-edit-phone')?.value.trim(),
-          email: document.getElementById('driver-edit-email')?.value.trim() || undefined,
-          avatar: document.getElementById('driver-edit-avatar')?.value.trim() || '👨🏽‍✈️',
-          city: document.getElementById('driver-edit-city')?.value.trim(),
-        };
+      filterRow.appendChild(fTh);
+    });
 
-        try {
-          const res = await fetch('/api/driver/profile', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken()
-            },
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Chauffeur profile updated successfully!', 'success');
-            closeModal('driver-edit-profile-modal');
+    thead.appendChild(filterRow);
+  }
 
-            const p = data.profile;
-            if (p) {
-              document.querySelectorAll('.driver-name-display').forEach(el => el.textContent = p.name);
-              document.querySelectorAll('.driver-avatar-display').forEach(el => setAvatarContent(el, p.avatar, '👨🏽‍✈️', p.name || 'Driver'));
-              document.querySelectorAll('.driver-vehicle-display').forEach(el => el.textContent = p.vehicle_model);
-              document.querySelectorAll('.driver-plate-display').forEach(el => el.textContent = p.vehicle_plate);
-              document.querySelectorAll('.driver-category-display').forEach(el => el.textContent = (p.fleet_category || 'SUV').toUpperCase());
-              document.querySelectorAll('.driver-phone-display').forEach(el => el.textContent = p.phone);
-              document.querySelectorAll('.driver-city-display').forEach(el => el.textContent = p.city || 'Hub Base');
-              if (p.email) {
-                const emailDisp = document.getElementById('driver-profile-email-display');
-                if (emailDisp) emailDisp.textContent = p.email;
-                if (window.CURRENT_USER) {
-                  window.CURRENT_USER.email = p.email;
-                  window.CURRENT_USER.email_verified = Boolean(p.email_verified);
-                }
-                const dBadge = document.getElementById('driver-email-verify-badge');
-                const dBtn = document.getElementById('driver-email-verify-btn');
-                const isVer = Boolean(p.email_verified);
-                if (dBadge) {
-                  dBadge.className = `admin-badge ${isVer ? 'badge-success' : 'badge-warning'}`;
-                  dBadge.textContent = isVer ? '✓ Verified (Once)' : '⚠ Unverified';
-                }
-                if (dBtn) dBtn.style.display = isVer ? 'none' : 'inline-flex';
-              }
-            }
-          } else {
-            showToast(data.message || 'Failed to update chauffeur profile.', 'danger');
-          }
-        } catch (err) {
-          console.error('Driver profile save error:', err);
-          showToast('Network error while saving profile.', 'warning');
-        } finally {
-          if (btn) btn.disabled = false;
+  window.reapplyTableEnhancements = function (table) {
+    if (!table) return;
+    enhanceTable(table);
+    const tbody = table.tBodies?.[0];
+    if (!tbody) return;
+    Array.from(tbody.querySelectorAll('tr')).filter(r => isDataRow(r, tbody)).forEach((row, idx) => {
+      row.dataset.origIndex = String(idx);
+    });
+    const activeTh = table.querySelector('thead th.table-th-sortable[data-sort-dir]');
+    if (activeTh) {
+      const headerRow = table.tHead?.querySelector('tr:not(.table-col-filter-row)');
+      const colIdx = headerRow ? Array.from(headerRow.children).indexOf(activeTh) : -1;
+      if (colIdx >= 0) applySortToTable(table, colIdx, activeTh.dataset.sortDir);
+    }
+    const hasColFilter = Array.from(table.querySelectorAll('thead .table-col-filter-input'))
+      .some(inp => inp.value.trim() !== '');
+    if (hasColFilter) {
+      applyTableColumnFilters(table);
+    }
+  };
+
+  function scanAndEnhanceAllTables() {
+    document.querySelectorAll('table.admin-data-table, table.admin-table-compact, table.admin-table').forEach(enhanceTable);
+  }
+
+  let obsTimer = null;
+  function startTableObserver() {
+    if (typeof MutationObserver !== 'function') return;
+    const observer = new MutationObserver((mutations) => {
+      let touched = false;
+      for (const m of mutations) {
+        if (m.type !== 'childList' || m.addedNodes.length === 0) continue;
+        const targetEl = m.target;
+        if (targetEl && (targetEl.tagName === 'TBODY' || targetEl.querySelector?.('table'))) {
+          touched = true;
+          break;
         }
-      };
+      }
+      if (!touched) return;
+      if (obsTimer) clearTimeout(obsTimer);
+      obsTimer = setTimeout(() => {
+        scanAndEnhanceAllTables();
+      }, 40);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
 
-      window.saveDriverPayoutDetails = async function (e) {
-        if (e && e.preventDefault) e.preventDefault();
-        const btn = document.getElementById('driver-save-payout-btn');
-        if (btn) btn.disabled = true;
+  window.initUniversalTableTools = function () {
+    scanAndEnhanceAllTables();
+    startTableObserver();
+  };
 
-        const prefMethod = document.querySelector('input[name="driver_pref_payout_method"]:checked')?.value || 'upi';
-        const payload = {
-          preferred_payout_method: prefMethod,
-          payout_upi_id: document.getElementById('driver-payout-upi-id')?.value.trim() || '',
-          payout_upi_name: document.getElementById('driver-payout-upi-name')?.value.trim() || '',
-          bank_account_holder: document.getElementById('driver-bank-holder')?.value.trim() || '',
-          bank_name: document.getElementById('driver-bank-name')?.value.trim() || '',
-          bank_account_number: document.getElementById('driver-bank-account')?.value.trim() || '',
-          bank_ifsc: (document.getElementById('driver-bank-ifsc')?.value.trim() || '').toUpperCase(),
-        };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', window.initUniversalTableTools);
+  } else {
+    window.initUniversalTableTools();
+  }
+})();
 
-        try {
-          const res = await fetch('/api/driver/profile/payout-details', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Payout details saved!', 'success');
-            const sumEl = document.getElementById('driver-profile-payout-summary');
-            if (sumEl && data.payout_summary) sumEl.textContent = data.payout_summary;
-            if (typeof window.refreshDriverPaymentHistory === 'function') {
-              window.refreshDriverPaymentHistory();
-            }
-          } else {
-            showToast(data.message || 'Please check your UPI / Bank payout details.', 'danger');
+window.toggleAdminSchedulesAndBerths = async function (enable) {
+  const toggle = document.getElementById('setting-schedules-berths-toggle');
+  const badge = document.getElementById('setting-schedules-berths-badge');
+  const btn = document.getElementById('setting-schedules-berths-btn');
+  const previewBadge = document.getElementById('admin-preview-berths-badge');
+  const berthAlert = document.getElementById('berth-routes-feature-alert');
+  const schedulesContainer = document.getElementById('schedules-booking-container');
+  const disabledCard = document.getElementById('schedules-disabled-notice-card');
+
+  try {
+    const res = await fetch('/api/admin/settings/toggle-feature', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      },
+      body: JSON.stringify({
+        feature: 'schedules_and_berths',
+        enabled: enable
+      })
+    });
+
+    const data = await res.json();
+    if (res.ok && data.success) {
+      const isNowOn = data.enabled;
+      if (toggle) toggle.checked = isNowOn;
+      if (badge) {
+        badge.className = 'badge ' + (isNowOn ? 'badge-success' : 'badge-danger');
+        badge.textContent = isNowOn ? 'ON (Active)' : 'OFF (Disabled)';
+      }
+      if (btn) {
+        btn.className = 'btn btn-sm ' + (isNowOn ? 'btn-outline-danger' : 'btn-primary');
+        btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:15px;">${isNowOn ? 'power_settings_new' : 'check_circle'}</span><span>${isNowOn ? 'Turn OFF' : 'Turn ON'}</span>`;
+      }
+      if (previewBadge) {
+        previewBadge.className = 'badge ' + (isNowOn ? 'badge-success' : 'badge-gold');
+        previewBadge.textContent = isNowOn ? 'LIVE' : 'OFF';
+      }
+      if (berthAlert) {
+        berthAlert.style.display = isNowOn ? 'none' : 'flex';
+      }
+      // Update slider visually
+      const slider = toggle?.nextElementSibling;
+      if (slider) {
+        slider.style.backgroundColor = isNowOn ? '#10b981' : '#cbd5e1';
+        const knob = slider.querySelector('span');
+        if (knob) knob.style.left = isNowOn ? '28px' : '4px';
+      }
+
+      // Update global platform settings in memory
+      if (!window.PLATFORM_SETTINGS) window.PLATFORM_SETTINGS = {};
+      window.PLATFORM_SETTINGS.enable_schedules_and_berths = isNowOn ? '1' : '0';
+
+      // Toggle visibility of navigation buttons if present
+      const navBtn = document.getElementById('nav-tab-btn-schedules');
+      if (navBtn) navBtn.style.display = isNowOn ? '' : 'none';
+      const dockBtn = document.getElementById('mobile-dock-btn-schedules');
+      if (dockBtn) dockBtn.style.display = isNowOn ? '' : 'none';
+      const dropdownItem = document.getElementById('dropdown-item-schedules');
+      if (dropdownItem) dropdownItem.style.display = isNowOn ? '' : 'none';
+
+      if (schedulesContainer && (!window.CURRENT_USER || window.CURRENT_USER.role === 'customer')) {
+        schedulesContainer.style.display = isNowOn ? '' : 'none';
+      }
+      if (disabledCard) {
+        disabledCard.style.display = isNowOn ? 'none' : 'block';
+      }
+
+      showToast(data.message || (isNowOn ? 'Schedules & Berths option enabled!' : 'Schedules & Berths option disabled!'), isNowOn ? 'success' : 'warning');
+    } else {
+      if (toggle) toggle.checked = !enable;
+      showToast(data.message || 'Failed to update feature setting.', 'danger');
+    }
+  } catch (err) {
+    console.error('Toggle feature error:', err);
+    if (toggle) toggle.checked = !enable;
+    showToast('Network error while updating feature setting.', 'warning');
+  }
+};
+
+// ==========================================
+// DRIVER PROFILE & DUTY STATUS CONTROLS
+// ==========================================
+window.openDriverEditProfileModal = function () {
+  const modal = document.getElementById('driver-edit-profile-modal');
+  if (modal) {
+    modal.classList.add('active');
+  }
+};
+
+window.selectDriverAvatar = function (avatar) {
+  const hiddenInput = document.getElementById('driver-edit-avatar');
+  if (hiddenInput) hiddenInput.value = avatar;
+  document.querySelectorAll('.avatar-picker-grid .avatar-option').forEach(el => {
+    el.classList.toggle('active', el.textContent.trim() === avatar);
+  });
+};
+
+window.saveDriverProfile = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const btn = document.getElementById('driver-save-profile-btn');
+  if (btn) btn.disabled = true;
+
+  const payload = {
+    name: document.getElementById('driver-edit-name')?.value.trim(),
+    phone: document.getElementById('driver-edit-phone')?.value.trim(),
+    email: document.getElementById('driver-edit-email')?.value.trim() || undefined,
+    avatar: document.getElementById('driver-edit-avatar')?.value.trim() || '👨🏽‍✈️',
+    city: document.getElementById('driver-edit-city')?.value.trim(),
+  };
+
+  try {
+    const res = await fetch('/api/driver/profile', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Chauffeur profile updated successfully!', 'success');
+      closeModal('driver-edit-profile-modal');
+
+      const p = data.profile;
+      if (p) {
+        document.querySelectorAll('.driver-name-display').forEach(el => el.textContent = p.name);
+        document.querySelectorAll('.driver-avatar-display').forEach(el => setAvatarContent(el, p.avatar, '👨🏽‍✈️', p.name || 'Driver'));
+        document.querySelectorAll('.driver-vehicle-display').forEach(el => el.textContent = p.vehicle_model);
+        document.querySelectorAll('.driver-plate-display').forEach(el => el.textContent = p.vehicle_plate);
+        document.querySelectorAll('.driver-category-display').forEach(el => el.textContent = (p.fleet_category || 'SUV').toUpperCase());
+        document.querySelectorAll('.driver-phone-display').forEach(el => el.textContent = p.phone);
+        document.querySelectorAll('.driver-city-display').forEach(el => el.textContent = p.city || 'Hub Base');
+        if (p.email) {
+          const emailDisp = document.getElementById('driver-profile-email-display');
+          if (emailDisp) emailDisp.textContent = p.email;
+          if (window.CURRENT_USER) {
+            window.CURRENT_USER.email = p.email;
+            window.CURRENT_USER.email_verified = Boolean(p.email_verified);
           }
-        } catch (err) {
-          console.error('saveDriverPayoutDetails', err);
-          showToast('Network error while saving payout details.', 'warning');
-        } finally {
-          if (btn) btn.disabled = false;
+          const dBadge = document.getElementById('driver-email-verify-badge');
+          const dBtn = document.getElementById('driver-email-verify-btn');
+          const isVer = Boolean(p.email_verified);
+          if (dBadge) {
+            dBadge.className = `admin-badge ${isVer ? 'badge-success' : 'badge-warning'}`;
+            dBadge.textContent = isVer ? '✓ Verified (Once)' : '⚠ Unverified';
+          }
+          if (dBtn) dBtn.style.display = isVer ? 'none' : 'inline-flex';
         }
-      };
+      }
+    } else {
+      showToast(data.message || 'Failed to update chauffeur profile.', 'danger');
+    }
+  } catch (err) {
+    console.error('Driver profile save error:', err);
+    showToast('Network error while saving profile.', 'warning');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
-      window.loadAdminPayoutRequests = async function (statusFilter = null) {
-        if (typeof window.loadAdminDueSettlements === 'function') {
-          window.loadAdminDueSettlements();
-        }
-        const tbody = document.getElementById('admin-payouts-tbody');
-        if (!tbody) return;
-        const status = statusFilter || document.getElementById('admin-payouts-status-filter')?.value || 'all';
-        try {
-          const res = await fetch(`/api/admin/payout-requests?status=${encodeURIComponent(status)}`, {
-            headers: { 'Accept': 'application/json' },
-          });
-          const data = await res.json();
-          if (!res.ok || !data.success) return;
+window.saveDriverPayoutDetails = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const btn = document.getElementById('driver-save-payout-btn');
+  if (btn) btn.disabled = true;
 
-          const pendingCount = Number(data.counts?.pending || 0);
-          const badge = document.getElementById('admin-badge-pending-payouts');
-          if (badge) {
-            badge.textContent = `${pendingCount} Pending`;
-            badge.className = `admin-nav-badge ${pendingCount > 0 ? 'badge-danger' : 'badge-success'}`;
-          }
+  const prefMethod = document.querySelector('input[name="driver_pref_payout_method"]:checked')?.value || 'upi';
+  const payload = {
+    preferred_payout_method: prefMethod,
+    payout_upi_id: document.getElementById('driver-payout-upi-id')?.value.trim() || '',
+    payout_upi_name: document.getElementById('driver-payout-upi-name')?.value.trim() || '',
+    bank_account_holder: document.getElementById('driver-bank-holder')?.value.trim() || '',
+    bank_name: document.getElementById('driver-bank-name')?.value.trim() || '',
+    bank_account_number: document.getElementById('driver-bank-account')?.value.trim() || '',
+    bank_ifsc: (document.getElementById('driver-bank-ifsc')?.value.trim() || '').toUpperCase(),
+  };
 
-          const list = Array.isArray(data.payout_requests) ? data.payout_requests : [];
-          if (list.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b;">No driver payout requests match this filter.</td></tr>';
-            return;
-          }
+  try {
+    const res = await fetch('/api/driver/profile/payout-details', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Payout details saved!', 'success');
+      const sumEl = document.getElementById('driver-profile-payout-summary');
+      if (sumEl && data.payout_summary) sumEl.textContent = data.payout_summary;
+      if (typeof window.refreshDriverPaymentHistory === 'function') {
+        window.refreshDriverPaymentHistory();
+      }
+    } else {
+      showToast(data.message || 'Please check your UPI / Bank payout details.', 'danger');
+    }
+  } catch (err) {
+    console.error('saveDriverPayoutDetails', err);
+    showToast('Network error while saving payout details.', 'warning');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
-          tbody.innerHTML = list.map(pr => {
-            let stHtml = '<span class="admin-badge badge-warning" style="font-size:10px;">PENDING APPROVAL</span>';
-            if (pr.status === 'paid') {
-              stHtml = `<span class="admin-badge badge-success" style="font-size:10px;">PAID (${escapeHtml(String(pr.payout_mode || 'manual').toUpperCase())})</span>`
-                + (pr.transaction_reference ? `<div class="cell-subtext" style="font-family:monospace;">Ref: ${escapeHtml(pr.transaction_reference)}</div>` : '');
-            } else if (pr.status === 'rejected') {
-              stHtml = '<span class="admin-badge badge-danger" style="font-size:10px;">REJECTED &amp; REFUNDED</span>';
-            }
-            const prJson = escapeHtml(JSON.stringify(pr));
-            const actionHtml = pr.status === 'pending'
-              ? `<button type="button" class="btn btn-xs btn-primary" onclick='openAdminProcessPayoutModal(${prJson})'><span>Approve / Process</span></button>`
-              : `<span class="cell-subtext">${escapeHtml(pr.processed_at_label || 'Processed')}</span>`;
+window.loadAdminPayoutRequests = async function (statusFilter = null) {
+  if (typeof window.loadAdminDueSettlements === 'function') {
+    window.loadAdminDueSettlements();
+  }
+  const tbody = document.getElementById('admin-payouts-tbody');
+  if (!tbody) return;
+  const status = statusFilter || document.getElementById('admin-payouts-status-filter')?.value || 'all';
+  try {
+    const res = await fetch(`/api/admin/payout-requests?status=${encodeURIComponent(status)}`, {
+      headers: { 'Accept': 'application/json' },
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) return;
 
-            return `
+    const pendingCount = Number(data.counts?.pending || 0);
+    const badge = document.getElementById('admin-badge-pending-payouts');
+    if (badge) {
+      badge.textContent = `${pendingCount} Pending`;
+      badge.className = `admin-nav-badge ${pendingCount > 0 ? 'badge-danger' : 'badge-success'}`;
+    }
+
+    const list = Array.isArray(data.payout_requests) ? data.payout_requests : [];
+    if (list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b;">No driver payout requests match this filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = list.map(pr => {
+      let stHtml = '<span class="admin-badge badge-warning" style="font-size:10px;">PENDING APPROVAL</span>';
+      if (pr.status === 'paid') {
+        stHtml = `<span class="admin-badge badge-success" style="font-size:10px;">PAID (${escapeHtml(String(pr.payout_mode || 'manual').toUpperCase())})</span>`
+          + (pr.transaction_reference ? `<div class="cell-subtext" style="font-family:monospace;">Ref: ${escapeHtml(pr.transaction_reference)}</div>` : '');
+      } else if (pr.status === 'rejected') {
+        stHtml = '<span class="admin-badge badge-danger" style="font-size:10px;">REJECTED &amp; REFUNDED</span>';
+      }
+      const prJson = escapeHtml(JSON.stringify(pr));
+      const actionHtml = pr.status === 'pending'
+        ? `<button type="button" class="btn btn-xs btn-primary" onclick='openAdminProcessPayoutModal(${prJson})'><span>Approve / Process</span></button>`
+        : `<span class="cell-subtext">${escapeHtml(pr.processed_at_label || 'Processed')}</span>`;
+
+      return `
         <tr>
           <th><div class="booking-ref-link">${escapeHtml(pr.payout_reference || '')}</div><div class="cell-subtext">${escapeHtml(pr.requested_at_label || '')}</div></th>
           <td data-col-label="Driver"><div class="cell-primary-text">${escapeHtml(pr.driver_name || 'Driver')}</div><div class="cell-subtext">${escapeHtml(pr.driver_phone || '')}</div></td>
@@ -15648,87 +15756,87 @@ window.approveDriverVehicle = async function (id) {
           <td data-col-label="Status & Mode">${stHtml}</td>
           <td data-col-label="Action" style="text-align:right;">${actionHtml}</td>
         </tr>`;
-          }).join('');
-        } catch (err) {
-          console.error('loadAdminPayoutRequests', err);
-        }
-      };
+    }).join('');
+  } catch (err) {
+    console.error('loadAdminPayoutRequests', err);
+  }
+};
 
-      window.openAdminProcessPayoutModal = function (pr) {
-        if (!pr) return;
-        const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-        const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-        setVal('admin-payout-req-id', String(pr.id || ''));
-        setTxt('admin-payout-req-ref', pr.payout_reference || '—');
-        setTxt('admin-payout-req-driver', pr.driver_name || 'Driver');
-        setTxt('admin-payout-req-amount', `₹${Number(pr.amount || 0).toLocaleString('en-IN')}`);
-        setTxt('admin-payout-req-dest', pr.destination_summary || '—');
-        setVal('admin-payout-txn-ref', '');
-        setVal('admin-payout-notes', '');
-        document.getElementById('admin-process-payout-modal')?.classList.add('active');
-      };
+window.openAdminProcessPayoutModal = function (pr) {
+  if (!pr) return;
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setVal('admin-payout-req-id', String(pr.id || ''));
+  setTxt('admin-payout-req-ref', pr.payout_reference || '—');
+  setTxt('admin-payout-req-driver', pr.driver_name || 'Driver');
+  setTxt('admin-payout-req-amount', `₹${Number(pr.amount || 0).toLocaleString('en-IN')}`);
+  setTxt('admin-payout-req-dest', pr.destination_summary || '—');
+  setVal('admin-payout-txn-ref', '');
+  setVal('admin-payout-notes', '');
+  document.getElementById('admin-process-payout-modal')?.classList.add('active');
+};
 
-      window.submitAdminProcessPayout = async function (action) {
-        const id = document.getElementById('admin-payout-req-id')?.value;
-        if (!id) return;
-        const txnRef = document.getElementById('admin-payout-txn-ref')?.value.trim().toUpperCase() || '';
-        const notes = document.getElementById('admin-payout-notes')?.value.trim() || '';
+window.submitAdminProcessPayout = async function (action) {
+  const id = document.getElementById('admin-payout-req-id')?.value;
+  if (!id) return;
+  const txnRef = document.getElementById('admin-payout-txn-ref')?.value.trim().toUpperCase() || '';
+  const notes = document.getElementById('admin-payout-notes')?.value.trim() || '';
 
-        if (action === 'approve_manual' && !txnRef) {
-          showToast('Enter the UTR / IMPS reference number for Manual payout approval.', 'warning');
-          document.getElementById('admin-payout-txn-ref')?.focus();
-          return;
-        }
+  if (action === 'approve_manual' && !txnRef) {
+    showToast('Enter the UTR / IMPS reference number for Manual payout approval.', 'warning');
+    document.getElementById('admin-payout-txn-ref')?.focus();
+    return;
+  }
 
-        try {
-          const res = await fetch(`/api/admin/payout-requests/${encodeURIComponent(id)}/process`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({
-              action,
-              transaction_reference: txnRef || undefined,
-              admin_notes: notes || undefined,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Payout request processed!', 'success');
-            closeModal('admin-process-payout-modal');
-            window.loadAdminPayoutRequests();
-          } else {
-            showToast(data.message || 'Failed to process payout request.', 'danger');
-          }
-        } catch (err) {
-          console.error('submitAdminProcessPayout', err);
-          showToast('Network error while processing payout.', 'warning');
-        }
-      };
+  try {
+    const res = await fetch(`/api/admin/payout-requests/${encodeURIComponent(id)}/process`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({
+        action,
+        transaction_reference: txnRef || undefined,
+        admin_notes: notes || undefined,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Payout request processed!', 'success');
+      closeModal('admin-process-payout-modal');
+      window.loadAdminPayoutRequests();
+    } else {
+      showToast(data.message || 'Failed to process payout request.', 'danger');
+    }
+  } catch (err) {
+    console.error('submitAdminProcessPayout', err);
+    showToast('Network error while processing payout.', 'warning');
+  }
+};
 
-      window.loadAdminDueSettlements = async function () {
-        const tbody = document.getElementById('admin-due-settlements-tbody');
-        if (!tbody) return;
-        try {
-          const res = await fetch('/api/admin/due-settlements', { headers: { 'Accept': 'application/json' } });
-          const data = await res.json();
-          if (!res.ok || !data.success) return;
-          const list = Array.isArray(data.due_settlements) ? data.due_settlements : [];
-          if (list.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:22px; color:#64748b;">No driver due settlements submitted yet.</td></tr>';
-            return;
-          }
-          tbody.innerHTML = list.map(ds => {
-            let stHtml = '<span class="admin-badge badge-warning" style="font-size:10px;">PENDING VERIFICATION</span>';
-            if (ds.status === 'paid') stHtml = '<span class="admin-badge badge-success" style="font-size:10px;">SETTLED</span>';
-            else if (ds.status === 'rejected') stHtml = '<span class="admin-badge badge-danger" style="font-size:10px;">REJECTED</span>';
-            const refCode = ds.upi_utr || ds.razorpay_payment_id || '—';
-            const actHtml = ds.status === 'pending_verification'
-              ? `<div style="display:inline-flex; gap:6px;"><button type="button" class="btn btn-xs btn-primary" onclick="processAdminDueSettlement(${ds.id}, 'approve')">Verify &amp; Credit</button><button type="button" class="btn btn-xs btn-outline" style="color:#ef4444; border-color:#fca5a5;" onclick="processAdminDueSettlement(${ds.id}, 'reject')">Reject</button></div>`
-              : `<span class="cell-subtext">${escapeHtml(ds.verified_at_label || 'Processed')}</span>`;
-            return `
+window.loadAdminDueSettlements = async function () {
+  const tbody = document.getElementById('admin-due-settlements-tbody');
+  if (!tbody) return;
+  try {
+    const res = await fetch('/api/admin/due-settlements', { headers: { 'Accept': 'application/json' } });
+    const data = await res.json();
+    if (!res.ok || !data.success) return;
+    const list = Array.isArray(data.due_settlements) ? data.due_settlements : [];
+    if (list.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:22px; color:#64748b;">No driver due settlements submitted yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(ds => {
+      let stHtml = '<span class="admin-badge badge-warning" style="font-size:10px;">PENDING VERIFICATION</span>';
+      if (ds.status === 'paid') stHtml = '<span class="admin-badge badge-success" style="font-size:10px;">SETTLED</span>';
+      else if (ds.status === 'rejected') stHtml = '<span class="admin-badge badge-danger" style="font-size:10px;">REJECTED</span>';
+      const refCode = ds.upi_utr || ds.razorpay_payment_id || '—';
+      const actHtml = ds.status === 'pending_verification'
+        ? `<div style="display:inline-flex; gap:6px;"><button type="button" class="btn btn-xs btn-primary" onclick="processAdminDueSettlement(${ds.id}, 'approve')">Verify &amp; Credit</button><button type="button" class="btn btn-xs btn-outline" style="color:#ef4444; border-color:#fca5a5;" onclick="processAdminDueSettlement(${ds.id}, 'reject')">Reject</button></div>`
+        : `<span class="cell-subtext">${escapeHtml(ds.verified_at_label || 'Processed')}</span>`;
+      return `
         <tr>
           <th><div class="booking-ref-link">${escapeHtml(ds.settlement_reference || '')}</div><div class="cell-subtext">${escapeHtml(ds.submitted_at_label || '')}</div></th>
           <td data-col-label="Driver"><div class="cell-primary-text">${escapeHtml(ds.driver_name || 'Driver')}</div><div class="cell-subtext">Wallet: ₹${Number(ds.driver_wallet_balance || 0).toLocaleString('en-IN')}</div></td>
@@ -15737,391 +15845,391 @@ window.approveDriverVehicle = async function (id) {
           <td data-col-label="Status">${stHtml}</td>
           <td data-col-label="Action" style="text-align:right;">${actHtml}</td>
         </tr>`;
-          }).join('');
-        } catch (err) {
-          console.error('loadAdminDueSettlements', err);
-        }
-      };
+    }).join('');
+  } catch (err) {
+    console.error('loadAdminDueSettlements', err);
+  }
+};
 
-      window.processAdminDueSettlement = async function (id, action) {
-        let notes = '';
-        if (action === 'reject') {
-          notes = window.prompt('Reason for rejecting this UTR (shown to driver):', 'UTR not matched in bank statement') || '';
-        }
-        try {
-          const res = await fetch(`/api/admin/due-settlements/${encodeURIComponent(id)}/process`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ action, admin_notes: notes || undefined }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Settlement updated!', 'success');
-            window.loadAdminDueSettlements();
-          } else {
-            showToast(data.message || 'Could not process due settlement.', 'danger');
-          }
-        } catch (err) {
-          console.error('processAdminDueSettlement', err);
-          showToast('Network error while processing due settlement.', 'warning');
-        }
-      };
+window.processAdminDueSettlement = async function (id, action) {
+  let notes = '';
+  if (action === 'reject') {
+    notes = window.prompt('Reason for rejecting this UTR (shown to driver):', 'UTR not matched in bank statement') || '';
+  }
+  try {
+    const res = await fetch(`/api/admin/due-settlements/${encodeURIComponent(id)}/process`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ action, admin_notes: notes || undefined }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Settlement updated!', 'success');
+      window.loadAdminDueSettlements();
+    } else {
+      showToast(data.message || 'Could not process due settlement.', 'danger');
+    }
+  } catch (err) {
+    console.error('processAdminDueSettlement', err);
+    showToast('Network error while processing due settlement.', 'warning');
+  }
+};
 
-      window.toggleDriverDutyStatus = async function () {
-        try {
-          const res = await fetch('/api/driver/toggle-online', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken()
-            }
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            const isOnline = data.is_online;
-            showToast(data.message, isOnline ? 'success' : 'info');
-
-            document.querySelectorAll('.driver-duty-pill-toggle').forEach(el => {
-              el.classList.toggle('online', isOnline);
-              el.classList.toggle('offline', !isOnline);
-              el.setAttribute('aria-pressed', isOnline ? 'true' : 'false');
-            });
-            document.querySelectorAll('.driver-duty-dot').forEach(el => {
-              el.classList.toggle('bg-success', isOnline);
-              el.classList.toggle('bg-secondary', !isOnline);
-              el.classList.toggle('online', isOnline);
-              el.classList.toggle('offline', !isOnline);
-            });
-            document.querySelectorAll('.driver-duty-text').forEach(el => {
-              el.textContent = isOnline ? 'Duty Online' : 'Off Duty';
-            });
-          }
-        } catch (err) {
-          showToast('Network error while toggling duty status.', 'warning');
-        }
-      };
-
-      // ==========================================
-      // DRIVER BIDDING MARKETPLACE (Admin)
-      // ==========================================
-      window.biddingState = {
-        bookingId: null,
-        fare: 0,
-        session: null,
-        detail: null,
-      };
-
-      function biddingEscape(value) {
-        return String(value === null || value === undefined ? '' : value)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
+window.toggleDriverDutyStatus = async function () {
+  try {
+    const res = await fetch('/api/driver/toggle-online', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken()
       }
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      const isOnline = data.is_online;
+      showToast(data.message, isOnline ? 'success' : 'info');
 
-      function biddingMoney(value) {
-        const n = Number(value);
-        return Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—';
+      document.querySelectorAll('.driver-duty-pill-toggle').forEach(el => {
+        el.classList.toggle('online', isOnline);
+        el.classList.toggle('offline', !isOnline);
+        el.setAttribute('aria-pressed', isOnline ? 'true' : 'false');
+      });
+      document.querySelectorAll('.driver-duty-dot').forEach(el => {
+        el.classList.toggle('bg-success', isOnline);
+        el.classList.toggle('bg-secondary', !isOnline);
+        el.classList.toggle('online', isOnline);
+        el.classList.toggle('offline', !isOnline);
+      });
+      document.querySelectorAll('.driver-duty-text').forEach(el => {
+        el.textContent = isOnline ? 'Duty Online' : 'Off Duty';
+      });
+    }
+  } catch (err) {
+    showToast('Network error while toggling duty status.', 'warning');
+  }
+};
+
+// ==========================================
+// DRIVER BIDDING MARKETPLACE (Admin)
+// ==========================================
+window.biddingState = {
+  bookingId: null,
+  fare: 0,
+  session: null,
+  detail: null,
+};
+
+function biddingEscape(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function biddingMoney(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—';
+}
+
+function biddingStatusBadge(status) {
+  const map = {
+    open: ['badge-success', 'OPEN'],
+    closed: ['badge-secondary', 'CLOSED'],
+    awarded: ['badge-gold', 'ALLOTTED'],
+    cancelled: ['badge-danger', 'CANCELLED'],
+  };
+  const entry = map[status] || ['badge-secondary', String(status || '').toUpperCase()];
+  return `<span class="admin-badge ${entry[0]}">${entry[1]}</span>`;
+}
+
+function biddingShowError(id, message) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!message) { el.style.display = 'none'; el.textContent = ''; return; }
+  el.style.display = 'block';
+  el.textContent = message;
+}
+
+window.openBiddingForBooking = async function (bookingId) {
+  window.biddingState.bookingId = bookingId;
+  window.biddingState.session = null;
+
+  document.getElementById('bidding-open-form').style.display = 'block';
+  document.getElementById('bidding-share-panel').style.display = 'none';
+  biddingShowError('bidding-open-error', '');
+
+  try {
+    const res = await fetch(`/api/admin/bookings/${bookingId}`);
+    const data = await res.json();
+    if (!data.success || !data.booking) {
+      showToast('Could not load that booking.', 'danger');
+      return;
+    }
+
+    const b = data.booking;
+    window.biddingState.fare = Number(b.total_amount) || 0;
+
+    document.getElementById('bidding-info-ref').textContent = b.booking_reference;
+    document.getElementById('bidding-info-fare').textContent = biddingMoney(b.total_amount);
+    document.getElementById('bidding-info-route').textContent = b.route_summary || '';
+    document.getElementById('bidding-info-customer').textContent =
+      `${b.customer_name || ''} · ${b.customer_phone || ''} · ${(b.status || '').toUpperCase()}`;
+
+    const closesInput = document.getElementById('bidding-closes-at');
+    if (closesInput) {
+      closesInput.value = '';
+    }
+
+    document.getElementById('bidding-notes').value = '';
+    window.recalculateBiddingCeiling();
+
+    const modal = document.getElementById('admin-bidding-open-modal');
+    if (modal) modal.classList.add('active');
+  } catch (err) {
+    console.error('openBiddingForBooking', err);
+    showToast('Could not load that booking.', 'danger');
+  }
+};
+
+window.recalculateBiddingCeiling = function () {
+  const fare = Number(window.biddingState.fare || 0);
+  const pct = Number(document.getElementById('bidding-fee-pct')?.value || 0);
+  const max = Math.max(0, Math.floor(fare * (1 - pct / 100)));
+
+  const hint = document.getElementById('bidding-ceiling-hint');
+  if (hint) {
+    hint.textContent = `Max allowed: ${biddingMoney(max)} (fare ${biddingMoney(fare)} − ${pct}% margin)`;
+  }
+
+  const start = document.getElementById('bidding-start-amount');
+  if (start) {
+    start.max = max;
+    if (!start.value || Number(start.value) > max) {
+      start.value = max;
+    }
+  }
+};
+
+window.submitOpenBidding = async function () {
+  const btn = document.getElementById('bidding-open-submit');
+  const bookingId = window.biddingState.bookingId;
+
+  if (!bookingId) return;
+
+  const payload = {
+    start_amount: Number(document.getElementById('bidding-start-amount').value),
+    admin_fee_pct: Number(document.getElementById('bidding-fee-pct').value),
+    closes_at: document.getElementById('bidding-closes-at').value || null,
+    admin_notes: document.getElementById('bidding-notes').value || null,
+  };
+
+  if (!payload.start_amount || payload.start_amount < 1) {
+    biddingShowError('bidding-open-error', 'Enter a start price greater than zero.');
+    return;
+  }
+
+  const original = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = 'Opening…';
+  biddingShowError('bidding-open-error', '');
+
+  try {
+    const res = await fetch(`/api/admin/bookings/${bookingId}/bidding`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.success) {
+      biddingShowError('bidding-open-error', data.message || 'Could not open bidding.');
+      return;
+    }
+
+    window.biddingState.session = data.session;
+
+    document.getElementById('bidding-share-url').value = data.share.url;
+    document.getElementById('bidding-share-text').textContent = data.share.text;
+    document.getElementById('bidding-whatsapp-link').href = data.share.whatsapp_url;
+
+    document.getElementById('bidding-open-form').style.display = 'none';
+    document.getElementById('bidding-share-panel').style.display = 'block';
+
+    showToast('Bidding opened. Share the link with your drivers.', 'success');
+  } catch (err) {
+    console.error('submitOpenBidding', err);
+    biddingShowError('bidding-open-error', 'Network error while opening bidding.');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = original;
+  }
+};
+
+window.copyBiddingShare = async function () {
+  const input = document.getElementById('bidding-share-url');
+  if (!input) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast('Bidding link copied.', 'success');
+  } catch (err) {
+    input.select();
+    showToast('Press Ctrl/Cmd+C to copy the link.', 'info');
+  }
+};
+
+async function copyTextToClipboardSafe(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      // Fall through to execCommand fallback
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (_) {
+    ok = false;
+  }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+async function fetchBookingSharePackage(bookingId) {
+  const res = await fetch(`/api/admin/bookings/${bookingId}/bidding/share`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-CSRF-TOKEN': getAdminCsrfToken(),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.share) {
+    throw new Error(data.message || 'Could not generate bid invitation for this booking.');
+  }
+  return data;
+}
+
+window.copyBiddingInvitationText = async function () {
+  const preview = document.getElementById('bidding-share-text');
+  const text = preview ? preview.textContent.trim() : '';
+  if (!text) return;
+  const copied = await copyTextToClipboardSafe(text);
+  showToast(copied ? '✅ Formatted WhatsApp bid invitation copied!' : 'Select and copy the invitation message below.', copied ? 'success' : 'info');
+};
+
+window.copyBookingBidInvitation = async function (bookingId, btn) {
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) btn.disabled = true;
+  try {
+    const data = await fetchBookingSharePackage(bookingId);
+    const copied = await copyTextToClipboardSafe(data.share.text);
+    if (copied) {
+      if (btn) {
+        btn.innerHTML = '<span class="material-symbols-outlined">check</span>';
+        window.setTimeout(() => { btn.innerHTML = origHtml; }, 1800);
       }
+      showToast('✅ Bid invitation copied! Ready to paste into WhatsApp.', 'success');
+    } else {
+      // Fallback: open share modal with message ready
+      window.biddingState.bookingId = bookingId;
+      window.biddingState.session = data.session;
+      document.getElementById('bidding-share-url').value = data.share.url;
+      document.getElementById('bidding-share-text').textContent = data.share.text;
+      document.getElementById('bidding-whatsapp-link').href = data.share.whatsapp_url;
+      document.getElementById('bidding-open-form').style.display = 'none';
+      document.getElementById('bidding-share-panel').style.display = 'block';
+      document.getElementById('admin-bidding-open-modal')?.classList.add('active');
+      showToast('Invitation generated — copy from the preview box.', 'info');
+    }
+  } catch (err) {
+    showToast(err.message || 'Could not copy bid invitation.', 'warning');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
-      function biddingStatusBadge(status) {
-        const map = {
-          open: ['badge-success', 'OPEN'],
-          closed: ['badge-secondary', 'CLOSED'],
-          awarded: ['badge-gold', 'ALLOTTED'],
-          cancelled: ['badge-danger', 'CANCELLED'],
-        };
-        const entry = map[status] || ['badge-secondary', String(status || '').toUpperCase()];
-        return `<span class="admin-badge ${entry[0]}">${entry[1]}</span>`;
-      }
+window.shareBookingBidOnWhatsApp = async function (bookingId, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const data = await fetchBookingSharePackage(bookingId);
+    await copyTextToClipboardSafe(data.share.text);
+    const opened = window.open(data.share.whatsapp_url, '_blank', 'noopener');
+    if (!opened) {
+      // Popup blocked fallback: open the share panel with direct WhatsApp button
+      window.biddingState.bookingId = bookingId;
+      window.biddingState.session = data.session;
+      document.getElementById('bidding-share-url').value = data.share.url;
+      document.getElementById('bidding-share-text').textContent = data.share.text;
+      document.getElementById('bidding-whatsapp-link').href = data.share.whatsapp_url;
+      document.getElementById('bidding-open-form').style.display = 'none';
+      document.getElementById('bidding-share-panel').style.display = 'block';
+      document.getElementById('admin-bidding-open-modal')?.classList.add('active');
+      showToast('Copied invitation! Click "Share on WhatsApp" in the modal.', 'info');
+    } else {
+      showToast('Opening WhatsApp with formatted bid invitation…', 'success');
+    }
+  } catch (err) {
+    showToast(err.message || 'Could not open WhatsApp share.', 'warning');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
-      function biddingShowError(id, message) {
-        const el = document.getElementById(id);
-        if (!el) return;
-        if (!message) { el.style.display = 'none'; el.textContent = ''; return; }
-        el.style.display = 'block';
-        el.textContent = message;
-      }
+window.copyBiddingDetailLink = async function () {
+  const detail = window.biddingState.detail;
+  if (!detail) return;
+  const url = `${window.location.origin}/bid/${detail.token}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Driver link copied.', 'success');
+  } catch (err) {
+    showToast(url, 'info');
+  }
+};
 
-      window.openBiddingForBooking = async function (bookingId) {
-        window.biddingState.bookingId = bookingId;
-        window.biddingState.session = null;
+window.renderAdminBiddings = async function () {
+  const tbody = document.getElementById('admin-biddings-tbody');
+  if (!tbody) return;
 
-        document.getElementById('bidding-open-form').style.display = 'block';
-        document.getElementById('bidding-share-panel').style.display = 'none';
-        biddingShowError('bidding-open-error', '');
+  const status = document.getElementById('admin-bidding-filter-status')?.value || 'all';
 
-        try {
-          const res = await fetch(`/api/admin/bookings/${bookingId}`);
-          const data = await res.json();
-          if (!data.success || !data.booking) {
-            showToast('Could not load that booking.', 'danger');
-            return;
-          }
+  try {
+    const res = await fetch(`/api/admin/biddings?status=${encodeURIComponent(status)}`);
+    const data = await res.json();
 
-          const b = data.booking;
-          window.biddingState.fare = Number(b.total_amount) || 0;
+    if (!data.success) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:#b91c1c;">Could not load auctions.</td></tr>';
+      return;
+    }
 
-          document.getElementById('bidding-info-ref').textContent = b.booking_reference;
-          document.getElementById('bidding-info-fare').textContent = biddingMoney(b.total_amount);
-          document.getElementById('bidding-info-route').textContent = b.route_summary || '';
-          document.getElementById('bidding-info-customer').textContent =
-            `${b.customer_name || ''} · ${b.customer_phone || ''} · ${(b.status || '').toUpperCase()}`;
+    if (!data.sessions.length) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:28px; color:#94a3b8;">No auctions yet. Open one from the gavel icon in Bookings Management.</td></tr>';
+      return;
+    }
 
-          const closesInput = document.getElementById('bidding-closes-at');
-          if (closesInput) {
-            closesInput.value = '';
-          }
+    tbody.innerHTML = data.sessions.map((s) => {
+      const profit = s.admin_profit_at_lowest === null ? '—' : biddingMoney(s.admin_profit_at_lowest);
+      const closes = s.closes_at ? new Date(s.closes_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
-          document.getElementById('bidding-notes').value = '';
-          window.recalculateBiddingCeiling();
-
-          const modal = document.getElementById('admin-bidding-open-modal');
-          if (modal) modal.classList.add('active');
-        } catch (err) {
-          console.error('openBiddingForBooking', err);
-          showToast('Could not load that booking.', 'danger');
-        }
-      };
-
-      window.recalculateBiddingCeiling = function () {
-        const fare = Number(window.biddingState.fare || 0);
-        const pct = Number(document.getElementById('bidding-fee-pct')?.value || 0);
-        const max = Math.max(0, Math.floor(fare * (1 - pct / 100)));
-
-        const hint = document.getElementById('bidding-ceiling-hint');
-        if (hint) {
-          hint.textContent = `Max allowed: ${biddingMoney(max)} (fare ${biddingMoney(fare)} − ${pct}% margin)`;
-        }
-
-        const start = document.getElementById('bidding-start-amount');
-        if (start) {
-          start.max = max;
-          if (!start.value || Number(start.value) > max) {
-            start.value = max;
-          }
-        }
-      };
-
-      window.submitOpenBidding = async function () {
-        const btn = document.getElementById('bidding-open-submit');
-        const bookingId = window.biddingState.bookingId;
-
-        if (!bookingId) return;
-
-        const payload = {
-          start_amount: Number(document.getElementById('bidding-start-amount').value),
-          admin_fee_pct: Number(document.getElementById('bidding-fee-pct').value),
-          closes_at: document.getElementById('bidding-closes-at').value || null,
-          admin_notes: document.getElementById('bidding-notes').value || null,
-        };
-
-        if (!payload.start_amount || payload.start_amount < 1) {
-          biddingShowError('bidding-open-error', 'Enter a start price greater than zero.');
-          return;
-        }
-
-        const original = btn.innerHTML;
-        btn.disabled = true;
-        btn.textContent = 'Opening…';
-        biddingShowError('bidding-open-error', '');
-
-        try {
-          const res = await fetch(`/api/admin/bookings/${bookingId}/bidding`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-
-          const data = await res.json().catch(() => ({}));
-
-          if (!res.ok || !data.success) {
-            biddingShowError('bidding-open-error', data.message || 'Could not open bidding.');
-            return;
-          }
-
-          window.biddingState.session = data.session;
-
-          document.getElementById('bidding-share-url').value = data.share.url;
-          document.getElementById('bidding-share-text').textContent = data.share.text;
-          document.getElementById('bidding-whatsapp-link').href = data.share.whatsapp_url;
-
-          document.getElementById('bidding-open-form').style.display = 'none';
-          document.getElementById('bidding-share-panel').style.display = 'block';
-
-          showToast('Bidding opened. Share the link with your drivers.', 'success');
-        } catch (err) {
-          console.error('submitOpenBidding', err);
-          biddingShowError('bidding-open-error', 'Network error while opening bidding.');
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = original;
-        }
-      };
-
-      window.copyBiddingShare = async function () {
-        const input = document.getElementById('bidding-share-url');
-        if (!input) return;
-        try {
-          await navigator.clipboard.writeText(input.value);
-          showToast('Bidding link copied.', 'success');
-        } catch (err) {
-          input.select();
-          showToast('Press Ctrl/Cmd+C to copy the link.', 'info');
-        }
-      };
-
-      async function copyTextToClipboardSafe(text) {
-        if (navigator.clipboard && window.isSecureContext) {
-          try {
-            await navigator.clipboard.writeText(text);
-            return true;
-          } catch (_) {
-            // Fall through to execCommand fallback
-          }
-        }
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        let ok = false;
-        try {
-          ok = document.execCommand('copy');
-        } catch (_) {
-          ok = false;
-        }
-        document.body.removeChild(ta);
-        return ok;
-      }
-
-      async function fetchBookingSharePackage(bookingId) {
-        const res = await fetch(`/api/admin/bookings/${bookingId}/bidding/share`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': getAdminCsrfToken(),
-          },
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success || !data.share) {
-          throw new Error(data.message || 'Could not generate bid invitation for this booking.');
-        }
-        return data;
-      }
-
-      window.copyBiddingInvitationText = async function () {
-        const preview = document.getElementById('bidding-share-text');
-        const text = preview ? preview.textContent.trim() : '';
-        if (!text) return;
-        const copied = await copyTextToClipboardSafe(text);
-        showToast(copied ? '✅ Formatted WhatsApp bid invitation copied!' : 'Select and copy the invitation message below.', copied ? 'success' : 'info');
-      };
-
-      window.copyBookingBidInvitation = async function (bookingId, btn) {
-        const origHtml = btn ? btn.innerHTML : '';
-        if (btn) btn.disabled = true;
-        try {
-          const data = await fetchBookingSharePackage(bookingId);
-          const copied = await copyTextToClipboardSafe(data.share.text);
-          if (copied) {
-            if (btn) {
-              btn.innerHTML = '<span class="material-symbols-outlined">check</span>';
-              window.setTimeout(() => { btn.innerHTML = origHtml; }, 1800);
-            }
-            showToast('✅ Bid invitation copied! Ready to paste into WhatsApp.', 'success');
-          } else {
-            // Fallback: open share modal with message ready
-            window.biddingState.bookingId = bookingId;
-            window.biddingState.session = data.session;
-            document.getElementById('bidding-share-url').value = data.share.url;
-            document.getElementById('bidding-share-text').textContent = data.share.text;
-            document.getElementById('bidding-whatsapp-link').href = data.share.whatsapp_url;
-            document.getElementById('bidding-open-form').style.display = 'none';
-            document.getElementById('bidding-share-panel').style.display = 'block';
-            document.getElementById('admin-bidding-open-modal')?.classList.add('active');
-            showToast('Invitation generated — copy from the preview box.', 'info');
-          }
-        } catch (err) {
-          showToast(err.message || 'Could not copy bid invitation.', 'warning');
-        } finally {
-          if (btn) btn.disabled = false;
-        }
-      };
-
-      window.shareBookingBidOnWhatsApp = async function (bookingId, btn) {
-        if (btn) btn.disabled = true;
-        try {
-          const data = await fetchBookingSharePackage(bookingId);
-          await copyTextToClipboardSafe(data.share.text);
-          const opened = window.open(data.share.whatsapp_url, '_blank', 'noopener');
-          if (!opened) {
-            // Popup blocked fallback: open the share panel with direct WhatsApp button
-            window.biddingState.bookingId = bookingId;
-            window.biddingState.session = data.session;
-            document.getElementById('bidding-share-url').value = data.share.url;
-            document.getElementById('bidding-share-text').textContent = data.share.text;
-            document.getElementById('bidding-whatsapp-link').href = data.share.whatsapp_url;
-            document.getElementById('bidding-open-form').style.display = 'none';
-            document.getElementById('bidding-share-panel').style.display = 'block';
-            document.getElementById('admin-bidding-open-modal')?.classList.add('active');
-            showToast('Copied invitation! Click "Share on WhatsApp" in the modal.', 'info');
-          } else {
-            showToast('Opening WhatsApp with formatted bid invitation…', 'success');
-          }
-        } catch (err) {
-          showToast(err.message || 'Could not open WhatsApp share.', 'warning');
-        } finally {
-          if (btn) btn.disabled = false;
-        }
-      };
-
-      window.copyBiddingDetailLink = async function () {
-        const detail = window.biddingState.detail;
-        if (!detail) return;
-        const url = `${window.location.origin}/bid/${detail.token}`;
-        try {
-          await navigator.clipboard.writeText(url);
-          showToast('Driver link copied.', 'success');
-        } catch (err) {
-          showToast(url, 'info');
-        }
-      };
-
-      window.renderAdminBiddings = async function () {
-        const tbody = document.getElementById('admin-biddings-tbody');
-        if (!tbody) return;
-
-        const status = document.getElementById('admin-bidding-filter-status')?.value || 'all';
-
-        try {
-          const res = await fetch(`/api/admin/biddings?status=${encodeURIComponent(status)}`);
-          const data = await res.json();
-
-          if (!data.success) {
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:#b91c1c;">Could not load auctions.</td></tr>';
-            return;
-          }
-
-          if (!data.sessions.length) {
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:28px; color:#94a3b8;">No auctions yet. Open one from the gavel icon in Bookings Management.</td></tr>';
-            return;
-          }
-
-          tbody.innerHTML = data.sessions.map((s) => {
-            const profit = s.admin_profit_at_lowest === null ? '—' : biddingMoney(s.admin_profit_at_lowest);
-            const closes = s.closes_at ? new Date(s.closes_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-
-            return `
+      return `
         <tr>
           <td>
             <a href="javascript:void(0)" onclick="openViewBookingModal(${s.booking_id})" class="booking-ref-link">${biddingEscape(s.booking_reference || '')}</a>
@@ -16147,34 +16255,34 @@ window.approveDriverVehicle = async function (id) {
               </button>` : ''}
           </td>
         </tr>`;
-          }).join('');
+    }).join('');
 
-          if (typeof window.renderAdminTablePagination === 'function') {
-            window.renderAdminTablePagination('admin-biddings', true);
-          }
-        } catch (err) {
-          console.error('renderAdminBiddings', err);
-          tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:#b91c1c;">Network error while loading auctions.</td></tr>';
-        }
-      };
+    if (typeof window.renderAdminTablePagination === 'function') {
+      window.renderAdminTablePagination('admin-biddings', true);
+    }
+  } catch (err) {
+    console.error('renderAdminBiddings', err);
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:#b91c1c;">Network error while loading auctions.</td></tr>';
+  }
+};
 
-      window.openBiddingDetail = async function (sessionId) {
-        try {
-          const res = await fetch(`/api/admin/biddings/${sessionId}`);
-          const data = await res.json();
+window.openBiddingDetail = async function (sessionId) {
+  try {
+    const res = await fetch(`/api/admin/biddings/${sessionId}`);
+    const data = await res.json();
 
-          if (!data.success) {
-            showToast('Could not load that auction.', 'danger');
-            return;
-          }
+    if (!data.success) {
+      showToast('Could not load that auction.', 'danger');
+      return;
+    }
 
-          const session = data.session;
-          window.biddingState.detail = session;
-          biddingShowError('bidding-detail-error', '');
+    const session = data.session;
+    window.biddingState.detail = session;
+    biddingShowError('bidding-detail-error', '');
 
-          const booking = session.booking;
+    const booking = session.booking;
 
-          document.getElementById('bidding-detail-summary').innerHTML = `
+    document.getElementById('bidding-detail-summary').innerHTML = `
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:12.5px; line-height:1.8;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <strong style="font-family:monospace; color:var(--primary);">${biddingEscape(booking.booking_reference)}</strong>
@@ -16195,12 +16303,12 @@ window.approveDriverVehicle = async function (id) {
         </div>
       </div>`;
 
-          const tbody = document.getElementById('bidding-detail-bids');
+    const tbody = document.getElementById('bidding-detail-bids');
 
-          if (!session.bids.length) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#94a3b8;">No bids yet — share the link with your drivers.</td></tr>';
-          } else {
-            tbody.innerHTML = session.bids.map((bid) => `
+    if (!session.bids.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#94a3b8;">No bids yet — share the link with your drivers.</td></tr>';
+    } else {
+      tbody.innerHTML = session.bids.map((bid) => `
         <tr style="${bid.is_lowest ? 'background:#f0fdf4;' : ''}">
           <td>
             <strong>${biddingEscape(bid.driver_name || 'Driver')}</strong>
@@ -16214,385 +16322,385 @@ window.approveDriverVehicle = async function (id) {
           <td style="font-size:11px; color:#64748b;">${biddingEscape(bid.ip_address || '—')}</td>
           <td style="text-align:right;">
             ${(session.status === 'open' || session.status === 'closed')
-                ? `<button type="button" class="btn btn-xs btn-outline-gold" onclick="awardWinningBid(${bid.id})">Assign</button>`
-                : ''}
+          ? `<button type="button" class="btn btn-xs btn-outline-gold" onclick="awardWinningBid(${bid.id})">Assign</button>`
+          : ''}
           </td>
         </tr>`).join('');
-          }
+    }
 
-          const awardBtn = document.getElementById('bidding-detail-award');
-          if (awardBtn) {
-            awardBtn.disabled = session.bids.length === 0 || session.status === 'awarded' || session.status === 'cancelled';
-            awardBtn.dataset.bidId = session.lowest_bid !== null ? (session.bids.find((b) => b.is_lowest) || {}).id || '' : '';
-          }
+    const awardBtn = document.getElementById('bidding-detail-award');
+    if (awardBtn) {
+      awardBtn.disabled = session.bids.length === 0 || session.status === 'awarded' || session.status === 'cancelled';
+      awardBtn.dataset.bidId = session.lowest_bid !== null ? (session.bids.find((b) => b.is_lowest) || {}).id || '' : '';
+    }
 
-          const reassignWrap = document.getElementById('bidding-detail-reassign-wrap');
-          const reassignSelect = document.getElementById('bidding-detail-reassign-driver');
-          if (reassignWrap) {
-            reassignWrap.style.display = session.status === 'awarded' ? 'block' : 'none';
-          }
-          if (reassignSelect && booking.assigned_driver_id) {
-            reassignSelect.value = String(booking.assigned_driver_id);
-          }
+    const reassignWrap = document.getElementById('bidding-detail-reassign-wrap');
+    const reassignSelect = document.getElementById('bidding-detail-reassign-driver');
+    if (reassignWrap) {
+      reassignWrap.style.display = session.status === 'awarded' ? 'block' : 'none';
+    }
+    if (reassignSelect && booking.assigned_driver_id) {
+      reassignSelect.value = String(booking.assigned_driver_id);
+    }
 
-          const modal = document.getElementById('admin-bidding-detail-modal');
-          if (modal) modal.classList.add('active');
-        } catch (err) {
-          console.error('openBiddingDetail', err);
-          showToast('Network error while loading the auction.', 'danger');
-        }
-      };
+    const modal = document.getElementById('admin-bidding-detail-modal');
+    if (modal) modal.classList.add('active');
+  } catch (err) {
+    console.error('openBiddingDetail', err);
+    showToast('Network error while loading the auction.', 'danger');
+  }
+};
 
-      window.reassignAllottedDriverFromBidding = async function () {
-        const detail = window.biddingState.detail;
-        if (!detail || !detail.booking) return;
+window.reassignAllottedDriverFromBidding = async function () {
+  const detail = window.biddingState.detail;
+  if (!detail || !detail.booking) return;
 
-        const driverId = document.getElementById('bidding-detail-reassign-driver')?.value;
-        if (!driverId) return;
+  const driverId = document.getElementById('bidding-detail-reassign-driver')?.value;
+  if (!driverId) return;
 
-        biddingShowError('bidding-detail-error', '');
+  biddingShowError('bidding-detail-error', '');
 
-        try {
-          const res = await fetch(`/api/admin/bookings/${detail.booking.id}/allot-driver`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ driver_id: Number(driverId) }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.success) {
-            biddingShowError('bidding-detail-error', data.message || 'Could not change allotted driver.');
-            return;
-          }
+  try {
+    const res = await fetch(`/api/admin/bookings/${detail.booking.id}/allot-driver`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ driver_id: Number(driverId) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      biddingShowError('bidding-detail-error', data.message || 'Could not change allotted driver.');
+      return;
+    }
 
-          showToast(data.message || 'Allotted driver updated.', 'success');
-          await window.openBiddingDetail(detail.id);
-          window.renderAdminBiddings();
-          if (typeof reloadAdminBookings === 'function') reloadAdminBookings();
-        } catch (err) {
-          console.error('reassignAllottedDriverFromBidding', err);
-          biddingShowError('bidding-detail-error', 'Network error while updating driver.');
-        }
-      };
+    showToast(data.message || 'Allotted driver updated.', 'success');
+    await window.openBiddingDetail(detail.id);
+    window.renderAdminBiddings();
+    if (typeof reloadAdminBookings === 'function') reloadAdminBookings();
+  } catch (err) {
+    console.error('reassignAllottedDriverFromBidding', err);
+    biddingShowError('bidding-detail-error', 'Network error while updating driver.');
+  }
+};
 
-      window.saveBiddingServiceChargeSettings = async function () {
-        const minPct = parseFloat(document.getElementById('bidding-setting-min-pct')?.value ?? 15);
-        const maxPct = parseFloat(document.getElementById('bidding-setting-max-pct')?.value ?? 75);
+window.saveBiddingServiceChargeSettings = async function () {
+  const minPct = parseFloat(document.getElementById('bidding-setting-min-pct')?.value ?? 15);
+  const maxPct = parseFloat(document.getElementById('bidding-setting-max-pct')?.value ?? 75);
 
-        if (Number.isNaN(minPct) || Number.isNaN(maxPct) || minPct < 0 || maxPct < minPct) {
-          showToast('Max service charge % must be greater than or equal to Min service charge %.', 'warning');
-          return;
-        }
+  if (Number.isNaN(minPct) || Number.isNaN(maxPct) || minPct < 0 || maxPct < minPct) {
+    showToast('Max service charge % must be greater than or equal to Min service charge %.', 'warning');
+    return;
+  }
 
-        try {
-          const res = await fetch('/api/admin/settings/bidding', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({
-              bidding_min_service_charge_pct: minPct,
-              bidding_max_service_charge_pct: maxPct,
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.success) {
-            showToast(data.message || 'Could not update bidding limits.', 'warning');
-            return;
-          }
+  try {
+    const res = await fetch('/api/admin/settings/bidding', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({
+        bidding_min_service_charge_pct: minPct,
+        bidding_max_service_charge_pct: maxPct,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      showToast(data.message || 'Could not update bidding limits.', 'warning');
+      return;
+    }
 
-          window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-          const ruleMin = document.getElementById('rule-bidding-min-pct');
-          const ruleMax = document.getElementById('rule-bidding-max-pct');
-          if (ruleMin) ruleMin.value = String(minPct);
-          if (ruleMax) ruleMax.value = String(maxPct);
-          showToast(data.message || 'Bidding service charge limits updated.', 'success');
-        } catch (err) {
-          console.error('saveBiddingServiceChargeSettings', err);
-          showToast('Network error while saving bidding limits.', 'danger');
-        }
-      };
+    window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+    const ruleMin = document.getElementById('rule-bidding-min-pct');
+    const ruleMax = document.getElementById('rule-bidding-max-pct');
+    if (ruleMin) ruleMin.value = String(minPct);
+    if (ruleMax) ruleMax.value = String(maxPct);
+    showToast(data.message || 'Bidding service charge limits updated.', 'success');
+  } catch (err) {
+    console.error('saveBiddingServiceChargeSettings', err);
+    showToast('Network error while saving bidding limits.', 'danger');
+  }
+};
 
-      window.awardWinningBid = async function (bidId) {
-        const detail = window.biddingState.detail;
-        if (!detail) return;
+window.awardWinningBid = async function (bidId) {
+  const detail = window.biddingState.detail;
+  if (!detail) return;
 
-        const explicitId = bidId || Number(document.getElementById('bidding-detail-award')?.dataset.bidId) || null;
+  const explicitId = bidId || Number(document.getElementById('bidding-detail-award')?.dataset.bidId) || null;
 
-        const body = explicitId ? { bid_id: explicitId } : {};
+  const body = explicitId ? { bid_id: explicitId } : {};
 
-        biddingShowError('bidding-detail-error', '');
+  biddingShowError('bidding-detail-error', '');
 
-        try {
-          const res = await fetch(`/api/admin/biddings/${detail.id}/award`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify(body),
-          });
+  try {
+    const res = await fetch(`/api/admin/biddings/${detail.id}/award`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(body),
+    });
 
-          const data = await res.json().catch(() => ({}));
+    const data = await res.json().catch(() => ({}));
 
-          if (!res.ok || !data.success) {
-            biddingShowError('bidding-detail-error', data.message || 'Could not award this bid.');
-            return;
-          }
+    if (!res.ok || !data.success) {
+      biddingShowError('bidding-detail-error', data.message || 'Could not award this bid.');
+      return;
+    }
 
-          showToast(`Approved. ${data.driver ? data.driver.name : 'Driver'} assigned — ₹${Number(data.booking.driver_payout_amount).toLocaleString('en-IN')} payout, ₹${Number(data.booking.admin_profit).toLocaleString('en-IN')} margin.`, 'success');
+    showToast(`Approved. ${data.driver ? data.driver.name : 'Driver'} assigned — ₹${Number(data.booking.driver_payout_amount).toLocaleString('en-IN')} payout, ₹${Number(data.booking.admin_profit).toLocaleString('en-IN')} margin.`, 'success');
 
-          await window.openBiddingDetail(detail.id);
-          window.renderAdminBiddings();
+    await window.openBiddingDetail(detail.id);
+    window.renderAdminBiddings();
 
-          if (typeof window.renderAdminBookings === 'function') {
-            window.renderAdminBookings();
-          }
-        } catch (err) {
-          console.error('awardWinningBid', err);
-          biddingShowError('bidding-detail-error', 'Network error while awarding the bid.');
-        }
-      };
+    if (typeof window.renderAdminBookings === 'function') {
+      window.renderAdminBookings();
+    }
+  } catch (err) {
+    console.error('awardWinningBid', err);
+    biddingShowError('bidding-detail-error', 'Network error while awarding the bid.');
+  }
+};
 
-      window.closeBiddingSession = async function (sessionId) {
-        const id = sessionId || window.biddingState.detail?.id;
-        if (!id) return;
+window.closeBiddingSession = async function (sessionId) {
+  const id = sessionId || window.biddingState.detail?.id;
+  if (!id) return;
 
-        try {
-          const res = await fetch(`/api/admin/biddings/${id}/close`, { method: 'POST', headers: { 'Accept': 'application/json' } });
-          const data = await res.json().catch(() => ({}));
+  try {
+    const res = await fetch(`/api/admin/biddings/${id}/close`, { method: 'POST', headers: { 'Accept': 'application/json' } });
+    const data = await res.json().catch(() => ({}));
 
-          if (!res.ok || !data.success) {
-            const target = sessionId ? 'bidding-detail-error' : 'bidding-open-error';
-            biddingShowError(target, data.message || 'Could not close bidding.');
-            return;
-          }
+    if (!res.ok || !data.success) {
+      const target = sessionId ? 'bidding-detail-error' : 'bidding-open-error';
+      biddingShowError(target, data.message || 'Could not close bidding.');
+      return;
+    }
 
-          showToast('Bidding closed.', 'success');
+    showToast('Bidding closed.', 'success');
 
-          if (window.biddingState.detail && window.biddingState.detail.id === id) {
-            await window.openBiddingDetail(id);
-          }
+    if (window.biddingState.detail && window.biddingState.detail.id === id) {
+      await window.openBiddingDetail(id);
+    }
 
-          window.renderAdminBiddings();
-        } catch (err) {
-          console.error('closeBiddingSession', err);
-          showToast('Network error while closing bidding.', 'danger');
-        }
-      };
+    window.renderAdminBiddings();
+  } catch (err) {
+    console.error('closeBiddingSession', err);
+    showToast('Network error while closing bidding.', 'danger');
+  }
+};
 
-      window.cancelBiddingSession = async function () {
-        const detail = window.biddingState.detail;
-        if (!detail) return;
+window.cancelBiddingSession = async function () {
+  const detail = window.biddingState.detail;
+  if (!detail) return;
 
-        if (!window.confirm('Cancel this auction? The booking returns to the confirmed pool and the driver link stops accepting bids.')) {
-          return;
-        }
+  if (!window.confirm('Cancel this auction? The booking returns to the confirmed pool and the driver link stops accepting bids.')) {
+    return;
+  }
 
-        try {
-          const res = await fetch(`/api/admin/biddings/${detail.id}/cancel`, { method: 'POST', headers: { 'Accept': 'application/json' } });
-          const data = await res.json().catch(() => ({}));
+  try {
+    const res = await fetch(`/api/admin/biddings/${detail.id}/cancel`, { method: 'POST', headers: { 'Accept': 'application/json' } });
+    const data = await res.json().catch(() => ({}));
 
-          if (!res.ok || !data.success) {
-            biddingShowError('bidding-detail-error', data.message || 'Could not cancel this auction.');
-            return;
-          }
+    if (!res.ok || !data.success) {
+      biddingShowError('bidding-detail-error', data.message || 'Could not cancel this auction.');
+      return;
+    }
 
-          showToast('Auction cancelled.', 'success');
-          await window.openBiddingDetail(detail.id);
-          window.renderAdminBiddings();
-        } catch (err) {
-          console.error('cancelBiddingSession', err);
-          biddingShowError('bidding-detail-error', 'Network error while cancelling the auction.');
-        }
-      };
-      // ==========================================
-      // MY TRIPS — booking history, filters, guest tracking
-      // ==========================================
+    showToast('Auction cancelled.', 'success');
+    await window.openBiddingDetail(detail.id);
+    window.renderAdminBiddings();
+  } catch (err) {
+    console.error('cancelBiddingSession', err);
+    biddingShowError('bidding-detail-error', 'Network error while cancelling the auction.');
+  }
+};
+// ==========================================
+// MY TRIPS — booking history, filters, guest tracking
+// ==========================================
 
-      let activeTripFilter = 'all';
+let activeTripFilter = 'all';
 
-      function tripsEscape(value) {
-        return String(value === null || value === undefined ? '' : value)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
+function tripsEscape(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function tripsMoney(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '₹0';
+}
+
+function tripBucket(status) {
+  if (status === 'Completed') return 'completed';
+  if (status === 'Cancelled') return 'cancelled';
+  return 'active';
+}
+
+function tripStatusBadgeClass(status) {
+  return {
+    Confirmed: 'badge-success',
+    'Driver Assigned': 'badge-gold',
+    Started: 'badge-info',
+    Bidding: 'badge-info',
+    Completed: 'badge-primary',
+  }[status] || 'badge-secondary';
+}
+
+/**
+ * Recompute the filter counters from the DOM so a freshly injected booking is
+ * reflected everywhere at once.
+ */
+function refreshTripCounters() {
+  const cards = Array.from(document.querySelectorAll('#my-trips-list .customer-trip-card'));
+  const counts = { all: cards.length, active: 0, completed: 0 };
+
+  cards.forEach((card) => {
+    const bucket = card.dataset.bucket || 'active';
+    if (bucket === 'active') counts.active += 1;
+    if (bucket === 'completed') counts.completed += 1;
+  });
+
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(value);
+  };
+
+  setText('trips-count-all', counts.all);
+  setText('trips-count-active', counts.active);
+  setText('trips-count-completed', counts.completed);
+
+  const summary = document.getElementById('trips-summary');
+  if (summary) {
+    summary.textContent = counts.all === 0
+      ? 'No trips booked yet'
+      : `${counts.active} active · ${counts.completed} completed`;
+  }
+
+  return counts;
+}
+
+/**
+ * Show only the requested bucket. "All" also reveals cancelled bookings, which
+ * have no dedicated filter of their own.
+ */
+window.filterMyTrips = function (filter) {
+  activeTripFilter = filter || 'all';
+
+  document.querySelectorAll('.trip-filter-pill').forEach((pill) => {
+    const isActive = pill.dataset.filter === activeTripFilter;
+    pill.classList.toggle('active', isActive);
+    pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  });
+
+  const list = document.getElementById('my-trips-list');
+  if (!list) return;
+
+  const cards = Array.from(list.querySelectorAll('.customer-trip-card'));
+  let visible = 0;
+
+  cards.forEach((card) => {
+    const bucket = card.dataset.bucket || 'active';
+    const show = activeTripFilter === 'all' || bucket === activeTripFilter;
+    card.style.display = show ? '' : 'none';
+    if (show) visible += 1;
+  });
+
+  const empty = document.getElementById('trips-empty');
+  if (empty) {
+    empty.style.display = visible === 0 ? 'block' : 'none';
+
+    if (visible === 0 && cards.length > 0) {
+      const title = document.getElementById('trips-empty-title');
+      const copy = document.getElementById('trips-empty-copy');
+      if (title) title.textContent = activeTripFilter === 'completed' ? 'No completed trips yet' : 'No upcoming trips right now';
+      if (copy) {
+        copy.textContent = activeTripFilter === 'completed'
+          ? 'Finished rides will appear here once a trip is completed.'
+          : 'Your upcoming & active bookings will appear here. Book a trip to get started.';
       }
+    }
+  }
 
-      function tripsMoney(value) {
-        const n = Number(value);
-        return Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '₹0';
-      }
+  refreshTripCounters();
+};
 
-      function tripBucket(status) {
-        if (status === 'Completed') return 'completed';
-        if (status === 'Cancelled') return 'cancelled';
-        return 'active';
-      }
+window.copyTripReference = async function (reference) {
+  try {
+    await navigator.clipboard.writeText(reference);
+    showToast(`Reference ${reference} copied.`, 'success');
+  } catch (err) {
+    showToast(`Reference: ${reference}`, 'info');
+  }
+};
 
-      function tripStatusBadgeClass(status) {
-        return {
-          Confirmed: 'badge-success',
-          'Driver Assigned': 'badge-gold',
-          Started: 'badge-info',
-          Bidding: 'badge-info',
-          Completed: 'badge-primary',
-        }[status] || 'badge-secondary';
-      }
+/**
+ * Render a booking as a compact, high-contrast trip card. Used for the instant
+ * post-booking redirect and for guest lookups.
+ */
+function buildTripCardHtml(booking) {
+  const status = booking.status || 'Requested';
+  const bucket = tripBucket(status);
+  const ref = booking.booking_reference || '';
+  const departure = booking.departure_time
+    ? new Date(booking.departure_time).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+    : 'Scheduled Departure';
+  const driver = booking.driver;
+  const passengers = Array.isArray(booking.passengers) ? booking.passengers.length : 0;
+  const statusSlug = String(status).toLowerCase().replace(/\s+/g, '-');
 
-      /**
-       * Recompute the filter counters from the DOM so a freshly injected booking is
-       * reflected everywhere at once.
-       */
-      function refreshTripCounters() {
-        const cards = Array.from(document.querySelectorAll('#my-trips-list .customer-trip-card'));
-        const counts = { all: cards.length, active: 0, completed: 0 };
-
-        cards.forEach((card) => {
-          const bucket = card.dataset.bucket || 'active';
-          if (bucket === 'active') counts.active += 1;
-          if (bucket === 'completed') counts.completed += 1;
-        });
-
-        const setText = (id, value) => {
-          const el = document.getElementById(id);
-          if (el) el.textContent = String(value);
-        };
-
-        setText('trips-count-all', counts.all);
-        setText('trips-count-active', counts.active);
-        setText('trips-count-completed', counts.completed);
-
-        const summary = document.getElementById('trips-summary');
-        if (summary) {
-          summary.textContent = counts.all === 0
-            ? 'No trips booked yet'
-            : `${counts.active} active · ${counts.completed} completed`;
-        }
-
-        return counts;
-      }
-
-      /**
-       * Show only the requested bucket. "All" also reveals cancelled bookings, which
-       * have no dedicated filter of their own.
-       */
-      window.filterMyTrips = function (filter) {
-        activeTripFilter = filter || 'all';
-
-        document.querySelectorAll('.trip-filter-pill').forEach((pill) => {
-          const isActive = pill.dataset.filter === activeTripFilter;
-          pill.classList.toggle('active', isActive);
-          pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
-        });
-
-        const list = document.getElementById('my-trips-list');
-        if (!list) return;
-
-        const cards = Array.from(list.querySelectorAll('.customer-trip-card'));
-        let visible = 0;
-
-        cards.forEach((card) => {
-          const bucket = card.dataset.bucket || 'active';
-          const show = activeTripFilter === 'all' || bucket === activeTripFilter;
-          card.style.display = show ? '' : 'none';
-          if (show) visible += 1;
-        });
-
-        const empty = document.getElementById('trips-empty');
-        if (empty) {
-          empty.style.display = visible === 0 ? 'block' : 'none';
-
-          if (visible === 0 && cards.length > 0) {
-            const title = document.getElementById('trips-empty-title');
-            const copy = document.getElementById('trips-empty-copy');
-            if (title) title.textContent = activeTripFilter === 'completed' ? 'No completed trips yet' : 'No upcoming trips right now';
-            if (copy) {
-              copy.textContent = activeTripFilter === 'completed'
-                ? 'Finished rides will appear here once a trip is completed.'
-                : 'Your upcoming & active bookings will appear here. Book a trip to get started.';
-            }
-          }
-        }
-
-        refreshTripCounters();
-      };
-
-      window.copyTripReference = async function (reference) {
-        try {
-          await navigator.clipboard.writeText(reference);
-          showToast(`Reference ${reference} copied.`, 'success');
-        } catch (err) {
-          showToast(`Reference: ${reference}`, 'info');
-        }
-      };
-
-      /**
-       * Render a booking as a compact, high-contrast trip card. Used for the instant
-       * post-booking redirect and for guest lookups.
-       */
-      function buildTripCardHtml(booking) {
-        const status = booking.status || 'Requested';
-        const bucket = tripBucket(status);
-        const ref = booking.booking_reference || '';
-        const departure = booking.departure_time
-          ? new Date(booking.departure_time).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
-          : 'Scheduled Departure';
-        const driver = booking.driver;
-        const passengers = Array.isArray(booking.passengers) ? booking.passengers.length : 0;
-        const statusSlug = String(status).toLowerCase().replace(/\s+/g, '-');
-
-        let payTag = 'Prepaid';
-        if (booking.payment_status === 'pending_upi_verification') {
-          payTag = booking.payment_mode === 'part_pay' ? 'Adv UTR Pending Admin' : 'UTR Pending Admin';
-        } else if (booking.payment_status === 'awaiting_upi_utr') {
-          payTag = 'Awaiting UPI UTR';
-        } else if (booking.payment_status === 'driver_collect') {
-          payTag = 'Driver Collects';
-        } else if (booking.payment_status === 'pay_on_pickup') {
-          payTag = 'Pay Driver';
-        } else if (booking.payment_status === 'upi_rejected') {
-          payTag = 'UTR Rejected · Pay Driver';
-        } else if (booking.payment_status === 'pending') {
-          payTag = 'Payment Pending';
-        } else if (booking.payment_mode === 'part_pay' || booking.payment_status === 'partial_paid') {
-          payTag = booking.driver_collected_at ? 'Paid in Full' : `${Number(booking.advance_percentage || 20)}% Adv Paid`;
-        } else if (booking.payment_mode === 'cash') {
-          payTag = booking.driver_collected_at ? 'Paid to Driver' : 'Pay Driver';
-        } else if (booking.payment_mode === 'full_upi' || booking.payment_gateway === 'upi_manual') {
-          payTag = 'UPI Confirmed';
-        }
-        const isBeyondUnconfirmed = Boolean(booking.is_beyond_region) && (status === 'Requested' || status === 'Bidding');
-        const isRzpActive = String(window.PLATFORM_SETTINGS?.razorpay_active || '0') === '1';
-        const manualUpiAllowed = String(window.PLATFORM_SETTINGS?.payment_show_full_upi ?? '1') === '1';
-        const showUpiPanel = (
-            booking.payment_mode === 'full_upi'
-            || booking.payment_gateway === 'upi_manual'
-            || ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected'].includes(booking.payment_status)
-            || (booking.payment_status === 'pending' && booking.payment_gateway === 'razorpay' && manualUpiAllowed)
-          )
-          && ['pending', 'pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected', 'driver_collect'].includes(booking.payment_status)
-          && !isBeyondUnconfirmed
-          && status !== 'Completed'
-          && status !== 'Cancelled';
-        const upiId = (window.PLATFORM_SETTINGS && window.PLATFORM_SETTINGS.upi_id) ? window.PLATFORM_SETTINGS.upi_id : 'intercitywheels@upi';
-        const cashAllowed = String(window.PLATFORM_SETTINGS?.payment_show_cash ?? '1') === '1';
-        const showDriverCollectBtn = booking.payment_collection_by !== 'driver' && cashAllowed;
-        const upiPayableNow = Number(booking.advance_amount || 0) > 0 ? booking.advance_amount : booking.total_amount;
-        const driverCollectAmt = Number(booking.balance_amount || 0) > 0 ? booking.balance_amount : booking.total_amount;
-        const upiPanelHtml = showUpiPanel ? `
+  let payTag = 'Prepaid';
+  if (booking.payment_status === 'pending_upi_verification') {
+    payTag = booking.payment_mode === 'part_pay' ? 'Adv UTR Pending Admin' : 'UTR Pending Admin';
+  } else if (booking.payment_status === 'awaiting_upi_utr') {
+    payTag = 'Awaiting UPI UTR';
+  } else if (booking.payment_status === 'driver_collect') {
+    payTag = 'Driver Collects';
+  } else if (booking.payment_status === 'pay_on_pickup') {
+    payTag = 'Pay Driver';
+  } else if (booking.payment_status === 'upi_rejected') {
+    payTag = 'UTR Rejected · Pay Driver';
+  } else if (booking.payment_status === 'pending') {
+    payTag = 'Payment Pending';
+  } else if (booking.payment_mode === 'part_pay' || booking.payment_status === 'partial_paid') {
+    payTag = booking.driver_collected_at ? 'Paid in Full' : `${Number(booking.advance_percentage || 20)}% Adv Paid`;
+  } else if (booking.payment_mode === 'cash') {
+    payTag = booking.driver_collected_at ? 'Paid to Driver' : 'Pay Driver';
+  } else if (booking.payment_mode === 'full_upi' || booking.payment_gateway === 'upi_manual') {
+    payTag = 'UPI Confirmed';
+  }
+  const isBeyondUnconfirmed = Boolean(booking.is_beyond_region) && (status === 'Requested' || status === 'Bidding');
+  const isRzpActive = String(window.PLATFORM_SETTINGS?.razorpay_active || '0') === '1';
+  const manualUpiAllowed = String(window.PLATFORM_SETTINGS?.payment_show_full_upi ?? '1') === '1';
+  const showUpiPanel = (
+    booking.payment_mode === 'full_upi'
+    || booking.payment_gateway === 'upi_manual'
+    || ['pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected'].includes(booking.payment_status)
+    || (booking.payment_status === 'pending' && booking.payment_gateway === 'razorpay' && manualUpiAllowed)
+  )
+    && ['pending', 'pending_upi_verification', 'awaiting_upi_utr', 'upi_rejected', 'driver_collect'].includes(booking.payment_status)
+    && !isBeyondUnconfirmed
+    && status !== 'Completed'
+    && status !== 'Cancelled';
+  const upiId = (window.PLATFORM_SETTINGS && window.PLATFORM_SETTINGS.upi_id) ? window.PLATFORM_SETTINGS.upi_id : 'intercitywheels@upi';
+  const cashAllowed = String(window.PLATFORM_SETTINGS?.payment_show_cash ?? '1') === '1';
+  const showDriverCollectBtn = booking.payment_collection_by !== 'driver' && cashAllowed;
+  const upiPayableNow = Number(booking.advance_amount || 0) > 0 ? booking.advance_amount : booking.total_amount;
+  const driverCollectAmt = Number(booking.balance_amount || 0) > 0 ? booking.balance_amount : booking.total_amount;
+  const upiPanelHtml = showUpiPanel ? `
     <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; font-size:12px; width:100%;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
         <span style="font-weight:800; color:#92400e;">
           ${(booking.payment_status === 'driver_collect' || booking.payment_collection_by === 'driver')
-            ? `Driver will collect ${tripsMoney(driverCollectAmt)} on trip completion`
-            : (booking.payment_status === 'pending_upi_verification'
-              ? `UPI UTR <code style="font-weight:800;">${tripsEscape(booking.upi_utr || '')}</code> — Waiting Admin Confirmation`
-              : `Pay ${tripsMoney(upiPayableNow)} to UPI ID: <code>${tripsEscape(upiId)}</code>`)}
+      ? `Driver will collect ${tripsMoney(driverCollectAmt)} on trip completion`
+      : (booking.payment_status === 'pending_upi_verification'
+        ? `UPI UTR <code style="font-weight:800;">${tripsEscape(booking.upi_utr || '')}</code> — Waiting Admin Confirmation`
+        : `Pay ${tripsMoney(upiPayableNow)} to UPI ID: <code>${tripsEscape(upiId)}</code>`)}
         </span>
         <span style="font-size:11px; color:#78350f;">UPI ID: <strong>${tripsEscape(upiId)}</strong></span>
       </div>
@@ -16608,67 +16716,67 @@ window.approveDriverVehicle = async function (id) {
       </div>
     </div>` : '';
 
-        const driverTel = driver && driver.phone ? `tel:${String(driver.phone).replace(/[^0-9+]/g, '') || driver.phone}` : '';
-        const custTel = booking.customer_phone ? `tel:${String(booking.customer_phone).replace(/[^0-9+]/g, '') || booking.customer_phone}` : '';
-        const support = getPlatformSupportContact();
+  const driverTel = driver && driver.phone ? `tel:${String(driver.phone).replace(/[^0-9+]/g, '') || driver.phone}` : '';
+  const custTel = booking.customer_phone ? `tel:${String(booking.customer_phone).replace(/[^0-9+]/g, '') || booking.customer_phone}` : '';
+  const support = getPlatformSupportContact();
 
-        const driverBlock = driver
-          ? `<div class="trip-tile-line" style="font-weight:700; color:#0f172a;">${tripsEscape(driver.name)} (★${tripsEscape(driver.rating)})</div>
+  const driverBlock = driver
+    ? `<div class="trip-tile-line" style="font-weight:700; color:#0f172a;">${tripsEscape(driver.name)} (★${tripsEscape(driver.rating)})</div>
        <div class="trip-tile-sub">${tripsEscape(driver.vehicle_model)} · <strong>${tripsEscape(driver.vehicle_plate)}</strong>${driver.phone ? ` · <a href="${tripsEscape(driverTel)}" class="trip-driver-tel">${tripsEscape(driver.phone)}</a>` : ''}</div>`
-          : (isBeyondUnconfirmed
-            ? `<div class="trip-tile-line" style="color:#b45309; font-weight:700;">Availability Not Guaranteed</div>
+    : (isBeyondUnconfirmed
+      ? `<div class="trip-tile-line" style="color:#b45309; font-weight:700;">Availability Not Guaranteed</div>
          <div class="trip-tile-sub">Beyond service region — ride not confirmed until chauffeur accepts</div>`
-            : `<div class="trip-tile-line" style="color:${bucket === 'completed' ? '#475569' : '#92400e'}; font-weight:700;">${bucket === 'completed' ? 'Trip closed' : 'Allotment in progress'}</div>
+      : `<div class="trip-tile-line" style="color:${bucket === 'completed' ? '#475569' : '#92400e'}; font-weight:700;">${bucket === 'completed' ? 'Trip closed' : 'Allotment in progress'}</div>
          <div class="trip-tile-sub">${bucket === 'completed' ? 'Completed journey' : 'Verified chauffeur assigned prior to pickup'}</div>`);
 
-        const finalBlock = bucket === 'active'
-          ? `<div class="trip-otp-tile" data-booking-part="otp">
+  const finalBlock = bucket === 'active'
+    ? `<div class="trip-otp-tile" data-booking-part="otp">
          <div class="trip-otp-label">Ride Start OTP</div>
          <div class="trip-otp-code">${tripsEscape(booking.start_otp)}</div>
          <div class="trip-otp-hint">Share with chauffeur</div>
        </div>`
-          : `<div class="trip-state-tile ${bucket === 'completed' ? 'state-completed' : 'state-cancelled'}" data-booking-part="${bucket === 'completed' ? 'receipt status' : 'status'}">
+    : `<div class="trip-state-tile ${bucket === 'completed' ? 'state-completed' : 'state-cancelled'}" data-booking-part="${bucket === 'completed' ? 'receipt status' : 'status'}">
          <div class="trip-state-title">${bucket === 'completed' ? '✓ Trip Completed' : 'Cancelled'}</div>
          <div class="trip-state-sub">${bucket === 'completed' ? 'Thanks for riding with us' : 'No active OTP'}</div>
        </div>`;
 
-        const statusLower = String(status).toLowerCase().trim();
-        const isPreConfirm = ['requested', 'bidding', 'pending'].includes(statusLower);
-        const isStartedTrip = ['started', 'ongoing', 'in_progress', 'in progress'].includes(statusLower);
-        const canShowEditBtn = bucket === 'active'
-          && !['completed', 'cancelled'].includes(statusLower)
-          && (Boolean(window.INTERCITY_AUTH?.authenticated) || Boolean(window.CURRENT_USER) || Boolean(document.getElementById('my-trips-list')));
-        const isBusBooking = String(booking.service_type || '').toLowerCase() === 'bus';
-        const editHref = isBusBooking
-          ? `/bookings/${encodeURIComponent(ref)}/edit`
-          : `/?tab=cabs&edit=${encodeURIComponent(ref)}`;
-        const editOnClick = isBusBooking
-          ? ''
-          : ` onclick="return startMainPageBookingEdit('${tripsEscape(ref)}', event)"`;
-        const editBtnHtml = canShowEditBtn
-          ? (isPreConfirm
-            ? `
+  const statusLower = String(status).toLowerCase().trim();
+  const isPreConfirm = ['requested', 'bidding', 'pending'].includes(statusLower);
+  const isStartedTrip = ['started', 'ongoing', 'in_progress', 'in progress'].includes(statusLower);
+  const canShowEditBtn = bucket === 'active'
+    && !['completed', 'cancelled'].includes(statusLower)
+    && (Boolean(window.INTERCITY_AUTH?.authenticated) || Boolean(window.CURRENT_USER) || Boolean(document.getElementById('my-trips-list')));
+  const isBusBooking = String(booking.service_type || '').toLowerCase() === 'bus';
+  const editHref = isBusBooking
+    ? `/bookings/${encodeURIComponent(ref)}/edit`
+    : `/?tab=cabs&edit=${encodeURIComponent(ref)}`;
+  const editOnClick = isBusBooking
+    ? ''
+    : ` onclick="return startMainPageBookingEdit('${tripsEscape(ref)}', event)"`;
+  const editBtnHtml = canShowEditBtn
+    ? (isPreConfirm
+      ? `
           <a href="${editHref}"${editOnClick} class="btn btn-xs trip-btn-secondary" style="text-decoration:none;">
             <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
             <span>Edit Booking</span>
           </a>`
-            : `
+      : `
           <a href="${editHref}"${editOnClick} class="btn btn-xs trip-btn-secondary" style="text-decoration:none;">
             <span class="material-symbols-outlined" style="font-size:14px;">edit_calendar</span>
             <span>${isStartedTrip ? 'Edit Trip' : 'Edit / Modify'}</span>
           </a>`)
-          : '';
-        const localStopsHtml = Array.isArray(booking.local_stops) && booking.local_stops.length > 0
-          ? `<div class="trip-tile-sub" style="margin-top:4px;"><strong>Stops:</strong> ${tripsEscape(booking.local_stops.join(' -> '))}</div>`
-          : '';
-        const modList = Array.isArray(booking.modifications) ? booking.modifications : [];
-        if (ref) {
-          window.__tripModsByRef = window.__tripModsByRef || {};
-          window.__tripModsByRef[String(ref).toUpperCase()] = modList;
-        }
-        const safeModId = `trip-mod-hover-${String(ref).replace(/[^A-Za-z0-9_-]/g, '')}`;
-        const modInfoBtnHtml = modList.length > 0
-          ? `
+    : '';
+  const localStopsHtml = Array.isArray(booking.local_stops) && booking.local_stops.length > 0
+    ? `<div class="trip-tile-sub" style="margin-top:4px;"><strong>Stops:</strong> ${tripsEscape(booking.local_stops.join(' -> '))}</div>`
+    : '';
+  const modList = Array.isArray(booking.modifications) ? booking.modifications : [];
+  if (ref) {
+    window.__tripModsByRef = window.__tripModsByRef || {};
+    window.__tripModsByRef[String(ref).toUpperCase()] = modList;
+  }
+  const safeModId = `trip-mod-hover-${String(ref).replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const modInfoBtnHtml = modList.length > 0
+    ? `
           <span class="trip-mod-info-wrap" data-booking-mod-info="${tripsEscape(ref)}">
             <button type="button"
                     class="btn btn-xs trip-mod-info-btn"
@@ -16683,10 +16791,10 @@ window.approveDriverVehicle = async function (id) {
                 <span>Modification History (${modList.length})</span>
               </div>
               ${modList.slice(0, 2).map(mod => {
-                const fieldLabel = String(mod.field_changed || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-                const modStatus = String(mod.status || 'pending');
-                const modStatusLabel = modStatus.replace(/^\w/, c => c.toUpperCase());
-                return `
+      const fieldLabel = String(mod.field_changed || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      const modStatus = String(mod.status || 'pending');
+      const modStatusLabel = modStatus.replace(/^\w/, c => c.toUpperCase());
+      return `
                 <div class="trip-mod-hover-item">
                   <div style="display:flex; justify-content:space-between; gap:6px; font-size:11px;">
                     <strong style="color:#ffffff;">${tripsEscape(fieldLabel)}</strong>
@@ -16694,13 +16802,13 @@ window.approveDriverVehicle = async function (id) {
                   </div>
                   <div style="color:#cbd5e1; font-size:11px;">${tripsEscape(mod.old_value || '—')} &rarr; <strong style="color:#ffffff;">${tripsEscape(mod.new_value || '—')}</strong></div>
                 </div>`;
-              }).join('')}
+    }).join('')}
               <div class="trip-mod-hover-hint">Click <strong>i</strong> to view full modification history</div>
             </div>
           </span>`
-          : '';
+    : '';
 
-        return `
+  return `
     <div class="trip-card-top">
       <div class="trip-card-title-group" data-booking-part="status summary">
         <div class="trip-card-badges">
@@ -16773,820 +16881,820 @@ window.approveDriverVehicle = async function (id) {
         </div>
       </div>
     </div>`;
-      }
+}
 
-      window.submitTripUpiUtr = async function (reference) {
-        const input = document.getElementById(`trip-utr-input-${reference}`);
-        const utr = input ? input.value.trim().toUpperCase() : '';
-        if (!utr || !/^[A-Za-z0-9\-_]{6,40}$/.test(utr)) {
-          showToast('Please enter a valid 6–40 character UPI UTR / Ref ID.', 'warning');
-          if (input) input.focus();
-          return;
-        }
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-        try {
-          const res = await fetch(`/api/bookings/${encodeURIComponent(reference)}/upi-utr`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': csrfToken,
-            },
-            body: JSON.stringify({ collection_choice: 'utr', upi_utr: utr }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success && data.booking) {
-            showToast(data.message || 'UTR submitted for Admin verification!', 'success');
-            window.showBookingInHistory(data.booking);
-          } else {
-            showToast(data.message || 'Could not submit UTR.', 'danger');
-          }
-        } catch (err) {
-          console.error('submitTripUpiUtr', err);
-          showToast('Network error while submitting UTR.', 'warning');
-        }
-      };
+window.submitTripUpiUtr = async function (reference) {
+  const input = document.getElementById(`trip-utr-input-${reference}`);
+  const utr = input ? input.value.trim().toUpperCase() : '';
+  if (!utr || !/^[A-Za-z0-9\-_]{6,40}$/.test(utr)) {
+    showToast('Please enter a valid 6–40 character UPI UTR / Ref ID.', 'warning');
+    if (input) input.focus();
+    return;
+  }
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  try {
+    const res = await fetch(`/api/bookings/${encodeURIComponent(reference)}/upi-utr`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrfToken,
+      },
+      body: JSON.stringify({ collection_choice: 'utr', upi_utr: utr }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.booking) {
+      showToast(data.message || 'UTR submitted for Admin verification!', 'success');
+      window.showBookingInHistory(data.booking);
+    } else {
+      showToast(data.message || 'Could not submit UTR.', 'danger');
+    }
+  } catch (err) {
+    console.error('submitTripUpiUtr', err);
+    showToast('Network error while submitting UTR.', 'warning');
+  }
+};
 
-      window.switchTripToDriverCollect = async function (reference) {
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-        try {
-          const res = await fetch(`/api/bookings/${encodeURIComponent(reference)}/upi-utr`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': csrfToken,
-            },
-            body: JSON.stringify({ collection_choice: 'driver_collect' }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success && data.booking) {
-            showToast(data.message || 'Updated! Driver will collect payment on completion.', 'success');
-            window.showBookingInHistory(data.booking);
-          } else {
-            showToast(data.message || 'Could not update collection mode.', 'danger');
-          }
-        } catch (err) {
-          console.error('switchTripToDriverCollect', err);
-          showToast('Network error while updating collection mode.', 'warning');
-        }
-      };
+window.switchTripToDriverCollect = async function (reference) {
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  try {
+    const res = await fetch(`/api/bookings/${encodeURIComponent(reference)}/upi-utr`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrfToken,
+      },
+      body: JSON.stringify({ collection_choice: 'driver_collect' }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.booking) {
+      showToast(data.message || 'Updated! Driver will collect payment on completion.', 'success');
+      window.showBookingInHistory(data.booking);
+    } else {
+      showToast(data.message || 'Could not update collection mode.', 'danger');
+    }
+  } catch (err) {
+    console.error('switchTripToDriverCollect', err);
+    showToast('Network error while updating collection mode.', 'warning');
+  }
+};
 
-      /**
-       * Put a booking at the top of the history list (signed-in users) or into the
-       * guest tracking panel, then mark it so the customer sees what just happened.
-       */
-      window.showBookingInHistory = function (booking) {
-        if (!booking) return;
+/**
+ * Put a booking at the top of the history list (signed-in users) or into the
+ * guest tracking panel, then mark it so the customer sees what just happened.
+ */
+window.showBookingInHistory = function (booking) {
+  if (!booking) return;
 
-        const list = document.getElementById('my-trips-list');
-        const ref = booking.booking_reference || 'new';
+  const list = document.getElementById('my-trips-list');
+  const ref = booking.booking_reference || 'new';
 
-        if (list) {
-          const existing = document.getElementById(`trip-card-${ref}`);
-          if (existing) existing.remove();
+  if (list) {
+    const existing = document.getElementById(`trip-card-${ref}`);
+    if (existing) existing.remove();
 
-          const card = document.createElement('div');
-          card.className = 'customer-trip-card is-new';
-          card.id = `trip-card-${ref}`;
-          card.dataset.bookingRef = ref;
-          card.dataset.bucket = tripBucket(booking.status);
-          card.dataset.status = booking.status || 'Requested';
-          card.innerHTML = buildTripCardHtml(booking);
+    const card = document.createElement('div');
+    card.className = 'customer-trip-card is-new';
+    card.id = `trip-card-${ref}`;
+    card.dataset.bookingRef = ref;
+    card.dataset.bucket = tripBucket(booking.status);
+    card.dataset.status = booking.status || 'Requested';
+    card.innerHTML = buildTripCardHtml(booking);
 
-          list.insertBefore(card, list.firstElementChild);
+    list.insertBefore(card, list.firstElementChild);
 
-          window.filterMyTrips('all');
+    window.filterMyTrips('all');
 
-          const listTop = document.getElementById('tab-my-bookings');
-          if (listTop) listTop.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const listTop = document.getElementById('tab-my-bookings');
+    if (listTop) listTop.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-          window.setTimeout(() => card.classList.remove('is-new'), 6000);
-          return;
-        }
+    window.setTimeout(() => card.classList.remove('is-new'), 6000);
+    return;
+  }
 
-        // Guest: no history list, so preview the booking in the tracking panel.
-        const result = document.getElementById('trips-track-result');
-        const refInput = document.getElementById('trips-track-reference');
-        const phoneInput = document.getElementById('trips-track-phone');
+  // Guest: no history list, so preview the booking in the tracking panel.
+  const result = document.getElementById('trips-track-result');
+  const refInput = document.getElementById('trips-track-reference');
+  const phoneInput = document.getElementById('trips-track-phone');
 
-        if (refInput) refInput.value = ref;
-        if (phoneInput && booking.customer_phone) phoneInput.value = booking.customer_phone;
+  if (refInput) refInput.value = ref;
+  if (phoneInput && booking.customer_phone) phoneInput.value = booking.customer_phone;
 
-        if (result) {
-          result.innerHTML = `<div class="customer-trip-card" style="margin-top:6px;">${buildTripCardHtml(booking)}</div>`;
-        }
-      };
+  if (result) {
+    result.innerHTML = `<div class="customer-trip-card" style="margin-top:6px;">${buildTripCardHtml(booking)}</div>`;
+  }
+};
 
-      /**
-       * Guest lookup: reference + the mobile number the booking was made with.
-       */
-      window.trackGuestBooking = async function () {
-        const reference = (document.getElementById('trips-track-reference')?.value || '').trim().toUpperCase();
-        const phone = (document.getElementById('trips-track-phone')?.value || '').trim();
-        const result = document.getElementById('trips-track-result');
+/**
+ * Guest lookup: reference + the mobile number the booking was made with.
+ */
+window.trackGuestBooking = async function () {
+  const reference = (document.getElementById('trips-track-reference')?.value || '').trim().toUpperCase();
+  const phone = (document.getElementById('trips-track-phone')?.value || '').trim();
+  const result = document.getElementById('trips-track-result');
 
-        if (!result) return;
+  if (!result) return;
 
-        if (!reference || !phone) {
-          result.innerHTML = '<div style="font-size:12.5px; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">Enter both the booking reference and the mobile number used to book.</div>';
-          return;
-        }
+  if (!reference || !phone) {
+    result.innerHTML = '<div style="font-size:12.5px; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">Enter both the booking reference and the mobile number used to book.</div>';
+    return;
+  }
 
-        result.innerHTML = '<div style="font-size:12.5px; color:#64748b; padding:10px 0;">Looking up your booking…</div>';
+  result.innerHTML = '<div style="font-size:12.5px; color:#64748b; padding:10px 0;">Looking up your booking…</div>';
 
-        try {
-          const res = await fetch('/api/bookings/lookup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ reference: reference, phone: phone })
-          });
+  try {
+    const res = await fetch('/api/bookings/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ reference: reference, phone: phone })
+    });
 
-          const data = await res.json().catch(() => ({}));
+    const data = await res.json().catch(() => ({}));
 
-          if (!res.ok || !data.success || !data.booking) {
-            result.innerHTML = `<div style="font-size:12.5px; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">${tripsEscape(data.message || 'No booking matches that reference and mobile number.')}</div>`;
-            return;
-          }
+    if (!res.ok || !data.success || !data.booking) {
+      result.innerHTML = `<div style="font-size:12.5px; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">${tripsEscape(data.message || 'No booking matches that reference and mobile number.')}</div>`;
+      return;
+    }
 
-          result.innerHTML = `<div class="customer-trip-card">${buildTripCardHtml(data.booking)}</div>`;
-        } catch (err) {
-          console.error('trackGuestBooking', err);
-          result.innerHTML = '<div style="font-size:12.5px; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">Network error. Please try again.</div>';
-        }
-      };
+    result.innerHTML = `<div class="customer-trip-card">${buildTripCardHtml(data.booking)}</div>`;
+  } catch (err) {
+    console.error('trackGuestBooking', err);
+    result.innerHTML = '<div style="font-size:12.5px; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">Network error. Please try again.</div>';
+  }
+};
 
-      // ==========================================
-      // BULK RATES, NIGHT STAY, HOURS & CONDITIONS
-      // ==========================================
-      window.switchPricingSubTab = function (tabId) {
-        document.querySelectorAll('.admin-pricing-tab-btn').forEach(btn => {
-          btn.classList.toggle('active', btn.dataset.tab === tabId);
-        });
-        document.querySelectorAll('.admin-pricing-tab-panel').forEach(panel => {
-          panel.style.display = (panel.id === `admin-pricing-panel-${tabId}`) ? 'block' : 'none';
-        });
-        if (tabId === 'price-fields' && typeof window.renderPricingPriceFields === 'function') {
-          window.renderPricingPriceFields();
-        }
-      };
+// ==========================================
+// BULK RATES, NIGHT STAY, HOURS & CONDITIONS
+// ==========================================
+window.switchPricingSubTab = function (tabId) {
+  document.querySelectorAll('.admin-pricing-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tabId);
+  });
+  document.querySelectorAll('.admin-pricing-tab-panel').forEach(panel => {
+    panel.style.display = (panel.id === `admin-pricing-panel-${tabId}`) ? 'block' : 'none';
+  });
+  if (tabId === 'price-fields' && typeof window.renderPricingPriceFields === 'function') {
+    window.renderPricingPriceFields();
+  }
+};
 
-      const BOOKING_TYPE_RATE_LABELS = {
-        oneway: 'One-Way',
-        roundtrip: 'Round-Trip',
-        local: 'Local Hourly',
-        airport_pickup: 'Airport Pickup',
-        airport_drop: 'Airport Drop'
-      };
+const BOOKING_TYPE_RATE_LABELS = {
+  oneway: 'One-Way',
+  roundtrip: 'Round-Trip',
+  local: 'Local Hourly',
+  airport_pickup: 'Airport Pickup',
+  airport_drop: 'Airport Drop'
+};
 
-      window.switchPricingBookingTypeTab = async function (bookingType) {
-        state.admin.activePricingBookingType = bookingType;
-        document.querySelectorAll('.admin-bt-rate-pill').forEach(pill => {
-          const active = pill.dataset.bookingType === bookingType;
-          pill.classList.toggle('active', active);
-          pill.classList.toggle('btn-primary', active);
-          pill.classList.toggle('btn-outline', !active);
-        });
+window.switchPricingBookingTypeTab = async function (bookingType) {
+  state.admin.activePricingBookingType = bookingType;
+  document.querySelectorAll('.admin-bt-rate-pill').forEach(pill => {
+    const active = pill.dataset.bookingType === bookingType;
+    pill.classList.toggle('active', active);
+    pill.classList.toggle('btn-primary', active);
+    pill.classList.toggle('btn-outline', !active);
+  });
 
-        const resetBtn = document.getElementById('reset-bt-rates-btn');
-        if (resetBtn) resetBtn.style.display = bookingType === 'oneway' ? 'none' : 'inline-flex';
-        const saveLbl = document.getElementById('bulk-save-car-rates-label');
-        if (saveLbl) {
-          saveLbl.textContent = bookingType === 'oneway'
-            ? 'Save All Car Type Rates'
-            : `Save ${BOOKING_TYPE_RATE_LABELS[bookingType] || bookingType} Rates`;
-        }
+  const resetBtn = document.getElementById('reset-bt-rates-btn');
+  if (resetBtn) resetBtn.style.display = bookingType === 'oneway' ? 'none' : 'inline-flex';
+  const saveLbl = document.getElementById('bulk-save-car-rates-label');
+  if (saveLbl) {
+    saveLbl.textContent = bookingType === 'oneway'
+      ? 'Save All Car Type Rates'
+      : `Save ${BOOKING_TYPE_RATE_LABELS[bookingType] || bookingType} Rates`;
+  }
 
-        try {
-          const res = await fetch('/api/admin/booking-type-rates');
-          const data = await res.json();
-          if (res.ok && data.success) {
-            if (Array.isArray(data.car_types)) await window.syncAllCarTypes(data.car_types);
-            if (Array.isArray(data.rates)) window.BOOKING_TYPE_RATES = data.rates;
-          }
-        } catch (_) { }
+  try {
+    const res = await fetch('/api/admin/booking-type-rates');
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (Array.isArray(data.car_types)) await window.syncAllCarTypes(data.car_types);
+      if (Array.isArray(data.rates)) window.BOOKING_TYPE_RATES = data.rates;
+    }
+  } catch (_) { }
 
-        window.populatePricingBookingTypeRows(bookingType);
-      };
+  window.populatePricingBookingTypeRows(bookingType);
+};
 
-      window.populatePricingBookingTypeRows = function (bookingType) {
-        const btRates = Array.isArray(window.BOOKING_TYPE_RATES) ? window.BOOKING_TYPE_RATES : [];
-        const rowsMap = new Map(
-          btRates.filter(r => r.booking_type === bookingType).map(r => [String(r.category_key || '').toLowerCase(), r])
-        );
-        const carTypesMap = new Map(
-          (Array.isArray(window.INITIAL_CAR_TYPES) ? window.INITIAL_CAR_TYPES : []).map(ct => [String(ct.category_key || '').toLowerCase(), ct])
-        );
+window.populatePricingBookingTypeRows = function (bookingType) {
+  const btRates = Array.isArray(window.BOOKING_TYPE_RATES) ? window.BOOKING_TYPE_RATES : [];
+  const rowsMap = new Map(
+    btRates.filter(r => r.booking_type === bookingType).map(r => [String(r.category_key || '').toLowerCase(), r])
+  );
+  const carTypesMap = new Map(
+    (Array.isArray(window.INITIAL_CAR_TYPES) ? window.INITIAL_CAR_TYPES : []).map(ct => [String(ct.category_key || '').toLowerCase(), ct])
+  );
 
-        document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
-          const key = String(row.dataset.categoryKey || '').toLowerCase();
-          const override = rowsMap.get(key);
-          const fallback = carTypesMap.get(key);
-          const src = override || fallback;
-          if (!src) return;
+  document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
+    const key = String(row.dataset.categoryKey || '').toLowerCase();
+    const override = rowsMap.get(key);
+    const fallback = carTypesMap.get(key);
+    const src = override || fallback;
+    if (!src) return;
 
-          const baseEl = row.querySelector('.bulk-ct-min-fare');
-          const rateEl = row.querySelector('.bulk-ct-rate-km');
-          const extraKmEl = row.querySelector('.bulk-ct-extra-km');
-          const extraHrEl = row.querySelector('.bulk-ct-extra-hr');
-          const activeEl = row.querySelector('.bulk-ct-active');
+    const baseEl = row.querySelector('.bulk-ct-min-fare');
+    const rateEl = row.querySelector('.bulk-ct-rate-km');
+    const extraKmEl = row.querySelector('.bulk-ct-extra-km');
+    const extraHrEl = row.querySelector('.bulk-ct-extra-hr');
+    const activeEl = row.querySelector('.bulk-ct-active');
 
-          if (baseEl) baseEl.value = override ? override.base_fare : (fallback?.base_fare_min ?? 0);
-          if (rateEl) rateEl.value = src.rate_per_km ?? 12;
-          if (extraKmEl) extraKmEl.value = src.extra_km_rate ?? src.rate_per_km ?? 12;
-          if (extraHrEl) extraHrEl.value = src.extra_hour_rate ?? 0;
-          if (activeEl) activeEl.checked = src.is_active !== false && src.is_active !== 0;
-        });
-      };
+    if (baseEl) baseEl.value = override ? override.base_fare : (fallback?.base_fare_min ?? 0);
+    if (rateEl) rateEl.value = src.rate_per_km ?? 12;
+    if (extraKmEl) extraKmEl.value = src.extra_km_rate ?? src.rate_per_km ?? 12;
+    if (extraHrEl) extraHrEl.value = src.extra_hour_rate ?? 0;
+    if (activeEl) activeEl.checked = src.is_active !== false && src.is_active !== 0;
+  });
+};
 
-      window.resetBookingTypeRates = async function () {
-        const bookingType = state.admin.activePricingBookingType || 'oneway';
-        if (bookingType === 'oneway') return;
-        try {
-          const res = await fetch('/api/admin/booking-type-rates/bulk', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ booking_type: bookingType, action: 'reset' }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            if (Array.isArray(data.rates)) window.BOOKING_TYPE_RATES = data.rates;
-            window.populatePricingBookingTypeRows(bookingType);
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-            showToast(data.message || 'Reverted to One-Way defaults.', 'success');
-          }
-        } catch (err) {
-          console.error('resetBookingTypeRates', err);
-          showToast('Failed to reset booking type rates.', 'danger');
-        }
-      };
+window.resetBookingTypeRates = async function () {
+  const bookingType = state.admin.activePricingBookingType || 'oneway';
+  if (bookingType === 'oneway') return;
+  try {
+    const res = await fetch('/api/admin/booking-type-rates/bulk', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ booking_type: bookingType, action: 'reset' }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (Array.isArray(data.rates)) window.BOOKING_TYPE_RATES = data.rates;
+      window.populatePricingBookingTypeRows(bookingType);
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+      showToast(data.message || 'Reverted to One-Way defaults.', 'success');
+    }
+  } catch (err) {
+    console.error('resetBookingTypeRates', err);
+    showToast('Failed to reset booking type rates.', 'danger');
+  }
+};
 
-      window.applyCarTypeBulkPercent = function (pct) {
-        const mult = 1 + (Number(pct) / 100);
-        document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
-          const rateEl = row.querySelector('.bulk-ct-rate-km');
-          const extraEl = row.querySelector('.bulk-ct-extra-km');
-          if (rateEl) {
-            const val = Math.max(1, Math.round((parseFloat(rateEl.value || 0) * mult) * 2) / 2);
-            rateEl.value = val;
-          }
-          if (extraEl) {
-            const val = Math.max(0, Math.round((parseFloat(extraEl.value || 0) * mult) * 2) / 2);
-            extraEl.value = val;
-          }
-        });
-        showToast(`Preview adjusted by ${pct > 0 ? '+' : ''}${pct}%. Click Save to apply.`, 'info');
-      };
+window.applyCarTypeBulkPercent = function (pct) {
+  const mult = 1 + (Number(pct) / 100);
+  document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
+    const rateEl = row.querySelector('.bulk-ct-rate-km');
+    const extraEl = row.querySelector('.bulk-ct-extra-km');
+    if (rateEl) {
+      const val = Math.max(1, Math.round((parseFloat(rateEl.value || 0) * mult) * 2) / 2);
+      rateEl.value = val;
+    }
+    if (extraEl) {
+      const val = Math.max(0, Math.round((parseFloat(extraEl.value || 0) * mult) * 2) / 2);
+      extraEl.value = val;
+    }
+  });
+  showToast(`Preview adjusted by ${pct > 0 ? '+' : ''}${pct}%. Click Save to apply.`, 'info');
+};
 
-      window.applyCarTypeFlatDelta = function (delta) {
-        document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
-          const rateEl = row.querySelector('.bulk-ct-rate-km');
-          const extraEl = row.querySelector('.bulk-ct-extra-km');
-          if (rateEl) rateEl.value = Math.max(1, (parseFloat(rateEl.value || 0) + delta));
-          if (extraEl) extraEl.value = Math.max(0, (parseFloat(extraEl.value || 0) + delta));
-        });
-        showToast(`Adjusted preview by ${delta >= 0 ? '+' : ''}₹${delta}/km. Click Save to apply.`, 'info');
-      };
+window.applyCarTypeFlatDelta = function (delta) {
+  document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
+    const rateEl = row.querySelector('.bulk-ct-rate-km');
+    const extraEl = row.querySelector('.bulk-ct-extra-km');
+    if (rateEl) rateEl.value = Math.max(1, (parseFloat(rateEl.value || 0) + delta));
+    if (extraEl) extraEl.value = Math.max(0, (parseFloat(extraEl.value || 0) + delta));
+  });
+  showToast(`Adjusted preview by ${delta >= 0 ? '+' : ''}₹${delta}/km. Click Save to apply.`, 'info');
+};
 
-      window.syncCarTypeExtraKm = function () {
-        document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
-          const rateEl = row.querySelector('.bulk-ct-rate-km');
-          const extraEl = row.querySelector('.bulk-ct-extra-km');
-          if (rateEl && extraEl) extraEl.value = rateEl.value;
-        });
-        showToast('Matched Extra KM rate to Rate/KM in preview.', 'info');
-      };
+window.syncCarTypeExtraKm = function () {
+  document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
+    const rateEl = row.querySelector('.bulk-ct-rate-km');
+    const extraEl = row.querySelector('.bulk-ct-extra-km');
+    if (rateEl && extraEl) extraEl.value = rateEl.value;
+  });
+  showToast('Matched Extra KM rate to Rate/KM in preview.', 'info');
+};
 
-      window.bulkSaveCarTypeRates = async function () {
-        const bookingType = state.admin.activePricingBookingType || 'oneway';
+window.bulkSaveCarTypeRates = async function () {
+  const bookingType = state.admin.activePricingBookingType || 'oneway';
 
-        if (bookingType !== 'oneway') {
-          const btRates = [];
-          document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
-            const carTypeId = parseInt(row.dataset.carTypeId, 10);
-            const categoryKey = String(row.dataset.categoryKey || '').toLowerCase();
-            const ratePerKm = parseFloat(row.querySelector('.bulk-ct-rate-km')?.value || 0);
-            const extraKmRate = parseFloat(row.querySelector('.bulk-ct-extra-km')?.value || ratePerKm);
-            const baseFare = parseFloat(row.querySelector('.bulk-ct-min-fare')?.value || 0);
-            const extraHourRate = parseFloat(row.querySelector('.bulk-ct-extra-hr')?.value || 0);
-            const isActive = Boolean(row.querySelector('.bulk-ct-active')?.checked);
-            if (categoryKey && ratePerKm >= 0) {
-              btRates.push({
-                car_type_id: carTypeId || null,
-                category_key: categoryKey,
-                base_fare: isNaN(baseFare) ? 0 : baseFare,
-                rate_per_km: ratePerKm,
-                extra_km_rate: isNaN(extraKmRate) ? ratePerKm : extraKmRate,
-                extra_hour_rate: isNaN(extraHourRate) ? 0 : extraHourRate,
-                is_active: isActive,
-              });
-            }
-          });
-          try {
-            const res = await fetch('/api/admin/booking-type-rates/bulk', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': getAdminCsrfToken(),
-              },
-              body: JSON.stringify({ booking_type: bookingType, rates: btRates }),
-            });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              if (Array.isArray(data.rates)) window.BOOKING_TYPE_RATES = data.rates;
-              if (typeof refreshCabQuote === 'function') refreshCabQuote();
-              showToast(data.message || 'Booking type rates updated!', 'success');
-            } else {
-              showToast(data.message || 'Failed to save booking type rates.', 'warning');
-            }
-          } catch (err) {
-            console.error('bulkSaveBookingTypeRates', err);
-            showToast('Network error while saving booking type rates.', 'danger');
-          }
-          return;
-        }
-
-        const rates = [];
-        document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
-          const id = parseInt(row.dataset.carTypeId, 10);
-          const ratePerKm = parseFloat(row.querySelector('.bulk-ct-rate-km')?.value || 0);
-          const extraKmRate = parseFloat(row.querySelector('.bulk-ct-extra-km')?.value || ratePerKm);
-          const baseFareMin = parseFloat(row.querySelector('.bulk-ct-min-fare')?.value || 0);
-          const extraHourRate = parseFloat(row.querySelector('.bulk-ct-extra-hr')?.value || 0);
-          const isActive = Boolean(row.querySelector('.bulk-ct-active')?.checked);
-          if (id && ratePerKm >= 1) {
-            rates.push({
-              id,
-              rate_per_km: ratePerKm,
-              extra_km_rate: isNaN(extraKmRate) ? ratePerKm : extraKmRate,
-              base_fare_min: isNaN(baseFareMin) ? 0 : baseFareMin,
-              extra_hour_rate: isNaN(extraHourRate) ? 0 : extraHourRate,
-              is_active: isActive,
-            });
-          }
-        });
-
-        if (rates.length === 0) {
-          showToast('No valid car type rates found to save.', 'warning');
-          return;
-        }
-
-        try {
-          const res = await fetch('/api/admin/car-types/bulk-rates', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ rates }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Car type rates updated!', 'success');
-            if (Array.isArray(data.booking_type_rates)) {
-              window.BOOKING_TYPE_RATES = data.booking_type_rates;
-            }
-            if (Array.isArray(data.car_types)) {
-              window.INITIAL_CAR_TYPES = data.car_types;
-              data.car_types.forEach(ct => {
-                const row = document.getElementById(`admin-car-type-row-${ct.id}`);
-                if (row) {
-                  row.dataset.status = ct.is_active ? 'active' : 'inactive';
-                  row.cells[3].innerHTML = `<strong style="color:#0f172a; font-size:13px;">₹${Number(ct.rate_per_km).toFixed(2)}</strong><span style="font-size:10.5px; color:#64748b;">/km</span>`;
-                  row.cells[4].innerHTML = `<span style="color:#334155; font-size:12px; font-weight:600;">₹${Number(ct.extra_km_rate || ct.rate_per_km).toFixed(2)}<span style="font-size:10.5px; color:#64748b;">/km</span></span>`;
-                  row.cells[5].innerHTML = `<span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹${Number(ct.base_fare_min).toLocaleString('en-IN')}</span>`;
-                  const badge = document.getElementById(`car-type-status-badge-${ct.id}`);
-                  if (badge) {
-                    badge.className = `admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}`;
-                    badge.textContent = ct.is_active ? 'Active' : 'Inactive';
-                  }
-                }
-              });
-              await window.syncAllCarTypes(data.car_types);
-            }
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-          } else {
-            showToast(data.message || 'Failed to save bulk car type rates.', 'warning');
-          }
-        } catch (err) {
-          console.error('bulkSaveCarTypeRates', err);
-          showToast('Network error while saving bulk car type rates.', 'danger');
-        }
-      };
-
-      function formatTime12Hour(hhmm) {
-        if (!hhmm || !hhmm.includes(':')) return hhmm || '';
-        const [hStr, mStr] = hhmm.split(':');
-        const h = parseInt(hStr, 10);
-        const ampm = h >= 12 ? 'PM' : 'AM';
-        const h12 = (h % 12) || 12;
-        return `${h12}:${mStr || '00'} ${ampm}`;
-      }
-
-      window.savePricingConditions = async function () {
-        const payload = {
-          addon_night_allowance_rate: parseFloat(document.getElementById('rule-night-charge')?.value ?? 400) || 0,
-          night_stay_start_hour: document.getElementById('rule-night-start')?.value || '23:00',
-          night_stay_end_hour: document.getElementById('rule-night-end')?.value || '06:00',
-          addon_pet_friendly_rate: parseFloat(document.getElementById('rule-pet-charge')?.value ?? 350) || 0,
-          addon_luggage_carrier_rate: parseFloat(document.getElementById('rule-luggage-charge')?.value ?? 200) || 0,
-          roundtrip_min_km_per_day: parseInt(document.getElementById('rule-rt-min-km')?.value ?? 250, 10) || 0,
-          driver_day_allowance: parseFloat(document.getElementById('rule-driver-allowance')?.value ?? 0) || 0,
-          free_waiting_minutes: parseInt(document.getElementById('rule-waiting-grace')?.value ?? 45, 10) || 0,
-          waiting_charge_per_hour: parseFloat(document.getElementById('rule-waiting-hour-rate')?.value ?? 150) || 0,
-          free_cancellation_hours: parseInt(document.getElementById('rule-free-cancel-hours')?.value ?? 1, 10) || 0,
-          bidding_min_service_charge_pct: parseFloat(document.getElementById('rule-bidding-min-pct')?.value ?? 15) || 0,
-          bidding_max_service_charge_pct: parseFloat(document.getElementById('rule-bidding-max-pct')?.value ?? 75) || 0,
-          other_booking_conditions: document.getElementById('rule-other-conditions')?.value || '',
-          terms_oneway: document.getElementById('rule-terms-oneway')?.value || '',
-          terms_roundtrip: document.getElementById('rule-terms-roundtrip')?.value || '',
-          terms_local: document.getElementById('rule-terms-local')?.value || '',
-          terms_airport: document.getElementById('rule-terms-airport')?.value || '',
-        };
-
-        try {
-          const res = await fetch('/api/admin/settings/pricing-conditions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const bMin = document.getElementById('bidding-setting-min-pct');
-            const bMax = document.getElementById('bidding-setting-max-pct');
-            if (bMin) bMin.value = String(payload.bidding_min_service_charge_pct);
-            if (bMax) bMax.value = String(payload.bidding_max_service_charge_pct);
-            state.admin.pricingRules.petCharge = payload.addon_pet_friendly_rate;
-            state.admin.pricingRules.nightCharge = payload.addon_night_allowance_rate;
-            state.admin.pricingRules.luggageCharge = payload.addon_luggage_carrier_rate;
-
-            const windowLabel = `${formatTime12Hour(payload.night_stay_start_hour)} – ${formatTime12Hour(payload.night_stay_end_hour)}`;
-            const pill = document.getElementById('pricing-night-summary-pill');
-            if (pill) pill.textContent = `Night: ₹${payload.addon_night_allowance_rate.toLocaleString('en-IN')} (${windowLabel})`;
-
-            const petPriceEl = document.getElementById('addon-price-pet');
-            if (petPriceEl) petPriceEl.textContent = `+₹${payload.addon_pet_friendly_rate.toLocaleString('en-IN')}`;
-            const nightPriceEl = document.getElementById('addon-price-night');
-            if (nightPriceEl) nightPriceEl.textContent = `+₹${payload.addon_night_allowance_rate.toLocaleString('en-IN')}`;
-            const nightHoursEl = document.getElementById('addon-night-hours-label');
-            if (nightHoursEl) nightHoursEl.textContent = `(${windowLabel})`;
-            const lugPriceEl = document.getElementById('addon-price-luggage');
-            if (lugPriceEl) lugPriceEl.textContent = `+₹${payload.addon_luggage_carrier_rate.toLocaleString('en-IN')}`;
-
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-            if (typeof updateTotalCabFare === 'function') updateTotalCabFare();
-            ['oneway', 'roundtrip', 'local', 'airport'].forEach(t => {
-              const btEl = document.getElementById(`bt-terms-${t}`);
-              if (btEl) btEl.value = payload[`terms_${t}`] || '';
-            });
-            if (typeof window.updateCabFareConditionsNote === 'function') {
-              window.updateCabFareConditionsNote(state?.cab?.tripType || 'oneway');
-            }
-            showToast(data.message || 'Night stay, hours & conditions saved!', 'success');
-          } else {
-            showToast(data.message || 'Failed to save pricing conditions.', 'warning');
-          }
-        } catch (err) {
-          console.error('savePricingConditions', err);
-          showToast('Network error while saving pricing conditions.', 'danger');
-        }
-      };
-
-      window.updateCabFareConditionsNote = function (tripType) {
-        const ps = window.PLATFORM_SETTINGS || {};
-        const type = tripType || state?.cab?.tripType || 'oneway';
-        const sumEl = document.getElementById('cab-fare-conditions-summary');
-        const typeEl = document.getElementById('cab-fare-conditions-type-terms');
-        const globalEl = document.getElementById('cab-fare-conditions-global');
-
-        if (sumEl) {
-          const rtMin = Number(ps.roundtrip_min_km_per_day ?? 250);
-          const freeWait = Number(ps.free_waiting_minutes ?? 45);
-          const waitRate = Number(ps.waiting_charge_per_hour ?? 150);
-          const freeCancel = Number(ps.free_cancellation_hours ?? 1);
-          sumEl.textContent = `Round-trip min ${rtMin} km/day • ${freeWait} min free wait (₹${waitRate.toLocaleString('en-IN')}/hr extra) • Free cancel ${freeCancel}h prior`;
-        }
-        if (typeEl) {
-          const tVal = (ps[`terms_${type}`] || '').trim();
-          typeEl.textContent = tVal;
-          typeEl.style.display = tVal ? 'block' : 'none';
-        }
-        if (globalEl) {
-          const gVal = (ps.other_booking_conditions || '').trim();
-          globalEl.textContent = gVal;
-          globalEl.style.display = gVal ? 'block' : 'none';
-        }
-      };
-
-      window.saveBookingTypeTerms = async function (tripType) {
-        const termsEl = document.getElementById(`bt-terms-${tripType}`);
-        const terms = termsEl ? termsEl.value.trim() : '';
-        try {
-          const res = await fetch('/api/admin/settings/booking-type-terms', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ trip_type: tripType, terms }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const ruleEl = document.getElementById(`rule-terms-${tripType}`);
-            if (ruleEl) ruleEl.value = terms;
-            window.updateCabFareConditionsNote(state?.cab?.tripType || tripType);
-            showToast(data.message || 'Ride type terms & conditions saved!', 'success');
-          } else {
-            showToast(data.message || 'Failed to save ride type terms.', 'warning');
-          }
-        } catch (err) {
-          console.error('saveBookingTypeTerms', err);
-          showToast('Network error while saving ride type terms.', 'danger');
-        }
-      };
-
-      window.bulkSaveLocalPackages = async function () {
-        const packages = [];
-        document.querySelectorAll('#admin-bulk-local-packages-tbody tr[data-package-id]').forEach(row => {
-          const id = parseInt(row.dataset.packageId, 10);
-          const hours = parseInt(row.querySelector('.bulk-lp-hours')?.value || 0, 10);
-          const km = parseInt(row.querySelector('.bulk-lp-km')?.value || 0, 10);
-          const sedan = parseFloat(row.querySelector('.bulk-lp-sedan')?.value || 0);
-          const suv = parseFloat(row.querySelector('.bulk-lp-suv')?.value || 0);
-          const extraKm = parseFloat(row.querySelector('.bulk-lp-extra-km')?.value || 0);
-          const extraHr = parseFloat(row.querySelector('.bulk-lp-extra-hr')?.value || 0);
-          const isActive = Boolean(row.querySelector('.bulk-lp-active')?.checked);
-          if (id && hours >= 1 && km >= 1) {
-            packages.push({
-              id,
-              duration_hours: hours,
-              included_km: km,
-              sedan_fare: isNaN(sedan) ? 0 : sedan,
-              suv_fare: isNaN(suv) ? 0 : suv,
-              extra_km_rate: isNaN(extraKm) ? 0 : extraKm,
-              extra_hour_rate: isNaN(extraHr) ? 0 : extraHr,
-              is_active: isActive,
-            });
-          }
-        });
-
-        if (packages.length === 0) {
-          showToast('No local packages found to save.', 'warning');
-          return;
-        }
-
-        try {
-          const res = await fetch('/api/admin/local-packages/bulk-rates', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ packages }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Local packages updated!', 'success');
-            if (Array.isArray(data.packages)) {
-              data.packages.forEach(lp => {
-                const row = document.getElementById(`admin-local-pkg-row-${lp.id}`);
-                if (row) {
-                  row.dataset.status = lp.is_active ? 'active' : 'inactive';
-                  row.cells[2].innerHTML = `<span style="font-size:11.5px; font-weight:600; color:#334155;">⏱️ ${lp.duration_hours} hrs &bull; 🛣️ ${lp.included_km} km</span>`;
-                  row.cells[3].innerHTML = `<strong style="color:var(--primary); font-size:13px;">₹${Number(lp.sedan_fare).toLocaleString('en-IN')}</strong>`;
-                  row.cells[4].innerHTML = `<strong style="color:var(--primary); font-size:13px;">₹${Number(lp.suv_fare).toLocaleString('en-IN')}</strong>`;
-                  const pkgCarBadge = lp.default_car_type ? `<div style="margin-top:3px;"><span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;" title="Specific Car Type">Car: ${escapeHtml(String(lp.default_car_type).toUpperCase())}</span></div>` : '';
-                  row.cells[5].innerHTML = `<span style="font-size:11px; color:#64748b;">+₹${Number(lp.extra_km_rate).toLocaleString('en-IN')}/km &bull; +₹${Number(lp.extra_hour_rate).toLocaleString('en-IN')}/hr</span>${pkgCarBadge}`;
-                  const badge = document.getElementById(`local-pkg-status-badge-${lp.id}`);
-                  if (badge) {
-                    badge.className = `admin-badge ${lp.is_active ? 'badge-success' : 'badge-danger'}`;
-                    badge.textContent = lp.is_active ? 'Active' : 'Inactive';
-                  }
-                }
-              });
-              if (typeof refreshLocalPackageOptions === 'function') refreshLocalPackageOptions(data.packages);
-            }
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-          } else {
-            showToast(data.message || 'Failed to save local packages.', 'warning');
-          }
-        } catch (err) {
-          console.error('bulkSaveLocalPackages', err);
-          showToast('Network error while saving local packages.', 'danger');
-        }
-      };
-
-      window.bulkAdjustCabRoutes = async function (action) {
-        const payload = { action };
-
-        if (action === 'set_roundtrip_discount') {
-          payload.roundtrip_discount_pct = parseFloat(document.getElementById('bulk-route-rt-discount')?.value ?? 0) || 0;
-        } else if (action === 'percent_adjust') {
-          payload.percent = parseFloat(document.getElementById('bulk-route-percent')?.value ?? 0) || 0;
-        } else if (action === 'inline_save') {
-          const routes = [];
-          document.querySelectorAll('#admin-bulk-routes-tbody tr[data-route-id]').forEach(row => {
-            const id = parseInt(row.dataset.routeId, 10);
-            const sedanRaw = row.querySelector('.bulk-rt-sedan')?.value;
-            const suvRaw = row.querySelector('.bulk-rt-suv')?.value;
-            const addlRaw = row.querySelector('.bulk-rt-additional')?.value;
-            const addlLabel = row.querySelector('.bulk-rt-additional-label')?.value?.trim() || null;
-            routes.push({
-              id,
-              base_toll: parseFloat(row.querySelector('.bulk-rt-toll')?.value ?? 0) || 0,
-              roundtrip_discount_pct: parseFloat(row.querySelector('.bulk-rt-disc')?.value ?? 0) || 0,
-              additional_amount: addlRaw !== '' && addlRaw !== undefined ? parseFloat(addlRaw) : null,
-              additional_amount_label: addlLabel,
-              sedan_fare: sedanRaw !== '' && sedanRaw !== undefined ? parseFloat(sedanRaw) : null,
-              suv_fare: suvRaw !== '' && suvRaw !== undefined ? parseFloat(suvRaw) : null,
-            });
-          });
-          payload.routes = routes;
-        }
-
-        try {
-          const res = await fetch('/api/admin/cab-routes/bulk-adjust', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Routes updated!', 'success');
-            if (Array.isArray(data.routes)) {
-              window.INITIAL_CAB_ROUTES = data.routes;
-              data.routes.forEach(r => {
-                const bulkRow = document.querySelector(`#admin-bulk-routes-tbody tr[data-route-id="${r.id}"]`);
-                if (bulkRow) {
-                  const tollEl = bulkRow.querySelector('.bulk-rt-toll');
-                  const discEl = bulkRow.querySelector('.bulk-rt-disc');
-                  const addlEl = bulkRow.querySelector('.bulk-rt-additional');
-                  const addlLblEl = bulkRow.querySelector('.bulk-rt-additional-label');
-                  const sedanEl = bulkRow.querySelector('.bulk-rt-sedan');
-                  const suvEl = bulkRow.querySelector('.bulk-rt-suv');
-                  if (tollEl) tollEl.value = r.base_toll ?? 0;
-                  if (discEl) discEl.value = r.roundtrip_discount_pct ?? 0;
-                  if (addlEl) addlEl.value = r.additional_amount ?? '';
-                  if (addlLblEl) addlLblEl.value = r.additional_amount_label ?? '';
-                  if (sedanEl) sedanEl.value = r.sedan_fare ?? '';
-                  if (suvEl) suvEl.value = r.suv_fare ?? '';
-                }
-              });
-              if (typeof window.refreshAdminRouteFareDisplays === 'function') {
-                window.refreshAdminRouteFareDisplays();
-              }
-            }
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-          } else {
-            showToast(data.message || 'Failed to bulk adjust routes.', 'warning');
-          }
-        } catch (err) {
-          console.error('bulkAdjustCabRoutes', err);
-          showToast('Network error while updating routes.', 'danger');
-        }
-      };
-
-      window.buildRouteFareScheduleHtml = function (route, isRoundTrip = false) {
-        const discFactor = Math.max(0, 1 - ((Number(route.roundtrip_discount_pct) || 0) / 100));
-        const entries = Object.entries(FLEET_TYPES || {});
-        if (entries.length === 0) return '<span style="color:#94a3b8;">No active car types</span>';
-        const routeAddl = Number(route.additional_amount || 0);
-
-        const items = entries.map(([key, fleet]) => {
-          const fixedCol = route[`${key}_fare`];
-          const customMap = route.car_fares && route.car_fares[key];
-          const baseOneWay = (fixedCol !== null && fixedCol !== undefined && Number(fixedCol) > 0)
-            ? Number(fixedCol)
-            : (customMap !== undefined && customMap !== null && Number(customMap) > 0
-              ? Number(customMap)
-              : Math.round(Number(fleet.baseFareMin || 0) + (Number(route.distance_km || 0) * Number(fleet.ratePerKm || 12.5)) + Number(route.base_toll || 0)));
-          const fare = (isRoundTrip ? Math.round((baseOneWay * 2) * discFactor) : Math.round(baseOneWay)) + Math.round(routeAddl);
-          return `<span>${fleet.name}: <strong>₹${fare.toLocaleString('en-IN')}</strong></span>`;
-        }).join('');
-
-        const addlNote = routeAddl > 0
-          ? `<div style="width:100%; font-size:10.5px; color:#0369a1; font-weight:700;">+ ₹${Math.round(routeAddl).toLocaleString('en-IN')} (${escapeHtml(route.additional_amount_label || 'Route additional')})</div>`
-          : '';
-
-        return `<div class="admin-route-fare-schedule" data-route-id="${route.id}" data-roundtrip="${isRoundTrip ? '1' : '0'}" style="font-size:11px; line-height:1.5; color:#334155; display:flex; flex-wrap:wrap; gap:4px 10px;">${items}${addlNote}</div>`;
-      };
-
-      window.refreshAdminRouteFareDisplays = function () {
-        if (!Array.isArray(window.INITIAL_CAB_ROUTES)) return;
-        const routeMap = new Map(window.INITIAL_CAB_ROUTES.map(r => [String(r.id), r]));
-        document.querySelectorAll('.admin-route-fare-schedule[data-route-id]').forEach(el => {
-          const route = routeMap.get(String(el.dataset.routeId));
-          if (!route) return;
-          const isRt = el.dataset.roundtrip === '1';
-          el.outerHTML = window.buildRouteFareScheduleHtml(route, isRt);
-        });
-      };
-
-      // ==========================================
-      // ADMIN COUPONS & CONDITIONAL PROMOTIONS
-      // ==========================================
-      let adminCouponsCache = [];
-
-      function setMultiSelectValues(selectId, values) {
-        const el = document.getElementById(selectId);
-        if (!el) return;
-        const set = new Set((Array.isArray(values) ? values : []).map(v => String(v)));
-        Array.from(el.options).forEach(opt => {
-          opt.selected = set.has(String(opt.value));
+  if (bookingType !== 'oneway') {
+    const btRates = [];
+    document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
+      const carTypeId = parseInt(row.dataset.carTypeId, 10);
+      const categoryKey = String(row.dataset.categoryKey || '').toLowerCase();
+      const ratePerKm = parseFloat(row.querySelector('.bulk-ct-rate-km')?.value || 0);
+      const extraKmRate = parseFloat(row.querySelector('.bulk-ct-extra-km')?.value || ratePerKm);
+      const baseFare = parseFloat(row.querySelector('.bulk-ct-min-fare')?.value || 0);
+      const extraHourRate = parseFloat(row.querySelector('.bulk-ct-extra-hr')?.value || 0);
+      const isActive = Boolean(row.querySelector('.bulk-ct-active')?.checked);
+      if (categoryKey && ratePerKm >= 0) {
+        btRates.push({
+          car_type_id: carTypeId || null,
+          category_key: categoryKey,
+          base_fare: isNaN(baseFare) ? 0 : baseFare,
+          rate_per_km: ratePerKm,
+          extra_km_rate: isNaN(extraKmRate) ? ratePerKm : extraKmRate,
+          extra_hour_rate: isNaN(extraHourRate) ? 0 : extraHourRate,
+          is_active: isActive,
         });
       }
-
-      function getMultiSelectValues(selectId, asInt = false) {
-        const el = document.getElementById(selectId);
-        if (!el) return [];
-        return Array.from(el.selectedOptions)
-          .map(opt => asInt ? parseInt(opt.value, 10) : String(opt.value))
-          .filter(v => asInt ? !isNaN(v) : v !== '');
+    });
+    try {
+      const res = await fetch('/api/admin/booking-type-rates/bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': getAdminCsrfToken(),
+        },
+        body: JSON.stringify({ booking_type: bookingType, rates: btRates }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (Array.isArray(data.rates)) window.BOOKING_TYPE_RATES = data.rates;
+        if (typeof refreshCabQuote === 'function') refreshCabQuote();
+        showToast(data.message || 'Booking type rates updated!', 'success');
+      } else {
+        showToast(data.message || 'Failed to save booking type rates.', 'warning');
       }
+    } catch (err) {
+      console.error('bulkSaveBookingTypeRates', err);
+      showToast('Network error while saving booking type rates.', 'danger');
+    }
+    return;
+  }
 
-      function toDateTimeLocalValue(iso) {
-        if (!iso) return '';
-        const d = new Date(iso);
-        if (isNaN(d.getTime())) return '';
-        const pad = n => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const rates = [];
+  document.querySelectorAll('#admin-bulk-car-rates-tbody tr[data-car-type-id]').forEach(row => {
+    const id = parseInt(row.dataset.carTypeId, 10);
+    const ratePerKm = parseFloat(row.querySelector('.bulk-ct-rate-km')?.value || 0);
+    const extraKmRate = parseFloat(row.querySelector('.bulk-ct-extra-km')?.value || ratePerKm);
+    const baseFareMin = parseFloat(row.querySelector('.bulk-ct-min-fare')?.value || 0);
+    const extraHourRate = parseFloat(row.querySelector('.bulk-ct-extra-hr')?.value || 0);
+    const isActive = Boolean(row.querySelector('.bulk-ct-active')?.checked);
+    if (id && ratePerKm >= 1) {
+      rates.push({
+        id,
+        rate_per_km: ratePerKm,
+        extra_km_rate: isNaN(extraKmRate) ? ratePerKm : extraKmRate,
+        base_fare_min: isNaN(baseFareMin) ? 0 : baseFareMin,
+        extra_hour_rate: isNaN(extraHourRate) ? 0 : extraHourRate,
+        is_active: isActive,
+      });
+    }
+  });
+
+  if (rates.length === 0) {
+    showToast('No valid car type rates found to save.', 'warning');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/admin/car-types/bulk-rates', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ rates }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Car type rates updated!', 'success');
+      if (Array.isArray(data.booking_type_rates)) {
+        window.BOOKING_TYPE_RATES = data.booking_type_rates;
       }
-
-      window.loadAdminCoupons = async function () {
-        const tbody = document.getElementById('admin-coupons-tbody');
-        if (!tbody) return;
-        const search = document.getElementById('admin-coupon-search-input')?.value.trim() || '';
-        const status = document.getElementById('admin-coupon-filter-status')?.value || 'all';
-
-        const params = new URLSearchParams();
-        if (search) params.set('search', search);
-        if (status && status !== 'all') params.set('status', status);
-
-        try {
-          const res = await fetch('/api/admin/coupons?' + params.toString());
-          const data = await res.json();
-          if (!res.ok || !data.success) return;
-          adminCouponsCache = Array.isArray(data.coupons) ? data.coupons : [];
-
-          const badge = document.getElementById('admin-badge-coupons-count');
-          const filterCount = document.getElementById('admin-coupons-filter-count');
-          if (badge && data.meta) badge.textContent = String(data.meta.total ?? adminCouponsCache.length);
-          if (filterCount) filterCount.textContent = `${adminCouponsCache.length} Coupons`;
-
-          if (adminCouponsCache.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:#94a3b8;">No coupons found. Click "Issue Discount Coupon" to create one.</td></tr>';
-            return;
+      if (Array.isArray(data.car_types)) {
+        window.INITIAL_CAR_TYPES = data.car_types;
+        data.car_types.forEach(ct => {
+          const row = document.getElementById(`admin-car-type-row-${ct.id}`);
+          if (row) {
+            row.dataset.status = ct.is_active ? 'active' : 'inactive';
+            row.cells[3].innerHTML = `<strong style="color:#0f172a; font-size:13px;">₹${Number(ct.rate_per_km).toFixed(2)}</strong><span style="font-size:10.5px; color:#64748b;">/km</span>`;
+            row.cells[4].innerHTML = `<span style="color:#334155; font-size:12px; font-weight:600;">₹${Number(ct.extra_km_rate || ct.rate_per_km).toFixed(2)}<span style="font-size:10.5px; color:#64748b;">/km</span></span>`;
+            row.cells[5].innerHTML = `<span style="color:#0f172a; font-weight:700; font-size:12.5px;">₹${Number(ct.base_fare_min).toLocaleString('en-IN')}</span>`;
+            const badge = document.getElementById(`car-type-status-badge-${ct.id}`);
+            if (badge) {
+              badge.className = `admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}`;
+              badge.textContent = ct.is_active ? 'Active' : 'Inactive';
+            }
           }
+        });
+        await window.syncAllCarTypes(data.car_types);
+      }
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+    } else {
+      showToast(data.message || 'Failed to save bulk car type rates.', 'warning');
+    }
+  } catch (err) {
+    console.error('bulkSaveCarTypeRates', err);
+    showToast('Network error while saving bulk car type rates.', 'danger');
+  }
+};
 
-          tbody.innerHTML = adminCouponsCache.map(c => {
-            const valStr = c.type === 'percentage'
-              ? `${Number(c.value)}% Off${c.max_discount ? ` (Max ₹${Number(c.max_discount).toLocaleString('en-IN')})` : ''}`
-              : `₹${Number(c.value).toLocaleString('en-IN')} Flat Off`;
-            const minSpendTxt = Number(c.min_spend || 0) > 0 ? `Min ₹${Number(c.min_spend).toLocaleString('en-IN')}` : 'No min spend';
+function formatTime12Hour(hhmm) {
+  if (!hhmm || !hhmm.includes(':')) return hhmm || '';
+  const [hStr, mStr] = hhmm.split(':');
+  const h = parseInt(hStr, 10);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const h12 = (h % 12) || 12;
+  return `${h12}:${mStr || '00'} ${ampm}`;
+}
 
-            const conds = [];
-            if (c.starts_at_display || c.expires_at_display) {
-              conds.push(`<div><strong>Dates:</strong> ${escapeHtml(c.starts_at_display || 'Now')} → ${escapeHtml(c.expires_at_display || 'No expiry')}</div>`);
-            }
-            if (Array.isArray(c.booking_types) && c.booking_types.length) {
-              conds.push(`<div><strong>Bookings:</strong> ${c.booking_types.map(t => escapeHtml(String(t))).join(', ')}</div>`);
-            }
-            if (Array.isArray(c.car_types) && c.car_types.length) {
-              conds.push(`<div><strong>Cars:</strong> ${c.car_types.map(t => escapeHtml(String(t).toUpperCase())).join(', ')}</div>`);
-            }
-            if (Array.isArray(c.route_labels) && c.route_labels.length) {
-              conds.push(`<div><strong>Routes:</strong> ${c.route_labels.map(t => escapeHtml(t)).join(', ')}</div>`);
-            }
-            if (Array.isArray(c.user_labels) && c.user_labels.length) {
-              conds.push(`<div><strong>Users:</strong> ${c.user_labels.map(t => escapeHtml(t)).join(', ')}</div>`);
-            }
-            if (Array.isArray(c.driver_labels) && c.driver_labels.length) {
-              conds.push(`<div><strong>Drivers:</strong> ${c.driver_labels.map(t => escapeHtml(t)).join(', ')}</div>`);
-            }
-            if (conds.length === 0) conds.push('<span style="color:#64748b;">All bookings &amp; users</span>');
+window.savePricingConditions = async function () {
+  const payload = {
+    addon_night_allowance_rate: parseFloat(document.getElementById('rule-night-charge')?.value ?? 400) || 0,
+    night_stay_start_hour: document.getElementById('rule-night-start')?.value || '23:00',
+    night_stay_end_hour: document.getElementById('rule-night-end')?.value || '06:00',
+    addon_pet_friendly_rate: parseFloat(document.getElementById('rule-pet-charge')?.value ?? 350) || 0,
+    addon_luggage_carrier_rate: parseFloat(document.getElementById('rule-luggage-charge')?.value ?? 200) || 0,
+    roundtrip_min_km_per_day: parseInt(document.getElementById('rule-rt-min-km')?.value ?? 250, 10) || 0,
+    driver_day_allowance: parseFloat(document.getElementById('rule-driver-allowance')?.value ?? 0) || 0,
+    free_waiting_minutes: parseInt(document.getElementById('rule-waiting-grace')?.value ?? 45, 10) || 0,
+    waiting_charge_per_hour: parseFloat(document.getElementById('rule-waiting-hour-rate')?.value ?? 150) || 0,
+    free_cancellation_hours: parseInt(document.getElementById('rule-free-cancel-hours')?.value ?? 1, 10) || 0,
+    bidding_min_service_charge_pct: parseFloat(document.getElementById('rule-bidding-min-pct')?.value ?? 15) || 0,
+    bidding_max_service_charge_pct: parseFloat(document.getElementById('rule-bidding-max-pct')?.value ?? 75) || 0,
+    other_booking_conditions: document.getElementById('rule-other-conditions')?.value || '',
+    terms_oneway: document.getElementById('rule-terms-oneway')?.value || '',
+    terms_roundtrip: document.getElementById('rule-terms-roundtrip')?.value || '',
+    terms_local: document.getElementById('rule-terms-local')?.value || '',
+    terms_airport: document.getElementById('rule-terms-airport')?.value || '',
+  };
 
-            const totalLimit = c.usage_limit ? `${c.used_count || 0} / ${c.usage_limit}` : `${c.used_count || 0} / ∞`;
-            const perUserTxt = c.per_user_limit ? `Max ${c.per_user_limit} / user` : 'Unlimited / user';
+  try {
+    const res = await fetch('/api/admin/settings/pricing-conditions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const bMin = document.getElementById('bidding-setting-min-pct');
+      const bMax = document.getElementById('bidding-setting-max-pct');
+      if (bMin) bMin.value = String(payload.bidding_min_service_charge_pct);
+      if (bMax) bMax.value = String(payload.bidding_max_service_charge_pct);
+      state.admin.pricingRules.petCharge = payload.addon_pet_friendly_rate;
+      state.admin.pricingRules.nightCharge = payload.addon_night_allowance_rate;
+      state.admin.pricingRules.luggageCharge = payload.addon_luggage_carrier_rate;
 
-            return `
+      const windowLabel = `${formatTime12Hour(payload.night_stay_start_hour)} – ${formatTime12Hour(payload.night_stay_end_hour)}`;
+      const pill = document.getElementById('pricing-night-summary-pill');
+      if (pill) pill.textContent = `Night: ₹${payload.addon_night_allowance_rate.toLocaleString('en-IN')} (${windowLabel})`;
+
+      const petPriceEl = document.getElementById('addon-price-pet');
+      if (petPriceEl) petPriceEl.textContent = `+₹${payload.addon_pet_friendly_rate.toLocaleString('en-IN')}`;
+      const nightPriceEl = document.getElementById('addon-price-night');
+      if (nightPriceEl) nightPriceEl.textContent = `+₹${payload.addon_night_allowance_rate.toLocaleString('en-IN')}`;
+      const nightHoursEl = document.getElementById('addon-night-hours-label');
+      if (nightHoursEl) nightHoursEl.textContent = `(${windowLabel})`;
+      const lugPriceEl = document.getElementById('addon-price-luggage');
+      if (lugPriceEl) lugPriceEl.textContent = `+₹${payload.addon_luggage_carrier_rate.toLocaleString('en-IN')}`;
+
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+      if (typeof updateTotalCabFare === 'function') updateTotalCabFare();
+      ['oneway', 'roundtrip', 'local', 'airport'].forEach(t => {
+        const btEl = document.getElementById(`bt-terms-${t}`);
+        if (btEl) btEl.value = payload[`terms_${t}`] || '';
+      });
+      if (typeof window.updateCabFareConditionsNote === 'function') {
+        window.updateCabFareConditionsNote(state?.cab?.tripType || 'oneway');
+      }
+      showToast(data.message || 'Night stay, hours & conditions saved!', 'success');
+    } else {
+      showToast(data.message || 'Failed to save pricing conditions.', 'warning');
+    }
+  } catch (err) {
+    console.error('savePricingConditions', err);
+    showToast('Network error while saving pricing conditions.', 'danger');
+  }
+};
+
+window.updateCabFareConditionsNote = function (tripType) {
+  const ps = window.PLATFORM_SETTINGS || {};
+  const type = tripType || state?.cab?.tripType || 'oneway';
+  const sumEl = document.getElementById('cab-fare-conditions-summary');
+  const typeEl = document.getElementById('cab-fare-conditions-type-terms');
+  const globalEl = document.getElementById('cab-fare-conditions-global');
+
+  if (sumEl) {
+    const rtMin = Number(ps.roundtrip_min_km_per_day ?? 250);
+    const freeWait = Number(ps.free_waiting_minutes ?? 45);
+    const waitRate = Number(ps.waiting_charge_per_hour ?? 150);
+    const freeCancel = Number(ps.free_cancellation_hours ?? 1);
+    sumEl.textContent = `Round-trip min ${rtMin} km/day • ${freeWait} min free wait (₹${waitRate.toLocaleString('en-IN')}/hr extra) • Free cancel ${freeCancel}h prior`;
+  }
+  if (typeEl) {
+    const tVal = (ps[`terms_${type}`] || '').trim();
+    typeEl.textContent = tVal;
+    typeEl.style.display = tVal ? 'block' : 'none';
+  }
+  if (globalEl) {
+    const gVal = (ps.other_booking_conditions || '').trim();
+    globalEl.textContent = gVal;
+    globalEl.style.display = gVal ? 'block' : 'none';
+  }
+};
+
+window.saveBookingTypeTerms = async function (tripType) {
+  const termsEl = document.getElementById(`bt-terms-${tripType}`);
+  const terms = termsEl ? termsEl.value.trim() : '';
+  try {
+    const res = await fetch('/api/admin/settings/booking-type-terms', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ trip_type: tripType, terms }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const ruleEl = document.getElementById(`rule-terms-${tripType}`);
+      if (ruleEl) ruleEl.value = terms;
+      window.updateCabFareConditionsNote(state?.cab?.tripType || tripType);
+      showToast(data.message || 'Ride type terms & conditions saved!', 'success');
+    } else {
+      showToast(data.message || 'Failed to save ride type terms.', 'warning');
+    }
+  } catch (err) {
+    console.error('saveBookingTypeTerms', err);
+    showToast('Network error while saving ride type terms.', 'danger');
+  }
+};
+
+window.bulkSaveLocalPackages = async function () {
+  const packages = [];
+  document.querySelectorAll('#admin-bulk-local-packages-tbody tr[data-package-id]').forEach(row => {
+    const id = parseInt(row.dataset.packageId, 10);
+    const hours = parseInt(row.querySelector('.bulk-lp-hours')?.value || 0, 10);
+    const km = parseInt(row.querySelector('.bulk-lp-km')?.value || 0, 10);
+    const sedan = parseFloat(row.querySelector('.bulk-lp-sedan')?.value || 0);
+    const suv = parseFloat(row.querySelector('.bulk-lp-suv')?.value || 0);
+    const extraKm = parseFloat(row.querySelector('.bulk-lp-extra-km')?.value || 0);
+    const extraHr = parseFloat(row.querySelector('.bulk-lp-extra-hr')?.value || 0);
+    const isActive = Boolean(row.querySelector('.bulk-lp-active')?.checked);
+    if (id && hours >= 1 && km >= 1) {
+      packages.push({
+        id,
+        duration_hours: hours,
+        included_km: km,
+        sedan_fare: isNaN(sedan) ? 0 : sedan,
+        suv_fare: isNaN(suv) ? 0 : suv,
+        extra_km_rate: isNaN(extraKm) ? 0 : extraKm,
+        extra_hour_rate: isNaN(extraHr) ? 0 : extraHr,
+        is_active: isActive,
+      });
+    }
+  });
+
+  if (packages.length === 0) {
+    showToast('No local packages found to save.', 'warning');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/admin/local-packages/bulk-rates', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ packages }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Local packages updated!', 'success');
+      if (Array.isArray(data.packages)) {
+        data.packages.forEach(lp => {
+          const row = document.getElementById(`admin-local-pkg-row-${lp.id}`);
+          if (row) {
+            row.dataset.status = lp.is_active ? 'active' : 'inactive';
+            row.cells[2].innerHTML = `<span style="font-size:11.5px; font-weight:600; color:#334155;">⏱️ ${lp.duration_hours} hrs &bull; 🛣️ ${lp.included_km} km</span>`;
+            row.cells[3].innerHTML = `<strong style="color:var(--primary); font-size:13px;">₹${Number(lp.sedan_fare).toLocaleString('en-IN')}</strong>`;
+            row.cells[4].innerHTML = `<strong style="color:var(--primary); font-size:13px;">₹${Number(lp.suv_fare).toLocaleString('en-IN')}</strong>`;
+            const pkgCarBadge = lp.default_car_type ? `<div style="margin-top:3px;"><span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;" title="Specific Car Type">Car: ${escapeHtml(String(lp.default_car_type).toUpperCase())}</span></div>` : '';
+            row.cells[5].innerHTML = `<span style="font-size:11px; color:#64748b;">+₹${Number(lp.extra_km_rate).toLocaleString('en-IN')}/km &bull; +₹${Number(lp.extra_hour_rate).toLocaleString('en-IN')}/hr</span>${pkgCarBadge}`;
+            const badge = document.getElementById(`local-pkg-status-badge-${lp.id}`);
+            if (badge) {
+              badge.className = `admin-badge ${lp.is_active ? 'badge-success' : 'badge-danger'}`;
+              badge.textContent = lp.is_active ? 'Active' : 'Inactive';
+            }
+          }
+        });
+        if (typeof refreshLocalPackageOptions === 'function') refreshLocalPackageOptions(data.packages);
+      }
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+    } else {
+      showToast(data.message || 'Failed to save local packages.', 'warning');
+    }
+  } catch (err) {
+    console.error('bulkSaveLocalPackages', err);
+    showToast('Network error while saving local packages.', 'danger');
+  }
+};
+
+window.bulkAdjustCabRoutes = async function (action) {
+  const payload = { action };
+
+  if (action === 'set_roundtrip_discount') {
+    payload.roundtrip_discount_pct = parseFloat(document.getElementById('bulk-route-rt-discount')?.value ?? 0) || 0;
+  } else if (action === 'percent_adjust') {
+    payload.percent = parseFloat(document.getElementById('bulk-route-percent')?.value ?? 0) || 0;
+  } else if (action === 'inline_save') {
+    const routes = [];
+    document.querySelectorAll('#admin-bulk-routes-tbody tr[data-route-id]').forEach(row => {
+      const id = parseInt(row.dataset.routeId, 10);
+      const sedanRaw = row.querySelector('.bulk-rt-sedan')?.value;
+      const suvRaw = row.querySelector('.bulk-rt-suv')?.value;
+      const addlRaw = row.querySelector('.bulk-rt-additional')?.value;
+      const addlLabel = row.querySelector('.bulk-rt-additional-label')?.value?.trim() || null;
+      routes.push({
+        id,
+        base_toll: parseFloat(row.querySelector('.bulk-rt-toll')?.value ?? 0) || 0,
+        roundtrip_discount_pct: parseFloat(row.querySelector('.bulk-rt-disc')?.value ?? 0) || 0,
+        additional_amount: addlRaw !== '' && addlRaw !== undefined ? parseFloat(addlRaw) : null,
+        additional_amount_label: addlLabel,
+        sedan_fare: sedanRaw !== '' && sedanRaw !== undefined ? parseFloat(sedanRaw) : null,
+        suv_fare: suvRaw !== '' && suvRaw !== undefined ? parseFloat(suvRaw) : null,
+      });
+    });
+    payload.routes = routes;
+  }
+
+  try {
+    const res = await fetch('/api/admin/cab-routes/bulk-adjust', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Routes updated!', 'success');
+      if (Array.isArray(data.routes)) {
+        window.INITIAL_CAB_ROUTES = data.routes;
+        data.routes.forEach(r => {
+          const bulkRow = document.querySelector(`#admin-bulk-routes-tbody tr[data-route-id="${r.id}"]`);
+          if (bulkRow) {
+            const tollEl = bulkRow.querySelector('.bulk-rt-toll');
+            const discEl = bulkRow.querySelector('.bulk-rt-disc');
+            const addlEl = bulkRow.querySelector('.bulk-rt-additional');
+            const addlLblEl = bulkRow.querySelector('.bulk-rt-additional-label');
+            const sedanEl = bulkRow.querySelector('.bulk-rt-sedan');
+            const suvEl = bulkRow.querySelector('.bulk-rt-suv');
+            if (tollEl) tollEl.value = r.base_toll ?? 0;
+            if (discEl) discEl.value = r.roundtrip_discount_pct ?? 0;
+            if (addlEl) addlEl.value = r.additional_amount ?? '';
+            if (addlLblEl) addlLblEl.value = r.additional_amount_label ?? '';
+            if (sedanEl) sedanEl.value = r.sedan_fare ?? '';
+            if (suvEl) suvEl.value = r.suv_fare ?? '';
+          }
+        });
+        if (typeof window.refreshAdminRouteFareDisplays === 'function') {
+          window.refreshAdminRouteFareDisplays();
+        }
+      }
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+    } else {
+      showToast(data.message || 'Failed to bulk adjust routes.', 'warning');
+    }
+  } catch (err) {
+    console.error('bulkAdjustCabRoutes', err);
+    showToast('Network error while updating routes.', 'danger');
+  }
+};
+
+window.buildRouteFareScheduleHtml = function (route, isRoundTrip = false) {
+  const discFactor = Math.max(0, 1 - ((Number(route.roundtrip_discount_pct) || 0) / 100));
+  const entries = Object.entries(FLEET_TYPES || {});
+  if (entries.length === 0) return '<span style="color:#94a3b8;">No active car types</span>';
+  const routeAddl = Number(route.additional_amount || 0);
+
+  const items = entries.map(([key, fleet]) => {
+    const fixedCol = route[`${key}_fare`];
+    const customMap = route.car_fares && route.car_fares[key];
+    const baseOneWay = (fixedCol !== null && fixedCol !== undefined && Number(fixedCol) > 0)
+      ? Number(fixedCol)
+      : (customMap !== undefined && customMap !== null && Number(customMap) > 0
+        ? Number(customMap)
+        : Math.round(Number(fleet.baseFareMin || 0) + (Number(route.distance_km || 0) * Number(fleet.ratePerKm || 12.5)) + Number(route.base_toll || 0)));
+    const fare = (isRoundTrip ? Math.round((baseOneWay * 2) * discFactor) : Math.round(baseOneWay)) + Math.round(routeAddl);
+    return `<span>${fleet.name}: <strong>₹${fare.toLocaleString('en-IN')}</strong></span>`;
+  }).join('');
+
+  const addlNote = routeAddl > 0
+    ? `<div style="width:100%; font-size:10.5px; color:#0369a1; font-weight:700;">+ ₹${Math.round(routeAddl).toLocaleString('en-IN')} (${escapeHtml(route.additional_amount_label || 'Route additional')})</div>`
+    : '';
+
+  return `<div class="admin-route-fare-schedule" data-route-id="${route.id}" data-roundtrip="${isRoundTrip ? '1' : '0'}" style="font-size:11px; line-height:1.5; color:#334155; display:flex; flex-wrap:wrap; gap:4px 10px;">${items}${addlNote}</div>`;
+};
+
+window.refreshAdminRouteFareDisplays = function () {
+  if (!Array.isArray(window.INITIAL_CAB_ROUTES)) return;
+  const routeMap = new Map(window.INITIAL_CAB_ROUTES.map(r => [String(r.id), r]));
+  document.querySelectorAll('.admin-route-fare-schedule[data-route-id]').forEach(el => {
+    const route = routeMap.get(String(el.dataset.routeId));
+    if (!route) return;
+    const isRt = el.dataset.roundtrip === '1';
+    el.outerHTML = window.buildRouteFareScheduleHtml(route, isRt);
+  });
+};
+
+// ==========================================
+// ADMIN COUPONS & CONDITIONAL PROMOTIONS
+// ==========================================
+let adminCouponsCache = [];
+
+function setMultiSelectValues(selectId, values) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  const set = new Set((Array.isArray(values) ? values : []).map(v => String(v)));
+  Array.from(el.options).forEach(opt => {
+    opt.selected = set.has(String(opt.value));
+  });
+}
+
+function getMultiSelectValues(selectId, asInt = false) {
+  const el = document.getElementById(selectId);
+  if (!el) return [];
+  return Array.from(el.selectedOptions)
+    .map(opt => asInt ? parseInt(opt.value, 10) : String(opt.value))
+    .filter(v => asInt ? !isNaN(v) : v !== '');
+}
+
+function toDateTimeLocalValue(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+window.loadAdminCoupons = async function () {
+  const tbody = document.getElementById('admin-coupons-tbody');
+  if (!tbody) return;
+  const search = document.getElementById('admin-coupon-search-input')?.value.trim() || '';
+  const status = document.getElementById('admin-coupon-filter-status')?.value || 'all';
+
+  const params = new URLSearchParams();
+  if (search) params.set('search', search);
+  if (status && status !== 'all') params.set('status', status);
+
+  try {
+    const res = await fetch('/api/admin/coupons?' + params.toString());
+    const data = await res.json();
+    if (!res.ok || !data.success) return;
+    adminCouponsCache = Array.isArray(data.coupons) ? data.coupons : [];
+
+    const badge = document.getElementById('admin-badge-coupons-count');
+    const filterCount = document.getElementById('admin-coupons-filter-count');
+    if (badge && data.meta) badge.textContent = String(data.meta.total ?? adminCouponsCache.length);
+    if (filterCount) filterCount.textContent = `${adminCouponsCache.length} Coupons`;
+
+    if (adminCouponsCache.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:#94a3b8;">No coupons found. Click "Issue Discount Coupon" to create one.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = adminCouponsCache.map(c => {
+      const valStr = c.type === 'percentage'
+        ? `${Number(c.value)}% Off${c.max_discount ? ` (Max ₹${Number(c.max_discount).toLocaleString('en-IN')})` : ''}`
+        : `₹${Number(c.value).toLocaleString('en-IN')} Flat Off`;
+      const minSpendTxt = Number(c.min_spend || 0) > 0 ? `Min ₹${Number(c.min_spend).toLocaleString('en-IN')}` : 'No min spend';
+
+      const conds = [];
+      if (c.starts_at_display || c.expires_at_display) {
+        conds.push(`<div><strong>Dates:</strong> ${escapeHtml(c.starts_at_display || 'Now')} → ${escapeHtml(c.expires_at_display || 'No expiry')}</div>`);
+      }
+      if (Array.isArray(c.booking_types) && c.booking_types.length) {
+        conds.push(`<div><strong>Bookings:</strong> ${c.booking_types.map(t => escapeHtml(String(t))).join(', ')}</div>`);
+      }
+      if (Array.isArray(c.car_types) && c.car_types.length) {
+        conds.push(`<div><strong>Cars:</strong> ${c.car_types.map(t => escapeHtml(String(t).toUpperCase())).join(', ')}</div>`);
+      }
+      if (Array.isArray(c.route_labels) && c.route_labels.length) {
+        conds.push(`<div><strong>Routes:</strong> ${c.route_labels.map(t => escapeHtml(t)).join(', ')}</div>`);
+      }
+      if (Array.isArray(c.user_labels) && c.user_labels.length) {
+        conds.push(`<div><strong>Users:</strong> ${c.user_labels.map(t => escapeHtml(t)).join(', ')}</div>`);
+      }
+      if (Array.isArray(c.driver_labels) && c.driver_labels.length) {
+        conds.push(`<div><strong>Drivers:</strong> ${c.driver_labels.map(t => escapeHtml(t)).join(', ')}</div>`);
+      }
+      if (conds.length === 0) conds.push('<span style="color:#64748b;">All bookings &amp; users</span>');
+
+      const totalLimit = c.usage_limit ? `${c.used_count || 0} / ${c.usage_limit}` : `${c.used_count || 0} / ∞`;
+      const perUserTxt = c.per_user_limit ? `Max ${c.per_user_limit} / user` : 'Unlimited / user';
+
+      return `
         <tr>
           <td>
             <code style="font-weight:800; font-size:12.5px; color:var(--primary);">${escapeHtml(c.code)}</code>
@@ -17603,8 +17711,8 @@ window.approveDriverVehicle = async function (id) {
           </td>
           <td>
             ${c.auto_apply
-                ? '<span class="admin-badge badge-gold">Auto-Applied</span>'
-                : '<span class="admin-badge badge-secondary">Manual Code</span>'}
+          ? '<span class="admin-badge badge-gold">Auto-Applied</span>'
+          : '<span class="admin-badge badge-secondary">Manual Code</span>'}
             <div style="font-size:10px; color:#64748b; margin-top:2px;">${c.show_on_checkout !== false ? 'Shown on checkout' : 'Hidden on checkout'}</div>
           </td>
           <td>
@@ -17624,438 +17732,438 @@ window.approveDriverVehicle = async function (id) {
           </td>
         </tr>
       `;
-          }).join('');
+    }).join('');
 
-          const table = document.getElementById('admin-coupons-table');
-          if (table && typeof window.reapplyTableEnhancements === 'function') {
-            window.reapplyTableEnhancements(table);
-          }
-        } catch (err) {
-          console.error('loadAdminCoupons', err);
+    const table = document.getElementById('admin-coupons-table');
+    if (table && typeof window.reapplyTableEnhancements === 'function') {
+      window.reapplyTableEnhancements(table);
+    }
+  } catch (err) {
+    console.error('loadAdminCoupons', err);
+  }
+};
+
+window.clearCouponConditionSelect = function (selectId) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  Array.from(el.options).forEach(opt => {
+    opt.selected = false;
+  });
+};
+
+window.openAddCouponModal = function () {
+  document.getElementById('admin-coupon-form')?.reset();
+  document.getElementById('admin-coupon-id').value = '';
+  document.getElementById('admin-coupon-modal-title').textContent = 'Issue Conditional Discount Coupon';
+  document.getElementById('admin-coupon-min-spend').value = '0';
+  document.getElementById('admin-coupon-auto-apply').checked = false;
+  document.getElementById('admin-coupon-show-checkout').checked = true;
+  document.getElementById('admin-coupon-active').checked = true;
+  ['admin-coupon-booking-types', 'admin-coupon-car-types', 'admin-coupon-routes', 'admin-coupon-users', 'admin-coupon-drivers']
+    .forEach(id => setMultiSelectValues(id, []));
+  document.getElementById('admin-coupon-modal')?.classList.add('active');
+};
+
+window.openEditCouponModal = async function (id) {
+  let c = adminCouponsCache.find(item => Number(item.id) === Number(id));
+  if (!c) {
+    try {
+      const res = await fetch(`/api/admin/coupons/${id}`);
+      const d = await res.json();
+      if (d.success) c = d.coupon;
+    } catch (_) { }
+  }
+  if (!c) return;
+
+  document.getElementById('admin-coupon-id').value = String(c.id);
+  document.getElementById('admin-coupon-modal-title').textContent = `Edit Coupon: ${c.code}`;
+  document.getElementById('admin-coupon-code').value = c.code || '';
+  document.getElementById('admin-coupon-title').value = c.title || '';
+  document.getElementById('admin-coupon-description').value = c.description || '';
+  document.getElementById('admin-coupon-type').value = c.type || 'percentage';
+  document.getElementById('admin-coupon-value').value = c.value ?? '';
+  document.getElementById('admin-coupon-max-discount').value = c.max_discount ?? '';
+  document.getElementById('admin-coupon-min-spend').value = c.min_spend ?? 0;
+  document.getElementById('admin-coupon-starts-at').value = toDateTimeLocalValue(c.starts_at);
+  document.getElementById('admin-coupon-expires-at').value = toDateTimeLocalValue(c.expires_at);
+  document.getElementById('admin-coupon-usage-limit').value = c.usage_limit ?? '';
+  document.getElementById('admin-coupon-per-user-limit').value = c.per_user_limit ?? '';
+  setMultiSelectValues('admin-coupon-booking-types', c.booking_types || []);
+  setMultiSelectValues('admin-coupon-car-types', c.car_types || []);
+  setMultiSelectValues('admin-coupon-routes', c.route_fare_ids || []);
+  setMultiSelectValues('admin-coupon-users', c.target_user_ids || []);
+  setMultiSelectValues('admin-coupon-drivers', c.target_driver_ids || []);
+  document.getElementById('admin-coupon-auto-apply').checked = Boolean(c.auto_apply);
+  document.getElementById('admin-coupon-show-checkout').checked = c.show_on_checkout !== false;
+  document.getElementById('admin-coupon-active').checked = Boolean(c.is_active);
+  document.getElementById('admin-coupon-modal')?.classList.add('active');
+};
+
+window.saveAdminCoupon = async function (e) {
+  if (e) e.preventDefault();
+  const id = document.getElementById('admin-coupon-id')?.value || '';
+  const payload = {
+    code: document.getElementById('admin-coupon-code')?.value.trim().toUpperCase(),
+    title: document.getElementById('admin-coupon-title')?.value.trim() || null,
+    description: document.getElementById('admin-coupon-description')?.value.trim() || null,
+    type: document.getElementById('admin-coupon-type')?.value || 'percentage',
+    value: parseFloat(document.getElementById('admin-coupon-value')?.value || 0),
+    max_discount: document.getElementById('admin-coupon-max-discount')?.value !== '' ? parseFloat(document.getElementById('admin-coupon-max-discount').value) : null,
+    min_spend: document.getElementById('admin-coupon-min-spend')?.value !== '' ? parseFloat(document.getElementById('admin-coupon-min-spend').value) : 0,
+    starts_at: document.getElementById('admin-coupon-starts-at')?.value || null,
+    expires_at: document.getElementById('admin-coupon-expires-at')?.value || null,
+    usage_limit: document.getElementById('admin-coupon-usage-limit')?.value !== '' ? parseInt(document.getElementById('admin-coupon-usage-limit').value, 10) : null,
+    per_user_limit: document.getElementById('admin-coupon-per-user-limit')?.value !== '' ? parseInt(document.getElementById('admin-coupon-per-user-limit').value, 10) : null,
+    booking_types: getMultiSelectValues('admin-coupon-booking-types', false),
+    car_types: getMultiSelectValues('admin-coupon-car-types', false),
+    route_fare_ids: getMultiSelectValues('admin-coupon-routes', true),
+    target_user_ids: getMultiSelectValues('admin-coupon-users', true),
+    target_driver_ids: getMultiSelectValues('admin-coupon-drivers', true),
+    auto_apply: Boolean(document.getElementById('admin-coupon-auto-apply')?.checked),
+    show_on_checkout: Boolean(document.getElementById('admin-coupon-show-checkout')?.checked),
+    is_active: Boolean(document.getElementById('admin-coupon-active')?.checked),
+  };
+
+  const url = id ? `/api/admin/coupons/${id}` : '/api/admin/coupons';
+  const method = id ? 'PUT' : 'POST';
+
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Coupon saved!', 'success');
+      closeModal('admin-coupon-modal');
+      await window.loadAdminCoupons();
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+    } else {
+      showToast(data.message || 'Validation failed while saving coupon.', 'warning');
+    }
+  } catch (err) {
+    console.error('saveAdminCoupon', err);
+    showToast('Network error saving coupon.', 'danger');
+  }
+};
+
+window.toggleAdminCoupon = async function (id) {
+  try {
+    const res = await fetch(`/api/admin/coupons/${id}/toggle`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Coupon updated!', 'success');
+      window.loadAdminCoupons();
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+    }
+  } catch (_) { }
+};
+
+window.deleteAdminCoupon = async function (id) {
+  if (!confirm('Delete this promotional coupon?')) return;
+  try {
+    const res = await fetch(`/api/admin/coupons/${id}`, {
+      method: 'DELETE',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Coupon deleted.', 'info');
+      window.loadAdminCoupons();
+      if (typeof refreshCabQuote === 'function') refreshCabQuote();
+    }
+  } catch (_) { }
+};
+
+// ===== IN-APP NOTIFICATIONS =====
+(function () {
+  let latestNotifIds = new Set();
+  let initialNotifLoadDone = false;
+  let notifItemsById = new Map();
+  let notifFocusTimer = null;
+
+  function csrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  }
+
+  function escapeNotifHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function categoryIcon(category) {
+    switch (category) {
+      case 'bidding': return 'local_offer';
+      case 'trip': return 'local_taxi';
+      case 'wallet': return 'account_balance_wallet';
+      case 'fleet': return 'directions_car';
+      default: return 'confirmation_number';
+    }
+  }
+
+  function inferNotificationFocus(eventName, meta = {}) {
+    if (meta && meta.focus) return String(meta.focus);
+    switch (eventName) {
+      case 'booking.driver_assigned':
+      case 'booking.driver_unassigned':
+        return meta?.tab === 'driver-trips' ? 'trip' : 'driver';
+      case 'booking.payment_verified':
+      case 'booking.payment_driver_collect':
+      case 'booking.upi_utr_submitted':
+      case 'trip.collect_required':
+      case 'trip.payment_verified':
+        return 'payment';
+      case 'trip.completed':
+        return meta?.tab === 'driver-wallet' ? 'wallet' : 'receipt';
+      case 'booking.created':
+        return meta?.is_beyond_region ? 'status' : 'otp';
+      case 'booking.status_updated':
+      case 'booking.cancelled':
+      case 'trip.started':
+        return 'status';
+      case 'wallet.withdrawal':
+        return 'wallet';
+      case 'bidding.opened':
+      case 'bidding.bid_placed':
+        return 'bidding';
+      default:
+        return String(eventName || '').startsWith('vehicle.') ? 'fleet' : 'summary';
+    }
+  }
+
+  function focusBadgeLabel(focus) {
+    switch (focus) {
+      case 'driver': return 'Chauffeur & Vehicle';
+      case 'otp': return 'Ride Start OTP';
+      case 'payment': return 'Payment Details';
+      case 'status': return 'Trip Status';
+      case 'receipt': return 'Trip Receipt & Pass';
+      case 'route': return 'Pickup & Drop';
+      default: return 'Booking Details';
+    }
+  }
+
+  function clearBookingFocusHighlights() {
+    if (notifFocusTimer) {
+      clearTimeout(notifFocusTimer);
+      notifFocusTimer = null;
+    }
+    document.querySelectorAll('#my-trips-list .customer-trip-card.is-notif-focused').forEach(el => {
+      el.classList.remove('is-notif-focused');
+    });
+    document.querySelectorAll('#my-trips-list [data-booking-part].notif-part-highlight').forEach(el => {
+      el.classList.remove('notif-part-highlight');
+    });
+    document.querySelectorAll('#my-trips-list .trip-notif-focus-pill').forEach(el => el.remove());
+    document.querySelectorAll('tr.is-notif-row-focused').forEach(el => {
+      el.classList.remove('is-notif-row-focused');
+    });
+    document.querySelectorAll('td[data-booking-part].notif-part-highlight').forEach(el => {
+      el.classList.remove('notif-part-highlight');
+    });
+  }
+
+  async function focusCustomerBookingPortion(bookingRef, focus) {
+    if (typeof switchTab === 'function' && document.getElementById('tab-my-bookings')) {
+      switchTab('my-bookings', { skipScrollTop: Boolean(bookingRef) });
+    }
+
+    if (typeof window.refreshMyBookingsList === 'function') {
+      await window.refreshMyBookingsList();
+    }
+
+    const ref = String(bookingRef || '').trim();
+    if (!ref) return;
+
+    let card = document.getElementById(`trip-card-${ref}`)
+      || document.querySelector(`#my-trips-list .customer-trip-card[data-booking-ref="${CSS.escape(ref)}"]`);
+
+    if (!card && typeof window.showBookingInHistory === 'function') {
+      try {
+        const res = await fetch(`/api/bookings/${encodeURIComponent(ref)}`, { headers: { 'Accept': 'application/json' } });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success && data.booking) {
+          window.showBookingInHistory(data.booking);
+          card = document.getElementById(`trip-card-${ref}`);
         }
-      };
+      } catch (_) { }
+    }
 
-      window.clearCouponConditionSelect = function (selectId) {
-        const el = document.getElementById(selectId);
-        if (!el) return;
-        Array.from(el.options).forEach(opt => {
-          opt.selected = false;
-        });
-      };
+    if (!card) return;
 
-      window.openAddCouponModal = function () {
-        document.getElementById('admin-coupon-form')?.reset();
-        document.getElementById('admin-coupon-id').value = '';
-        document.getElementById('admin-coupon-modal-title').textContent = 'Issue Conditional Discount Coupon';
-        document.getElementById('admin-coupon-min-spend').value = '0';
-        document.getElementById('admin-coupon-auto-apply').checked = false;
-        document.getElementById('admin-coupon-show-checkout').checked = true;
-        document.getElementById('admin-coupon-active').checked = true;
-        ['admin-coupon-booking-types', 'admin-coupon-car-types', 'admin-coupon-routes', 'admin-coupon-users', 'admin-coupon-drivers']
-          .forEach(id => setMultiSelectValues(id, []));
-        document.getElementById('admin-coupon-modal')?.classList.add('active');
-      };
+    // Ensure card is not hidden by an active bucket filter (e.g. clicking a Completed trip notification while on Upcoming filter)
+    if (card.style.display === 'none' && typeof window.filterMyTrips === 'function') {
+      window.filterMyTrips('all');
+    }
 
-      window.openEditCouponModal = async function (id) {
-        let c = adminCouponsCache.find(item => Number(item.id) === Number(id));
-        if (!c) {
+    clearBookingFocusHighlights();
+    card.classList.add('is-notif-focused');
+
+    const partKey = focus || 'summary';
+    let targets = Array.from(card.querySelectorAll(`[data-booking-part~="${CSS.escape(partKey)}"]`));
+    if (targets.length === 0 && partKey !== 'summary') {
+      targets = Array.from(card.querySelectorAll('[data-booking-part~="status"], [data-booking-part~="summary"]'));
+    }
+
+    targets.forEach(el => el.classList.add('notif-part-highlight'));
+
+    const badgesRow = card.querySelector('.trip-card-badges');
+    if (badgesRow) {
+      const pill = document.createElement('span');
+      pill.className = 'trip-notif-focus-pill';
+      pill.textContent = focusBadgeLabel(partKey);
+      badgesRow.appendChild(pill);
+    }
+
+    const scrollTarget = targets[0] || card;
+    requestAnimationFrame(() => {
+      scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (partKey === 'payment') {
+        const utrInput = document.getElementById(`trip-utr-input-${ref}`);
+        if (utrInput && !utrInput.value && utrInput.offsetParent !== null) {
           try {
-            const res = await fetch(`/api/admin/coupons/${id}`);
-            const d = await res.json();
-            if (d.success) c = d.coupon;
+            utrInput.focus({ preventScroll: true });
           } catch (_) { }
         }
-        if (!c) return;
+      }
+    });
 
-        document.getElementById('admin-coupon-id').value = String(c.id);
-        document.getElementById('admin-coupon-modal-title').textContent = `Edit Coupon: ${c.code}`;
-        document.getElementById('admin-coupon-code').value = c.code || '';
-        document.getElementById('admin-coupon-title').value = c.title || '';
-        document.getElementById('admin-coupon-description').value = c.description || '';
-        document.getElementById('admin-coupon-type').value = c.type || 'percentage';
-        document.getElementById('admin-coupon-value').value = c.value ?? '';
-        document.getElementById('admin-coupon-max-discount').value = c.max_discount ?? '';
-        document.getElementById('admin-coupon-min-spend').value = c.min_spend ?? 0;
-        document.getElementById('admin-coupon-starts-at').value = toDateTimeLocalValue(c.starts_at);
-        document.getElementById('admin-coupon-expires-at').value = toDateTimeLocalValue(c.expires_at);
-        document.getElementById('admin-coupon-usage-limit').value = c.usage_limit ?? '';
-        document.getElementById('admin-coupon-per-user-limit').value = c.per_user_limit ?? '';
-        setMultiSelectValues('admin-coupon-booking-types', c.booking_types || []);
-        setMultiSelectValues('admin-coupon-car-types', c.car_types || []);
-        setMultiSelectValues('admin-coupon-routes', c.route_fare_ids || []);
-        setMultiSelectValues('admin-coupon-users', c.target_user_ids || []);
-        setMultiSelectValues('admin-coupon-drivers', c.target_driver_ids || []);
-        document.getElementById('admin-coupon-auto-apply').checked = Boolean(c.auto_apply);
-        document.getElementById('admin-coupon-show-checkout').checked = c.show_on_checkout !== false;
-        document.getElementById('admin-coupon-active').checked = Boolean(c.is_active);
-        document.getElementById('admin-coupon-modal')?.classList.add('active');
-      };
+    notifFocusTimer = window.setTimeout(clearBookingFocusHighlights, 8000);
+  }
 
-      window.saveAdminCoupon = async function (e) {
-        if (e) e.preventDefault();
-        const id = document.getElementById('admin-coupon-id')?.value || '';
-        const payload = {
-          code: document.getElementById('admin-coupon-code')?.value.trim().toUpperCase(),
-          title: document.getElementById('admin-coupon-title')?.value.trim() || null,
-          description: document.getElementById('admin-coupon-description')?.value.trim() || null,
-          type: document.getElementById('admin-coupon-type')?.value || 'percentage',
-          value: parseFloat(document.getElementById('admin-coupon-value')?.value || 0),
-          max_discount: document.getElementById('admin-coupon-max-discount')?.value !== '' ? parseFloat(document.getElementById('admin-coupon-max-discount').value) : null,
-          min_spend: document.getElementById('admin-coupon-min-spend')?.value !== '' ? parseFloat(document.getElementById('admin-coupon-min-spend').value) : 0,
-          starts_at: document.getElementById('admin-coupon-starts-at')?.value || null,
-          expires_at: document.getElementById('admin-coupon-expires-at')?.value || null,
-          usage_limit: document.getElementById('admin-coupon-usage-limit')?.value !== '' ? parseInt(document.getElementById('admin-coupon-usage-limit').value, 10) : null,
-          per_user_limit: document.getElementById('admin-coupon-per-user-limit')?.value !== '' ? parseInt(document.getElementById('admin-coupon-per-user-limit').value, 10) : null,
-          booking_types: getMultiSelectValues('admin-coupon-booking-types', false),
-          car_types: getMultiSelectValues('admin-coupon-car-types', false),
-          route_fare_ids: getMultiSelectValues('admin-coupon-routes', true),
-          target_user_ids: getMultiSelectValues('admin-coupon-users', true),
-          target_driver_ids: getMultiSelectValues('admin-coupon-drivers', true),
-          auto_apply: Boolean(document.getElementById('admin-coupon-auto-apply')?.checked),
-          show_on_checkout: Boolean(document.getElementById('admin-coupon-show-checkout')?.checked),
-          is_active: Boolean(document.getElementById('admin-coupon-active')?.checked),
-        };
+  async function focusDriverTripRow(bookingRef, bookingId, focus) {
+    if (typeof switchTab === 'function' && document.getElementById('tab-driver-trips')) {
+      switchTab('driver-trips', { skipScrollTop: Boolean(bookingRef || bookingId) });
+    }
 
-        const url = id ? `/api/admin/coupons/${id}` : '/api/admin/coupons';
-        const method = id ? 'PUT' : 'POST';
+    if (typeof window.refreshDriverTripsList === 'function') {
+      await window.refreshDriverTripsList();
+    }
 
-        try {
-          const res = await fetch(url, {
-            method,
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Coupon saved!', 'success');
-            closeModal('admin-coupon-modal');
-            await window.loadAdminCoupons();
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-          } else {
-            showToast(data.message || 'Validation failed while saving coupon.', 'warning');
-          }
-        } catch (err) {
-          console.error('saveAdminCoupon', err);
-          showToast('Network error saving coupon.', 'danger');
+    let row = bookingId ? document.getElementById(`driver-trip-box-${bookingId}`) : null;
+    if (!row && bookingRef) {
+      row = document.querySelector(`#driver-trips-table-body .driver-trip-row[data-booking-ref="${CSS.escape(bookingRef)}"]`);
+    }
+    if (!row) return;
+
+    if (row.style.display === 'none' && typeof window.setDriverTripFilter === 'function') {
+      window.setDriverTripFilter('all');
+    }
+
+    clearBookingFocusHighlights();
+    row.classList.add('is-notif-row-focused');
+
+    const partKey = focus || 'trip';
+    const cell = row.querySelector(`td[data-booking-part~="${CSS.escape(partKey)}"]`);
+    if (cell) cell.classList.add('notif-part-highlight');
+
+    requestAnimationFrame(() => {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+
+    notifFocusTimer = window.setTimeout(clearBookingFocusHighlights, 8000);
+  }
+
+  function focusAdminTarget(section, bookingId, bookingRef) {
+    if (typeof switchTab === 'function' && document.getElementById('tab-admin')) {
+      switchTab('admin', { skipScrollTop: true });
+    }
+    if (section && typeof switchAdminSection === 'function') {
+      switchAdminSection(section);
+      if (section === 'locations') {
+        if (typeof window.refreshDiscoveredLocations === 'function') {
+          window.refreshDiscoveredLocations();
         }
-      };
-
-      window.toggleAdminCoupon = async function (id) {
-        try {
-          const res = await fetch(`/api/admin/coupons/${id}/toggle`, {
-            method: 'POST',
-            headers: {
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Coupon updated!', 'success');
-            window.loadAdminCoupons();
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-          }
-        } catch (_) { }
-      };
-
-      window.deleteAdminCoupon = async function (id) {
-        if (!confirm('Delete this promotional coupon?')) return;
-        try {
-          const res = await fetch(`/api/admin/coupons/${id}`, {
-            method: 'DELETE',
-            headers: {
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Coupon deleted.', 'info');
-            window.loadAdminCoupons();
-            if (typeof refreshCabQuote === 'function') refreshCabQuote();
-          }
-        } catch (_) { }
-      };
-
-      // ===== IN-APP NOTIFICATIONS =====
-      (function () {
-        let latestNotifIds = new Set();
-        let initialNotifLoadDone = false;
-        let notifItemsById = new Map();
-        let notifFocusTimer = null;
-
-        function csrfToken() {
-          return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const discCard = document.getElementById('admin-discovered-cities-card');
+        if (discCard) {
+          requestAnimationFrame(() => discCard.scrollIntoView({ behavior: 'smooth', block: 'center' }));
         }
+      }
+    }
+    if ((!section || section === 'bookings') && (bookingId || bookingRef)) {
+      const row = bookingId
+        ? document.getElementById(`booking-row-${bookingId}`)
+        : document.querySelector(`#admin-bookings-table-tbody tr[data-ref="${CSS.escape(bookingRef)}"]`);
+      if (row) {
+        clearBookingFocusHighlights();
+        row.classList.add('is-notif-row-focused');
+        requestAnimationFrame(() => row.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        notifFocusTimer = window.setTimeout(clearBookingFocusHighlights, 8000);
+      }
+      const resolvedId = bookingId || row?.dataset?.id;
+      if (resolvedId && typeof window.openViewBookingModal === 'function') {
+        window.openViewBookingModal(Number(resolvedId));
+      }
+    }
+  }
 
-        function escapeNotifHtml(str) {
-          return String(str ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-        }
+  window.focusBookingFromNotification = async function ({ tab = '', section = '', bookingRef = '', bookingId = '', focus = '', event = '', url = '' } = {}) {
+    const resolvedFocus = focus || inferNotificationFocus(event, { tab, section, focus });
 
-        function categoryIcon(category) {
-          switch (category) {
-            case 'bidding': return 'local_offer';
-            case 'trip': return 'local_taxi';
-            case 'wallet': return 'account_balance_wallet';
-            case 'fleet': return 'directions_car';
-            default: return 'confirmation_number';
-          }
-        }
+    if (tab === 'my-bookings' || (!tab && bookingRef && (!window.CURRENT_USER || window.CURRENT_USER.role === 'customer'))) {
+      await focusCustomerBookingPortion(bookingRef, resolvedFocus);
+      return;
+    }
 
-        function inferNotificationFocus(eventName, meta = {}) {
-          if (meta && meta.focus) return String(meta.focus);
-          switch (eventName) {
-            case 'booking.driver_assigned':
-            case 'booking.driver_unassigned':
-              return meta?.tab === 'driver-trips' ? 'trip' : 'driver';
-            case 'booking.payment_verified':
-            case 'booking.payment_driver_collect':
-            case 'booking.upi_utr_submitted':
-            case 'trip.collect_required':
-            case 'trip.payment_verified':
-              return 'payment';
-            case 'trip.completed':
-              return meta?.tab === 'driver-wallet' ? 'wallet' : 'receipt';
-            case 'booking.created':
-              return meta?.is_beyond_region ? 'status' : 'otp';
-            case 'booking.status_updated':
-            case 'booking.cancelled':
-            case 'trip.started':
-              return 'status';
-            case 'wallet.withdrawal':
-              return 'wallet';
-            case 'bidding.opened':
-            case 'bidding.bid_placed':
-              return 'bidding';
-            default:
-              return String(eventName || '').startsWith('vehicle.') ? 'fleet' : 'summary';
-          }
-        }
+    if (tab === 'driver-trips') {
+      await focusDriverTripRow(bookingRef, bookingId, resolvedFocus);
+      return;
+    }
 
-        function focusBadgeLabel(focus) {
-          switch (focus) {
-            case 'driver': return 'Chauffeur & Vehicle';
-            case 'otp': return 'Ride Start OTP';
-            case 'payment': return 'Payment Details';
-            case 'status': return 'Trip Status';
-            case 'receipt': return 'Trip Receipt & Pass';
-            case 'route': return 'Pickup & Drop';
-            default: return 'Booking Details';
-          }
-        }
+    if (tab === 'admin') {
+      focusAdminTarget(section || 'bookings', bookingId, bookingRef);
+      return;
+    }
 
-        function clearBookingFocusHighlights() {
-          if (notifFocusTimer) {
-            clearTimeout(notifFocusTimer);
-            notifFocusTimer = null;
-          }
-          document.querySelectorAll('#my-trips-list .customer-trip-card.is-notif-focused').forEach(el => {
-            el.classList.remove('is-notif-focused');
-          });
-          document.querySelectorAll('#my-trips-list [data-booking-part].notif-part-highlight').forEach(el => {
-            el.classList.remove('notif-part-highlight');
-          });
-          document.querySelectorAll('#my-trips-list .trip-notif-focus-pill').forEach(el => el.remove());
-          document.querySelectorAll('tr.is-notif-row-focused').forEach(el => {
-            el.classList.remove('is-notif-row-focused');
-          });
-          document.querySelectorAll('td[data-booking-part].notif-part-highlight').forEach(el => {
-            el.classList.remove('notif-part-highlight');
-          });
-        }
+    if (tab && typeof switchTab === 'function' && document.getElementById(`tab-${tab}`)) {
+      switchTab(tab);
+      return;
+    }
 
-        async function focusCustomerBookingPortion(bookingRef, focus) {
-          if (typeof switchTab === 'function' && document.getElementById('tab-my-bookings')) {
-            switchTab('my-bookings', { skipScrollTop: Boolean(bookingRef) });
-          }
+    if (url && (url.startsWith('http') || url.startsWith('/'))) {
+      window.location.href = url;
+    }
+  };
 
-          if (typeof window.refreshMyBookingsList === 'function') {
-            await window.refreshMyBookingsList();
-          }
+  function renderNotifications(data) {
+    const badge = document.getElementById('app-notif-badge');
+    const list = document.getElementById('app-notif-list');
+    if (!badge || !list) return;
 
-          const ref = String(bookingRef || '').trim();
-          if (!ref) return;
+    const unread = Number(data.unread_count || 0);
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.style.display = unread > 0 ? 'inline-block' : 'none';
 
-          let card = document.getElementById(`trip-card-${ref}`)
-            || document.querySelector(`#my-trips-list .customer-trip-card[data-booking-ref="${CSS.escape(ref)}"]`);
+    const items = Array.isArray(data.notifications) ? data.notifications : [];
+    notifItemsById = new Map(items.map(item => [String(item.id), item]));
 
-          if (!card && typeof window.showBookingInHistory === 'function') {
-            try {
-              const res = await fetch(`/api/bookings/${encodeURIComponent(ref)}`, { headers: { 'Accept': 'application/json' } });
-              const data = await res.json().catch(() => ({}));
-              if (res.ok && data.success && data.booking) {
-                window.showBookingInHistory(data.booking);
-                card = document.getElementById(`trip-card-${ref}`);
-              }
-            } catch (_) { }
-          }
+    if (items.length === 0) {
+      list.innerHTML = '<div class="app-notif-empty">No notifications yet. Booking, bidding & trip alerts will appear here.</div>';
+      return;
+    }
 
-          if (!card) return;
-
-          // Ensure card is not hidden by an active bucket filter (e.g. clicking a Completed trip notification while on Upcoming filter)
-          if (card.style.display === 'none' && typeof window.filterMyTrips === 'function') {
-            window.filterMyTrips('all');
-          }
-
-          clearBookingFocusHighlights();
-          card.classList.add('is-notif-focused');
-
-          const partKey = focus || 'summary';
-          let targets = Array.from(card.querySelectorAll(`[data-booking-part~="${CSS.escape(partKey)}"]`));
-          if (targets.length === 0 && partKey !== 'summary') {
-            targets = Array.from(card.querySelectorAll('[data-booking-part~="status"], [data-booking-part~="summary"]'));
-          }
-
-          targets.forEach(el => el.classList.add('notif-part-highlight'));
-
-          const badgesRow = card.querySelector('.trip-card-badges');
-          if (badgesRow) {
-            const pill = document.createElement('span');
-            pill.className = 'trip-notif-focus-pill';
-            pill.textContent = focusBadgeLabel(partKey);
-            badgesRow.appendChild(pill);
-          }
-
-          const scrollTarget = targets[0] || card;
-          requestAnimationFrame(() => {
-            scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            if (partKey === 'payment') {
-              const utrInput = document.getElementById(`trip-utr-input-${ref}`);
-              if (utrInput && !utrInput.value && utrInput.offsetParent !== null) {
-                try {
-                  utrInput.focus({ preventScroll: true });
-                } catch (_) { }
-              }
-            }
-          });
-
-          notifFocusTimer = window.setTimeout(clearBookingFocusHighlights, 8000);
-        }
-
-        async function focusDriverTripRow(bookingRef, bookingId, focus) {
-          if (typeof switchTab === 'function' && document.getElementById('tab-driver-trips')) {
-            switchTab('driver-trips', { skipScrollTop: Boolean(bookingRef || bookingId) });
-          }
-
-          if (typeof window.refreshDriverTripsList === 'function') {
-            await window.refreshDriverTripsList();
-          }
-
-          let row = bookingId ? document.getElementById(`driver-trip-box-${bookingId}`) : null;
-          if (!row && bookingRef) {
-            row = document.querySelector(`#driver-trips-table-body .driver-trip-row[data-booking-ref="${CSS.escape(bookingRef)}"]`);
-          }
-          if (!row) return;
-
-          if (row.style.display === 'none' && typeof window.setDriverTripFilter === 'function') {
-            window.setDriverTripFilter('all');
-          }
-
-          clearBookingFocusHighlights();
-          row.classList.add('is-notif-row-focused');
-
-          const partKey = focus || 'trip';
-          const cell = row.querySelector(`td[data-booking-part~="${CSS.escape(partKey)}"]`);
-          if (cell) cell.classList.add('notif-part-highlight');
-
-          requestAnimationFrame(() => {
-            row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          });
-
-          notifFocusTimer = window.setTimeout(clearBookingFocusHighlights, 8000);
-        }
-
-        function focusAdminTarget(section, bookingId, bookingRef) {
-          if (typeof switchTab === 'function' && document.getElementById('tab-admin')) {
-            switchTab('admin', { skipScrollTop: true });
-          }
-          if (section && typeof switchAdminSection === 'function') {
-            switchAdminSection(section);
-            if (section === 'locations') {
-              if (typeof window.refreshDiscoveredLocations === 'function') {
-                window.refreshDiscoveredLocations();
-              }
-              const discCard = document.getElementById('admin-discovered-cities-card');
-              if (discCard) {
-                requestAnimationFrame(() => discCard.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-              }
-            }
-          }
-          if ((!section || section === 'bookings') && (bookingId || bookingRef)) {
-            const row = bookingId
-              ? document.getElementById(`booking-row-${bookingId}`)
-              : document.querySelector(`#admin-bookings-table-tbody tr[data-ref="${CSS.escape(bookingRef)}"]`);
-            if (row) {
-              clearBookingFocusHighlights();
-              row.classList.add('is-notif-row-focused');
-              requestAnimationFrame(() => row.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-              notifFocusTimer = window.setTimeout(clearBookingFocusHighlights, 8000);
-            }
-            const resolvedId = bookingId || row?.dataset?.id;
-            if (resolvedId && typeof window.openViewBookingModal === 'function') {
-              window.openViewBookingModal(Number(resolvedId));
-            }
-          }
-        }
-
-        window.focusBookingFromNotification = async function ({ tab = '', section = '', bookingRef = '', bookingId = '', focus = '', event = '', url = '' } = {}) {
-          const resolvedFocus = focus || inferNotificationFocus(event, { tab, section, focus });
-
-          if (tab === 'my-bookings' || (!tab && bookingRef && (!window.CURRENT_USER || window.CURRENT_USER.role === 'customer'))) {
-            await focusCustomerBookingPortion(bookingRef, resolvedFocus);
-            return;
-          }
-
-          if (tab === 'driver-trips') {
-            await focusDriverTripRow(bookingRef, bookingId, resolvedFocus);
-            return;
-          }
-
-          if (tab === 'admin') {
-            focusAdminTarget(section || 'bookings', bookingId, bookingRef);
-            return;
-          }
-
-          if (tab && typeof switchTab === 'function' && document.getElementById(`tab-${tab}`)) {
-            switchTab(tab);
-            return;
-          }
-
-          if (url && (url.startsWith('http') || url.startsWith('/'))) {
-            window.location.href = url;
-          }
-        };
-
-        function renderNotifications(data) {
-          const badge = document.getElementById('app-notif-badge');
-          const list = document.getElementById('app-notif-list');
-          if (!badge || !list) return;
-
-          const unread = Number(data.unread_count || 0);
-          badge.textContent = unread > 99 ? '99+' : String(unread);
-          badge.style.display = unread > 0 ? 'inline-block' : 'none';
-
-          const items = Array.isArray(data.notifications) ? data.notifications : [];
-          notifItemsById = new Map(items.map(item => [String(item.id), item]));
-
-          if (items.length === 0) {
-            list.innerHTML = '<div class="app-notif-empty">No notifications yet. Booking, bidding & trip alerts will appear here.</div>';
-            return;
-          }
-
-          list.innerHTML = items.map(item => {
-            const meta = item.meta || {};
-            const focus = item.focus || inferNotificationFocus(item.event, meta);
-            return `
+    list.innerHTML = items.map(item => {
+      const meta = item.meta || {};
+      const focus = item.focus || inferNotificationFocus(item.event, meta);
+      return `
       <div class="app-notif-item ${item.is_read ? '' : 'unread'}"
            data-notif-id="${escapeNotifHtml(item.id)}"
            data-event="${escapeNotifHtml(item.event || '')}"
@@ -18079,127 +18187,127 @@ window.approveDriverVehicle = async function (id) {
         </div>
       </div>
     `;
-          }).join('');
-        }
+    }).join('');
+  }
 
-        window.fetchAppNotifications = async function (showNewToasts = false) {
-          if (!window.INTERCITY_AUTH?.authenticated && !window.CURRENT_USER) return;
-          if (!document.getElementById('app-notif-menu')) return;
+  window.fetchAppNotifications = async function (showNewToasts = false) {
+    if (!window.INTERCITY_AUTH?.authenticated && !window.CURRENT_USER) return;
+    if (!document.getElementById('app-notif-menu')) return;
 
-          try {
-            const res = await fetch('/api/notifications', {
-              headers: { 'Accept': 'application/json' },
-            });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (!data.success) return;
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { 'Accept': 'application/json' },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.success) return;
 
-            const items = Array.isArray(data.notifications) ? data.notifications : [];
-            const freshUnread = items.filter(i => !i.is_read && !latestNotifIds.has(i.id));
-            if (initialNotifLoadDone && showNewToasts && freshUnread.length > 0 && typeof showToast === 'function') {
-              showToast(freshUnread[0].title, 'info');
-            }
+      const items = Array.isArray(data.notifications) ? data.notifications : [];
+      const freshUnread = items.filter(i => !i.is_read && !latestNotifIds.has(i.id));
+      if (initialNotifLoadDone && showNewToasts && freshUnread.length > 0 && typeof showToast === 'function') {
+        showToast(freshUnread[0].title, 'info');
+      }
 
-            if (initialNotifLoadDone && freshUnread.length > 0) {
-              if (typeof window.refreshMyBookingsList === 'function') window.refreshMyBookingsList();
-              if (typeof window.refreshDriverTripsList === 'function') window.refreshDriverTripsList();
-            }
+      if (initialNotifLoadDone && freshUnread.length > 0) {
+        if (typeof window.refreshMyBookingsList === 'function') window.refreshMyBookingsList();
+        if (typeof window.refreshDriverTripsList === 'function') window.refreshDriverTripsList();
+      }
 
-            latestNotifIds = new Set(items.map(i => i.id));
-            initialNotifLoadDone = true;
-            renderNotifications(data);
-          } catch (_) {
-            // Ignore transient network errors during background poll
-          }
-        };
+      latestNotifIds = new Set(items.map(i => i.id));
+      initialNotifLoadDone = true;
+      renderNotifications(data);
+    } catch (_) {
+      // Ignore transient network errors during background poll
+    }
+  };
 
-        window.refreshMyBookingsList = async function () {
-          const list = document.getElementById('my-trips-list');
-          if (!list || !(window.INTERCITY_AUTH?.authenticated || window.CURRENT_USER)) return;
-          if (window.CURRENT_USER?.role && window.CURRENT_USER.role !== 'customer') return;
+  window.refreshMyBookingsList = async function () {
+    const list = document.getElementById('my-trips-list');
+    if (!list || !(window.INTERCITY_AUTH?.authenticated || window.CURRENT_USER)) return;
+    if (window.CURRENT_USER?.role && window.CURRENT_USER.role !== 'customer') return;
 
-          try {
-            const res = await fetch('/api/customer/trips', { headers: { 'Accept': 'application/json' } });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (!data.success || !Array.isArray(data.bookings)) return;
+    try {
+      const res = await fetch('/api/customer/trips', { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.success || !Array.isArray(data.bookings)) return;
 
-            const bookings = data.bookings;
-            const emptyEl = document.getElementById('trips-empty');
-            if (emptyEl) emptyEl.style.display = bookings.length === 0 ? 'block' : 'none';
+      const bookings = data.bookings;
+      const emptyEl = document.getElementById('trips-empty');
+      if (emptyEl) emptyEl.style.display = bookings.length === 0 ? 'block' : 'none';
 
-            list.innerHTML = bookings.map(b => {
-              const ref = b.booking_reference || 'new';
-              const bkt = typeof tripBucket === 'function' ? tripBucket(b.status) : 'active';
-              return `<div class="customer-trip-card" id="trip-card-${escapeHtml(ref)}" data-booking-ref="${escapeHtml(ref)}" data-bucket="${escapeHtml(bkt)}" data-status="${escapeHtml(b.status || 'Requested')}">${buildTripCardHtml(b)}</div>`;
-            }).join('');
+      list.innerHTML = bookings.map(b => {
+        const ref = b.booking_reference || 'new';
+        const bkt = typeof tripBucket === 'function' ? tripBucket(b.status) : 'active';
+        return `<div class="customer-trip-card" id="trip-card-${escapeHtml(ref)}" data-booking-ref="${escapeHtml(ref)}" data-bucket="${escapeHtml(bkt)}" data-status="${escapeHtml(b.status || 'Requested')}">${buildTripCardHtml(b)}</div>`;
+      }).join('');
 
-            const activeCnt = bookings.filter(t => t.status !== 'Completed' && t.status !== 'Cancelled').length;
-            const compCnt = bookings.filter(t => t.status === 'Completed').length;
-            const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
-            setTxt('trips-count-active', activeCnt);
-            setTxt('trips-count-completed', compCnt);
-            setTxt('trips-count-all', bookings.length);
+      const activeCnt = bookings.filter(t => t.status !== 'Completed' && t.status !== 'Cancelled').length;
+      const compCnt = bookings.filter(t => t.status === 'Completed').length;
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setTxt('trips-count-active', activeCnt);
+      setTxt('trips-count-completed', compCnt);
+      setTxt('trips-count-all', bookings.length);
 
-            const navBadge = document.querySelector('.nav-tab-btn[data-target="my-bookings"] .nav-tab-badge');
-            if (navBadge) navBadge.textContent = String(bookings.length);
+      const navBadge = document.querySelector('.nav-tab-btn[data-target="my-bookings"] .nav-tab-badge');
+      if (navBadge) navBadge.textContent = String(bookings.length);
 
-            if (typeof window.filterMyTrips === 'function') {
-              const curFilter = document.querySelector('.trip-filter-pill.active')?.dataset?.filter || 'all';
-              window.filterMyTrips(curFilter);
-            }
-          } catch (_) { }
-        };
+      if (typeof window.filterMyTrips === 'function') {
+        const curFilter = document.querySelector('.trip-filter-pill.active')?.dataset?.filter || 'all';
+        window.filterMyTrips(curFilter);
+      }
+    } catch (_) { }
+  };
 
-        window.refreshDriverTripsList = async function () {
-          const tbody = document.getElementById('driver-trips-table-body');
-          const wrap = document.getElementById('driver-trips-view-wrap');
-          const emptyEl = document.getElementById('driver-trips-empty-state');
-          if (!tbody || !(window.INTERCITY_AUTH?.authenticated || window.CURRENT_USER)) return;
-          if (window.CURRENT_USER?.role && !['driver', 'admin'].includes(window.CURRENT_USER.role)) return;
+  window.refreshDriverTripsList = async function () {
+    const tbody = document.getElementById('driver-trips-table-body');
+    const wrap = document.getElementById('driver-trips-view-wrap');
+    const emptyEl = document.getElementById('driver-trips-empty-state');
+    if (!tbody || !(window.INTERCITY_AUTH?.authenticated || window.CURRENT_USER)) return;
+    if (window.CURRENT_USER?.role && !['driver', 'admin'].includes(window.CURRENT_USER.role)) return;
 
-          try {
-            const res = await fetch('/api/driver/trips', { headers: { 'Accept': 'application/json' } });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (!data.success || !Array.isArray(data.trips)) return;
+    try {
+      const res = await fetch('/api/driver/trips', { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.success || !Array.isArray(data.trips)) return;
 
-            const trips = data.trips;
-            if (emptyEl) emptyEl.style.display = trips.length === 0 ? 'block' : 'none';
-            if (wrap) wrap.style.display = trips.length === 0 ? 'none' : 'block';
+      const trips = data.trips;
+      if (emptyEl) emptyEl.style.display = trips.length === 0 ? 'block' : 'none';
+      if (wrap) wrap.style.display = trips.length === 0 ? 'none' : 'block';
 
-            const countBadge = document.getElementById('driver-trips-active-count-badge');
-            if (countBadge) countBadge.textContent = `${trips.length} Active Rides`;
-            document.querySelectorAll('.nav-tab-btn[data-target="driver-trips"] .nav-tab-badge, .driver-subnav-btn .nav-tab-badge.badge-success, .mobile-dock-btn[data-target="driver-trips"] .mobile-dock-badge').forEach(b => {
-              b.textContent = String(trips.length);
-            });
+      const countBadge = document.getElementById('driver-trips-active-count-badge');
+      if (countBadge) countBadge.textContent = `${trips.length} Active Rides`;
+      document.querySelectorAll('.nav-tab-btn[data-target="driver-trips"] .nav-tab-badge, .driver-subnav-btn .nav-tab-badge.badge-success, .mobile-dock-btn[data-target="driver-trips"] .mobile-dock-badge').forEach(b => {
+        b.textContent = String(trips.length);
+      });
 
-            const pendingCnt = trips.filter(t => t.status === 'Driver Assigned' || t.status === 'Confirmed').length;
-            const startedCnt = trips.filter(t => t.status === 'Started').length;
-            const compCnt = trips.filter(t => t.status === 'Completed').length;
-            const fAll = document.querySelector('#driver-trips-status-filters [data-trip-filter="all"]');
-            const fAss = document.querySelector('#driver-trips-status-filters [data-trip-filter="assigned"]');
-            const fSta = document.querySelector('#driver-trips-status-filters [data-trip-filter="started"]');
-            const fCom = document.querySelector('#driver-trips-status-filters [data-trip-filter="completed"]');
-            if (fAll) fAll.textContent = `All (${trips.length})`;
-            if (fAss) fAss.textContent = `Pending Start (${pendingCnt})`;
-            if (fSta) fSta.textContent = `In Progress (${startedCnt})`;
-            if (fCom) fCom.textContent = `Completed (${compCnt})`;
+      const pendingCnt = trips.filter(t => t.status === 'Driver Assigned' || t.status === 'Confirmed').length;
+      const startedCnt = trips.filter(t => t.status === 'Started').length;
+      const compCnt = trips.filter(t => t.status === 'Completed').length;
+      const fAll = document.querySelector('#driver-trips-status-filters [data-trip-filter="all"]');
+      const fAss = document.querySelector('#driver-trips-status-filters [data-trip-filter="assigned"]');
+      const fSta = document.querySelector('#driver-trips-status-filters [data-trip-filter="started"]');
+      const fCom = document.querySelector('#driver-trips-status-filters [data-trip-filter="completed"]');
+      if (fAll) fAll.textContent = `All (${trips.length})`;
+      if (fAss) fAss.textContent = `Pending Start (${pendingCnt})`;
+      if (fSta) fSta.textContent = `In Progress (${startedCnt})`;
+      if (fCom) fCom.textContent = `Completed (${compCnt})`;
 
-            const rowsHtml = trips.map(dt => {
-              const bucket = dt.status === 'Started' ? 'started' : (dt.status === 'Completed' ? 'completed' : 'assigned');
-              const due = typeof computeDriverCollectDue === 'function' ? computeDriverCollectDue(dt) : 0;
-              const roundedDue = Math.round(due);
-              const badgeCls = dt.status === 'Confirmed' ? 'badge-success' : (dt.status === 'Driver Assigned' ? 'badge-gold' : (dt.status === 'Started' ? 'badge-info' : (dt.status === 'Completed' ? 'badge-primary' : 'badge-secondary')));
-              const tel = String(dt.customer_phone || '').replace(/[^0-9+]/g, '') || String(dt.customer_phone || '');
-              const dtJson = escapeHtml(JSON.stringify(dt));
+      const rowsHtml = trips.map(dt => {
+        const bucket = dt.status === 'Started' ? 'started' : (dt.status === 'Completed' ? 'completed' : 'assigned');
+        const due = typeof computeDriverCollectDue === 'function' ? computeDriverCollectDue(dt) : 0;
+        const roundedDue = Math.round(due);
+        const badgeCls = dt.status === 'Confirmed' ? 'badge-success' : (dt.status === 'Driver Assigned' ? 'badge-gold' : (dt.status === 'Started' ? 'badge-info' : (dt.status === 'Completed' ? 'badge-primary' : 'badge-secondary')));
+        const tel = String(dt.customer_phone || '').replace(/[^0-9+]/g, '') || String(dt.customer_phone || '');
+        const dtJson = escapeHtml(JSON.stringify(dt));
 
-              const whenText = dt.departure_time
-                ? new Date(dt.departure_time).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/,/g, '')
-                : (dt.trip_date ? `${dt.trip_date}${dt.trip_time ? ' · ' + dt.trip_time : ''}` : 'Scheduled');
+        const whenText = dt.departure_time
+          ? new Date(dt.departure_time).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/,/g, '')
+          : (dt.trip_date ? `${dt.trip_date}${dt.trip_time ? ' · ' + dt.trip_time : ''}` : 'Scheduled');
 
-              const custHtml = (dt.assigned_driver_id && dt.status !== 'Cancelled')
-                ? `<div class="driver-trip-timeline">
+        const custHtml = (dt.assigned_driver_id && dt.status !== 'Cancelled')
+          ? `<div class="driver-trip-timeline">
                     <div class="driver-trip-stop">
                       <span class="driver-stop-dot is-pickup" aria-hidden="true"></span>
                       <span><strong>Pickup:</strong> ${escapeHtml(dt.pickup_location || '')}</span>
@@ -18216,28 +18324,28 @@ window.approveDriverVehicle = async function (id) {
                       <span>${escapeHtml(dt.customer_phone || '')}</span>
                     </a>
                   </div>`
-                : `<div class="cell-subtext">Customer name &amp; contact unlock once allotted.</div>`;
+          : `<div class="cell-subtext">Customer name &amp; contact unlock once allotted.</div>`;
 
-              const payoutAmt = dt.driver_payout_amount != null
-                ? `₹${Number(dt.driver_payout_amount).toLocaleString('en-IN')}`
-                : `₹${Number(dt.total_amount || 0).toLocaleString('en-IN')}`;
-              const payoutLbl = dt.driver_payout_amount != null
-                ? 'Your winning bid payout'
-                : 'All-Inclusive Fare';
+        const payoutAmt = dt.driver_payout_amount != null
+          ? `₹${Number(dt.driver_payout_amount).toLocaleString('en-IN')}`
+          : `₹${Number(dt.total_amount || 0).toLocaleString('en-IN')}`;
+        const payoutLbl = dt.driver_payout_amount != null
+          ? 'Your winning bid payout'
+          : 'All-Inclusive Fare';
 
-              let dutyPillHtml = '';
-              if (dt.driver_collected_at) {
-                dutyPillHtml = `<div class="driver-trip-duty-pill is-settled">Collected ₹${Math.round(Number(dt.driver_collected_amount || 0)).toLocaleString('en-IN')}</div>`;
-              } else if (roundedDue > 0) {
-                const isUpiUnconfirmed = ['pending_upi_verification', 'awaiting_upi_utr'].includes(dt.payment_status);
-                dutyPillHtml = `<div class="driver-trip-duty-pill is-collect">${isUpiUnconfirmed ? 'UPI Unconfirmed · Collect ₹' + roundedDue.toLocaleString('en-IN') + ' if unpaid' : 'Collect ₹' + roundedDue.toLocaleString('en-IN') + ' on Drop'}</div>`;
-              } else {
-                dutyPillHtml = `<div class="driver-trip-duty-pill is-prepaid">Prepaid &bull; Collect ₹0</div>`;
-              }
+        let dutyPillHtml = '';
+        if (dt.driver_collected_at) {
+          dutyPillHtml = `<div class="driver-trip-duty-pill is-settled">Collected ₹${Math.round(Number(dt.driver_collected_amount || 0)).toLocaleString('en-IN')}</div>`;
+        } else if (roundedDue > 0) {
+          const isUpiUnconfirmed = ['pending_upi_verification', 'awaiting_upi_utr'].includes(dt.payment_status);
+          dutyPillHtml = `<div class="driver-trip-duty-pill is-collect">${isUpiUnconfirmed ? 'UPI Unconfirmed · Collect ₹' + roundedDue.toLocaleString('en-IN') + ' if unpaid' : 'Collect ₹' + roundedDue.toLocaleString('en-IN') + ' on Drop'}</div>`;
+        } else {
+          dutyPillHtml = `<div class="driver-trip-duty-pill is-prepaid">Prepaid &bull; Collect ₹0</div>`;
+        }
 
-              let actionBtnsHtml = '';
-              if (dt.status === 'Driver Assigned' || dt.status === 'Confirmed') {
-                actionBtnsHtml = `
+        let actionBtnsHtml = '';
+        if (dt.status === 'Driver Assigned' || dt.status === 'Confirmed') {
+          actionBtnsHtml = `
                   <button type="button" class="driver-card-bid-cta driver-trip-primary-cta" onclick='openDriverTripScreen(${dtJson})'>
                     <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">pin</span>
                     <span>Pickup &amp; Enter OTP</span>
@@ -18245,9 +18353,9 @@ window.approveDriverVehicle = async function (id) {
                   <button type="button" class="driver-card-icon-btn driver-trip-sec-btn" onclick='openDriverTripDetails(${dtJson})' title="Quick Details" aria-label="Quick details for ${escapeHtml(dt.booking_reference || '')}">
                     <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
                   </button>`;
-              } else if (dt.status === 'Started') {
-                const completeLabel = roundedDue > 0 ? `Collect ₹${roundedDue.toLocaleString('en-IN')} & Complete` : 'Complete Trip & Settle';
-                actionBtnsHtml = `
+        } else if (dt.status === 'Started') {
+          const completeLabel = roundedDue > 0 ? `Collect ₹${roundedDue.toLocaleString('en-IN')} & Complete` : 'Complete Trip & Settle';
+          actionBtnsHtml = `
                   <button type="button" class="driver-card-bid-cta is-started driver-trip-primary-cta" onclick='openDriverTripScreen(${dtJson})'>
                     <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">flag</span>
                     <span>${escapeHtml(completeLabel)}</span>
@@ -18255,8 +18363,8 @@ window.approveDriverVehicle = async function (id) {
                   <button type="button" class="driver-card-icon-btn driver-trip-sec-btn" onclick="openInvoiceModal(${dt.id})" title="View Invoice" aria-label="View invoice for ${escapeHtml(dt.booking_reference || '')}">
                     <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
                   </button>`;
-              } else {
-                actionBtnsHtml = `
+        } else {
+          actionBtnsHtml = `
                   <button type="button" class="driver-trip-completed-cta driver-trip-primary-cta" onclick='openDriverTripScreen(${dtJson})'>
                     <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">verified</span>
                     <span>Summary &amp; Settlement</span>
@@ -18264,19 +18372,19 @@ window.approveDriverVehicle = async function (id) {
                   <button type="button" class="driver-card-icon-btn driver-trip-sec-btn" onclick="openInvoiceModal(${dt.id})" title="View Invoice" aria-label="View invoice for ${escapeHtml(dt.booking_reference || '')}">
                     <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
                   </button>`;
-              }
+        }
 
-              const searchHay = [
-                dt.booking_reference,
-                dt.route_summary,
-                dt.pickup_location,
-                dt.drop_location,
-                dt.customer_name,
-                dt.customer_phone,
-                dt.status
-              ].filter(Boolean).join(' ').toLowerCase();
+        const searchHay = [
+          dt.booking_reference,
+          dt.route_summary,
+          dt.pickup_location,
+          dt.drop_location,
+          dt.customer_name,
+          dt.customer_phone,
+          dt.status
+        ].filter(Boolean).join(' ').toLowerCase();
 
-              return `<tr class="driver-trip-row" id="driver-trip-box-${dt.id}" data-booking-ref="${escapeHtml(dt.booking_reference || '')}" data-trip-bucket="${bucket}" data-search="${escapeHtml(searchHay)}">
+        return `<tr class="driver-trip-row" id="driver-trip-box-${dt.id}" data-booking-ref="${escapeHtml(dt.booking_reference || '')}" data-trip-bucket="${bucket}" data-search="${escapeHtml(searchHay)}">
                 <td data-col="booking">
                   <div class="driver-trip-ref-line">
                     <span class="booking-ref-link driver-trip-ref-code">${escapeHtml(dt.booking_reference || '')}</span>
@@ -18304,546 +18412,546 @@ window.approveDriverVehicle = async function (id) {
                   </div>
                 </td>
               </tr>`;
-            }).join('');
+      }).join('');
 
-            tbody.innerHTML = rowsHtml + `<tr id="driver-trips-filter-empty" style="display:none;"><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">No assigned rides match your current search or filter.<button type="button" class="btn btn-sm btn-outline" style="margin-left:8px;" onclick="resetDriverTripFilters()">Reset Filters</button></td></tr>`;
+      tbody.innerHTML = rowsHtml + `<tr id="driver-trips-filter-empty" style="display:none;"><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted); font-size:12.5px;">No assigned rides match your current search or filter.<button type="button" class="btn btn-sm btn-outline" style="margin-left:8px;" onclick="resetDriverTripFilters()">Reset Filters</button></td></tr>`;
 
-            if (typeof window.applyDriverTripFilters === 'function') {
-              window.applyDriverTripFilters();
-            } else if (typeof window.setDriverTripFilter === 'function') {
-              const curTripFilter = document.querySelector('#driver-trips-status-filters [data-trip-filter].active')?.dataset?.tripFilter || 'all';
-              window.setDriverTripFilter(curTripFilter);
-            }
-          } catch (_) { }
-        };
-
-        window.refreshAppNotifications = function () {
-          return window.fetchAppNotifications(false);
-        };
-
-        window.toggleAppNotifications = function () {
-          const dropdown = document.getElementById('app-notif-dropdown');
-          if (!dropdown) return;
-          const isHidden = dropdown.style.display === 'none' || !dropdown.style.display;
-          dropdown.style.display = isHidden ? 'block' : 'none';
-          if (isHidden) {
-            window.fetchAppNotifications(false);
-          }
-        };
-
-        window.handleNotificationClick = async function (el) {
-          const id = el?.dataset?.notifId;
-          const item = id ? notifItemsById.get(String(id)) : null;
-          const meta = item?.meta || {};
-          const tab = el?.dataset?.tab || meta.tab || '';
-          const section = el?.dataset?.section || meta.section || '';
-          const bookingRef = el?.dataset?.bookingRef || meta.booking_reference || '';
-          const bookingId = el?.dataset?.bookingId || (meta.booking_id != null ? String(meta.booking_id) : '');
-          const eventName = el?.dataset?.event || item?.event || '';
-          const focus = el?.dataset?.focus || item?.focus || inferNotificationFocus(eventName, meta);
-          const url = el?.dataset?.url || item?.action_url || '';
-
-          if (id && el.classList.contains('unread')) {
-            el.classList.remove('unread');
-            el.querySelector('.app-notif-dot')?.remove();
-            if (item) item.is_read = true;
-            try {
-              const res = await fetch(`/api/notifications/${encodeURIComponent(id)}/read`, {
-                method: 'POST',
-                headers: {
-                  'Accept': 'application/json',
-                  'X-CSRF-TOKEN': csrfToken(),
-                },
-              });
-              if (res.ok) {
-                const data = await res.json();
-                const badge = document.getElementById('app-notif-badge');
-                if (badge) {
-                  const unread = Number(data.unread_count || 0);
-                  badge.textContent = unread > 99 ? '99+' : String(unread);
-                  badge.style.display = unread > 0 ? 'inline-block' : 'none';
-                }
-              }
-            } catch (_) { }
-          }
-
-          const dropdown = document.getElementById('app-notif-dropdown');
-          if (dropdown) dropdown.style.display = 'none';
-
-          const hasPortalTab = tab && document.getElementById(`tab-${tab}`);
-          if (hasPortalTab) {
-            await window.focusBookingFromNotification({
-              tab,
-              section,
-              bookingRef,
-              bookingId,
-              focus,
-              event: eventName,
-              url,
-            });
-            return;
-          }
-
-          // Subpages (e.g. /bid/{token}, /privacy-policy) don't have the home tab panes: navigate cleanly.
-          if (url && (url.startsWith('http') || url.startsWith('/'))) {
-            if (url.includes('/#') && tab) {
-              const params = new URLSearchParams({ tab });
-              if (section) params.set('section', section);
-              if (bookingRef) params.set('booking', bookingRef);
-              if (focus) params.set('focus', focus);
-              window.location.href = `/?${params.toString()}`;
-            } else {
-              window.location.href = url;
-            }
-          } else if (tab) {
-            const params = new URLSearchParams({ tab });
-            if (section) params.set('section', section);
-            if (bookingRef) params.set('booking', bookingRef);
-            if (focus) params.set('focus', focus);
-            window.location.href = `/?${params.toString()}`;
-          }
-        };
-
-        window.markAllNotificationsRead = async function () {
-          try {
-            const res = await fetch('/api/notifications/read-all', {
-              method: 'POST',
-              headers: {
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': csrfToken(),
-              },
-            });
-            if (res.ok) {
-              window.fetchAppNotifications(false);
-            }
-          } catch (_) { }
-        };
-
-        document.addEventListener('DOMContentLoaded', () => {
-          if (window.INTERCITY_AUTH?.authenticated || window.CURRENT_USER) {
-            window.fetchAppNotifications(false);
-            setInterval(() => window.fetchAppNotifications(true), 25000);
-          }
-
-          const params = new URLSearchParams(window.location.search);
-          const deepBooking = params.get('booking') || '';
-          const deepFocus = params.get('focus') || '';
-          const deepTab = params.get('tab') || (deepBooking ? 'my-bookings' : '');
-          const deepSection = params.get('section') || '';
-          if (deepBooking && /^ICW-[A-Z0-9-]{3,24}$/i.test(deepBooking.trim())) {
-            window.focusBookingFromNotification({
-              tab: deepTab,
-              section: deepSection,
-              bookingRef: deepBooking.trim().toUpperCase(),
-              focus: deepFocus,
-            });
-          }
-
-          window.addEventListener('click', (e) => {
-            const menu = document.getElementById('app-notif-menu');
-            const dropdown = document.getElementById('app-notif-dropdown');
-            if (dropdown && menu && !menu.contains(e.target)) {
-              dropdown.style.display = 'none';
-            }
-          });
-        });
-      })();
-
-      // ===== CHECKOUT PAYMENT OPTIONS & MOBILE-FIRST STEP FLOW =====
-      window._checkoutStepModalAutoProcess = false;
-
-      window.onCheckoutPayModeChange = function () {
-        if (typeof updateTotalCabFare === 'function') {
-          updateTotalCabFare();
-        }
-      };
-
-      function getCheckoutFareSnapshot() {
-        const settings = window.PLATFORM_SETTINGS || {};
-        const advPct = Math.max(1, Math.min(99, parseFloat(settings.payment_advance_pct ?? 20) || 20));
-        const totalText = document.getElementById('fare-grand-total')?.textContent || '0';
-        const roundedTotal = Math.max(0, parseInt(totalText.replace(/[^0-9]/g, ''), 10) || 0);
-        const advAmount = Math.round(roundedTotal * (advPct / 100));
-        const balAmount = Math.max(0, roundedTotal - advAmount);
-        const checkedMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value || 'full_online';
-        const isRzpActive = String(settings.razorpay_active || '0') === '1';
-        const showFullOnline = String(settings.payment_show_full_online ?? '1') === '1';
-        const showFullUpi = String(settings.payment_show_full_upi ?? '1') === '1';
-        const cashAllowed = String(settings.payment_show_cash ?? '1') === '1';
-        const showManualUpi = showFullUpi || (!isRzpActive && !cashAllowed) || (!isRzpActive && showFullOnline);
-
-        return {
-          settings,
-          advPct,
-          roundedTotal,
-          advAmount,
-          balAmount,
-          checkedMode,
-          isRzpActive,
-          showManualUpi,
-          cashAllowed,
-        };
+      if (typeof window.applyDriverTripFilters === 'function') {
+        window.applyDriverTripFilters();
+      } else if (typeof window.setDriverTripFilter === 'function') {
+        const curTripFilter = document.querySelector('#driver-trips-status-filters [data-trip-filter].active')?.dataset?.tripFilter || 'all';
+        window.setDriverTripFilter(curTripFilter);
       }
+    } catch (_) { }
+  };
 
-      window.openCheckoutPaymentStepModal = function (startStep = 2, autoProcess = false) {
-        if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
-          window._checkoutStepModalAutoProcess = Boolean(autoProcess);
-          window.promptLoginBeforePayment(2);
-          return;
-        }
+  window.refreshAppNotifications = function () {
+    return window.fetchAppNotifications(false);
+  };
 
-        const modal = document.getElementById('checkout-payment-step-modal');
-        if (!modal) return;
+  window.toggleAppNotifications = function () {
+    const dropdown = document.getElementById('app-notif-dropdown');
+    if (!dropdown) return;
+    const isHidden = dropdown.style.display === 'none' || !dropdown.style.display;
+    dropdown.style.display = isHidden ? 'block' : 'none';
+    if (isHidden) {
+      window.fetchAppNotifications(false);
+    }
+  };
 
-        if (typeof autoProcess === 'boolean') {
-          window._checkoutStepModalAutoProcess = autoProcess;
-        }
+  window.handleNotificationClick = async function (el) {
+    const id = el?.dataset?.notifId;
+    const item = id ? notifItemsById.get(String(id)) : null;
+    const meta = item?.meta || {};
+    const tab = el?.dataset?.tab || meta.tab || '';
+    const section = el?.dataset?.section || meta.section || '';
+    const bookingRef = el?.dataset?.bookingRef || meta.booking_reference || '';
+    const bookingId = el?.dataset?.bookingId || (meta.booking_id != null ? String(meta.booking_id) : '');
+    const eventName = el?.dataset?.event || item?.event || '';
+    const focus = el?.dataset?.focus || item?.focus || inferNotificationFocus(eventName, meta);
+    const url = el?.dataset?.url || item?.action_url || '';
 
-        const snap = getCheckoutFareSnapshot();
-        const isPartPay = snap.checkedMode === 'part_pay';
-        const step = Number(startStep) <= 2 ? 2 : Number(startStep);
-        const payableNow = isPartPay ? snap.advAmount : snap.roundedTotal;
-
-        // Populate Screen 2: Choose Payment Method (Payment Gateway vs Manual UPI Mode) + Partial Pay Agreement
-        const methodAmt = document.getElementById('step-method-amount');
-        if (methodAmt) methodAmt.textContent = `₹${payableNow.toLocaleString('en-IN')}`;
-
-        const splitNote = document.getElementById('step-method-split-note');
-        if (splitNote) {
-          if (isPartPay) {
-            splitNote.style.display = 'block';
-            splitNote.textContent = `${Number.isInteger(snap.advPct) ? snap.advPct : snap.advPct}% Advance Now • Balance ₹${snap.balAmount.toLocaleString('en-IN')} to Driver`;
-          } else {
-            splitNote.style.display = 'none';
-          }
-        }
-
-        const partPayBox = document.getElementById('step-method-partpay-box');
-        if (partPayBox) partPayBox.style.display = isPartPay ? 'block' : 'none';
-
-        const elTotal = document.getElementById('step-agree-total');
-        const elAdvPct = document.getElementById('step-agree-adv-pct');
-        const elAdv = document.getElementById('step-agree-adv');
-        const elBal = document.getElementById('step-agree-bal');
-        const elBalInline = document.getElementById('step-agree-bal-inline');
-        const elCb = document.getElementById('step-part-pay-agree-checkbox');
-
-        if (elTotal) elTotal.textContent = `₹${snap.roundedTotal.toLocaleString('en-IN')}`;
-        if (elAdvPct) elAdvPct.textContent = Number.isInteger(snap.advPct) ? String(snap.advPct) : String(snap.advPct);
-        if (elAdv) elAdv.textContent = `₹${snap.advAmount.toLocaleString('en-IN')}`;
-        if (elBal) elBal.textContent = `₹${snap.balAmount.toLocaleString('en-IN')}`;
-        if (elBalInline) elBalInline.textContent = `₹${snap.balAmount.toLocaleString('en-IN')}`;
-        if (elCb) elCb.checked = Boolean(state.cab.partPayAgreed);
-
-        const rzpCard = document.getElementById('step-method-razorpay-card');
-        const upiCard = document.getElementById('step-method-manual-upi-card');
-        const driverCollectOpt = document.getElementById('step-modal-driver-collect-opt');
-        const showDriverCollect = Boolean(snap.cashAllowed && !isPartPay);
-        if (rzpCard) {
-          rzpCard.style.display = snap.isRzpActive ? 'flex' : 'none';
-          rzpCard.hidden = !snap.isRzpActive;
-          rzpCard.setAttribute('aria-hidden', snap.isRzpActive ? 'false' : 'true');
-        }
-        if (upiCard) {
-          upiCard.style.display = snap.showManualUpi ? 'flex' : 'none';
-          upiCard.hidden = !snap.showManualUpi;
-          upiCard.setAttribute('aria-hidden', snap.showManualUpi ? 'false' : 'true');
-        }
-        if (driverCollectOpt) {
-          driverCollectOpt.style.display = showDriverCollect ? 'flex' : 'none';
-          driverCollectOpt.hidden = !showDriverCollect;
-          driverCollectOpt.setAttribute('aria-hidden', showDriverCollect ? 'false' : 'true');
-        }
-
-        const rzpRadio = document.getElementById('step-channel-razorpay');
-        const upiRadio = document.getElementById('step-channel-manual-upi');
-        const driverRadio = document.getElementById('step-channel-driver-collect');
-        if (rzpRadio) {
-          rzpRadio.disabled = !snap.isRzpActive;
-          if (!snap.isRzpActive) rzpRadio.checked = false;
-        }
-        if (upiRadio) {
-          upiRadio.disabled = !snap.showManualUpi;
-          if (!snap.showManualUpi) upiRadio.checked = false;
-        }
-        if (driverRadio) {
-          driverRadio.disabled = !showDriverCollect;
-          if (!showDriverCollect) driverRadio.checked = false;
-        }
-
-        // Default selected channel on Screen 2
-        const preferredChannel = snap.isRzpActive
-          ? 'razorpay'
-          : (snap.showManualUpi ? 'manual_upi' : (showDriverCollect ? 'driver_collect' : 'manual_upi'));
-        const currentSelected = document.querySelector('input[name="step_payment_channel"]:checked')?.value;
-        const activeChannelValid = (currentSelected === 'razorpay' && snap.isRzpActive)
-          || (currentSelected === 'manual_upi' && snap.showManualUpi)
-          || (currentSelected === 'driver_collect' && showDriverCollect);
-        const targetChannel = (step === 2 && !activeChannelValid) ? preferredChannel : (currentSelected || preferredChannel);
-        const channelRadio = document.querySelector(`input[name="step_payment_channel"][value="${targetChannel}"]`);
-        if (channelRadio && !channelRadio.disabled) channelRadio.checked = true;
-
-        // Populate Screen 3 (QR Code + UPI ID + Touch & Open UPI App) & Screen 4 (UTR Entry & Verification)
-        const upiId = (snap.settings.upi_id || 'intercitywheels@upi').trim();
-        const upiPayee = (snap.settings.upi_payee_name || 'Intercity Wheels').trim();
-        const upiInstr = snap.settings.upi_instructions || 'Scan QR or touch Open UPI App to pay, then enter your 12-digit UTR for verification.';
-        const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiPayee)}&am=${encodeURIComponent(String(payableNow))}&cu=INR&tn=${encodeURIComponent('Intercity Wheels Booking')}`;
-
-        const elPayee = document.getElementById('step-utr-payee');
-        const elAmt = document.getElementById('step-utr-amount-now');
-        const elUpiId = document.getElementById('step-utr-upi-id');
-        const elUpiLink = document.getElementById('step-utr-upi-link');
-        const elInstr = document.getElementById('step-utr-instructions');
-        const elQr = document.getElementById('step-upi-qr-container');
-        const elConfAmt = document.getElementById('step-confirm-amount');
-        const elConfUpi = document.getElementById('step-confirm-upi-id');
-        const elBalNote = document.getElementById('step-utr-balance-note');
-
-        if (elPayee) elPayee.textContent = upiPayee;
-        if (elAmt) elAmt.textContent = `₹${payableNow.toLocaleString('en-IN')}`;
-        if (elUpiId) elUpiId.textContent = upiId;
-        if (elUpiLink) elUpiLink.href = upiUri;
-        if (elInstr) elInstr.textContent = upiInstr;
-        if (elConfAmt) elConfAmt.textContent = `₹${payableNow.toLocaleString('en-IN')}`;
-        if (elConfUpi) elConfUpi.textContent = upiId;
-        const customQrUrl = String(snap.settings.upi_qr_url || '').trim();
-        if (elQr) {
-          if (customQrUrl) {
-            elQr.innerHTML = `<img src="${escapeHtml(customQrUrl)}" alt="UPI QR Code" style="width:180px; height:180px; object-fit:contain; border-radius:10px; border:1px solid #e2e8f0; background:#ffffff; padding:6px;">`;
-          } else if (typeof window.generateRealUpiQrSvg === 'function') {
-            elQr.innerHTML = window.generateRealUpiQrSvg(upiUri, 176);
-          }
-        }
-        if (elBalNote) {
-          if (isPartPay) {
-            elBalNote.style.display = 'block';
-            elBalNote.textContent = `✓ Balance ₹${snap.balAmount.toLocaleString('en-IN')} + additional charges (if any) agreed for payment on trip completion.`;
-          } else {
-            elBalNote.style.display = 'none';
-          }
-        }
-
-        // Toggle active screen cleanly (one screen at a time, inactive panes hidden from Tab order)
-        const panes = {
-          2: document.getElementById('step-pay-pane-method'),
-          3: document.getElementById('step-pay-pane-qr'),
-          4: document.getElementById('step-pay-pane-utr'),
-        };
-        Object.entries(panes).forEach(([idx, paneEl]) => {
-          if (!paneEl) return;
-          const isActive = Number(idx) === Number(step);
-          paneEl.style.display = isActive ? 'block' : 'none';
-          paneEl.hidden = !isActive;
+    if (id && el.classList.contains('unread')) {
+      el.classList.remove('unread');
+      el.querySelector('.app-notif-dot')?.remove();
+      if (item) item.is_read = true;
+      try {
+        const res = await fetch(`/api/notifications/${encodeURIComponent(id)}/read`, {
+          method: 'POST',
+          headers: {
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': csrfToken(),
+          },
         });
-
-        const subtitleEl = document.getElementById('step-pay-subtitle');
-        const titleEl = document.getElementById('step-pay-modal-title');
-        const barEl = document.getElementById('step-pay-progress-bar');
-
-        const meta = {
-          2: { sub: 'Step 1 of 3 • Payment Method', title: isPartPay ? 'Choose Payment Method (Partial Payment)' : 'Choose Payment Method (Full Payment)', pct: '33%' },
-          3: { sub: 'Step 2 of 3 • Manual UPI', title: 'Scan QR, Copy UPI ID or Open UPI App', pct: '66%' },
-          4: { sub: 'Step 3 of 3 • Verification', title: 'Enter UTR & Send for Verification', pct: '100%' },
-        }[step] || { sub: 'Checkout Payment', title: 'Choose Payment Method', pct: '33%' };
-
-        if (subtitleEl) subtitleEl.textContent = meta.sub;
-        if (titleEl) titleEl.textContent = meta.title;
-        if (barEl) barEl.style.width = meta.pct;
-
-        modal.classList.add('active');
-
-        window.setTimeout(() => {
-          if (step === 4) {
-            document.getElementById('step-modal-upi-utr')?.focus();
-          } else if (titleEl) {
-            titleEl.focus();
-          }
-        }, 40);
-      };
-
-      window.goBackFromMethodStep = function () {
-        closeModal('checkout-payment-step-modal');
-      };
-
-      window.proceedFromMethodStep = function () {
-        if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
-          closeModal('checkout-payment-step-modal');
-          window.promptLoginBeforePayment(2);
-          return;
-        }
-
-        const snap = getCheckoutFareSnapshot();
-        if (snap.checkedMode === 'part_pay') {
-          const cb = document.getElementById('step-part-pay-agree-checkbox');
-          if (!cb || !cb.checked) {
-            showToast('Please agree to pay the remaining balance and any additional charges on trip completion.', 'warning');
-            if (cb) cb.focus();
-            return;
-          }
-          state.cab.partPayAgreed = true;
-          const agreedBadge = document.getElementById('checkout-part-pay-agreed-badge');
-          if (agreedBadge) agreedBadge.style.display = 'block';
-        }
-
-        let chosen = document.querySelector('input[name="step_payment_channel"]:checked')?.value || (snap.isRzpActive ? 'razorpay' : 'manual_upi');
-        if (chosen === 'razorpay' && !snap.isRzpActive) chosen = snap.showManualUpi ? 'manual_upi' : 'driver_collect';
-        if (chosen === 'manual_upi' && !snap.showManualUpi && snap.isRzpActive) chosen = 'razorpay';
-        if (chosen === 'driver_collect' && (!snap.cashAllowed || snap.checkedMode === 'part_pay')) {
-          chosen = snap.isRzpActive ? 'razorpay' : 'manual_upi';
-        }
-
-        state.cab._stepPaymentChannel = chosen;
-
-        if (chosen === 'manual_upi') {
-          window.openCheckoutPaymentStepModal(3, true);
-          return;
-        }
-
-        // Razorpay Payment Gateway (auto-processes Full or Partial amount) or Driver Collect
-        state.cab._stepModalReadyToSubmit = true;
-        state.cab._stepUpiUtr = '';
-        closeModal('checkout-payment-step-modal');
-        handleConfirmCabBooking();
-      };
-
-      window.confirmStepModalUpiAndProcess = function () {
-        if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
-          closeModal('checkout-payment-step-modal');
-          window.promptLoginBeforePayment(4);
-          return;
-        }
-
-        const modalUtrInput = document.getElementById('step-modal-upi-utr');
-        const utrVal = modalUtrInput ? modalUtrInput.value.trim().toUpperCase() : '';
-
-        if (!utrVal || !/^[A-Za-z0-9\-_]{6,40}$/.test(utrVal)) {
-          showToast('Please enter a valid 6–40 character UPI UTR / Ref ID.', 'warning');
-          if (modalUtrInput) {
-            modalUtrInput.setAttribute('aria-invalid', 'true');
-            modalUtrInput.focus();
-          }
-          return;
-        }
-        if (modalUtrInput) modalUtrInput.removeAttribute('aria-invalid');
-
-        state.cab._stepPaymentChannel = 'manual_upi';
-        state.cab._stepUpiUtr = utrVal;
-        state.cab._stepModalReadyToSubmit = true;
-
-        const inlineRadio = document.querySelector('input[name="upi_settlement_choice"][value="submit_utr"]');
-        if (inlineRadio) inlineRadio.checked = true;
-        const inlineUtrInput = document.getElementById('checkout-upi-utr');
-        if (inlineUtrInput) inlineUtrInput.value = utrVal;
-        if (typeof toggleUpiSettlementChoice === 'function') toggleUpiSettlementChoice();
-
-        closeModal('checkout-payment-step-modal');
-        handleConfirmCabBooking();
-      };
-
-      window.copyCheckoutUpiId = async function () {
-        const upiId = document.getElementById('step-utr-upi-id')?.textContent?.trim()
-          || document.getElementById('checkout-upi-id-text')?.textContent?.trim()
-          || '';
-        if (!upiId) return;
-        try {
-          await navigator.clipboard.writeText(upiId);
-          showToast(`UPI ID ${upiId} copied!`, 'success');
-        } catch (err) {
-          showToast(`UPI ID: ${upiId}`, 'info');
-        }
-      };
-
-      window.toggleUpiSettlementChoice = function () {
-        const choice = document.querySelector('input[name="upi_settlement_choice"]:checked')?.value || 'submit_utr';
-        const utrRow = document.getElementById('checkout-upi-utr-row');
-        if (utrRow) {
-          utrRow.style.display = choice === 'submit_utr' ? 'block' : 'none';
-        }
-        if (typeof updateTotalCabFare === 'function') {
-          updateTotalCabFare();
-        }
-      };
-
-      window.updateCheckoutPaymentDisplay = function (totalAmount) {
-        const settings = window.PLATFORM_SETTINGS || {};
-        const advPct = Math.max(1, Math.min(99, parseFloat(settings.payment_advance_pct ?? 20) || 20));
-        const roundedTotal = Math.max(0, Math.round(Number(totalAmount) || 0));
-        const advAmount = Math.round(roundedTotal * (advPct / 100));
-
-        document.querySelectorAll('.checkout-pay-amt').forEach(el => {
-          const mode = el.dataset.amtFor;
-          if (mode === 'full_online') {
-            el.textContent = `₹${roundedTotal.toLocaleString('en-IN')}`;
-          } else if (mode === 'part_pay') {
-            el.textContent = `₹${advAmount.toLocaleString('en-IN')} now`;
-          }
-        });
-
-        const checkedMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value || 'full_online';
-        const cashAllowed = String(settings.payment_show_cash ?? '1') === '1';
-        const inlineDriverOpt = document.getElementById('checkout-driver-collect-opt');
-        if (inlineDriverOpt) {
-          inlineDriverOpt.style.display = cashAllowed ? 'flex' : 'none';
-        }
-
-        // Keep the settings-sync mirror hidden on the first screen; customer pays in the next modal screen
-        const upiDueNow = checkedMode === 'part_pay' ? advAmount : roundedTotal;
-        const upiBox = document.getElementById('checkout-upi-details-box');
-        if (upiBox) {
-          upiBox.style.display = 'none';
-          const upiId = (settings.upi_id || 'intercitywheels@upi').trim();
-          const upiPayee = (settings.upi_payee_name || 'Intercity Wheels').trim();
-          const upiInstr = settings.upi_instructions || 'Scan QR or touch Open UPI App to pay, then enter your 12-digit UTR for verification.';
-
-          const idEl = document.getElementById('checkout-upi-id-text');
-          const payeeEl = document.getElementById('checkout-upi-payee-text');
-          const amtEl = document.getElementById('checkout-upi-amount-text');
-          const instrEl = document.getElementById('checkout-upi-instructions-text');
-          const appLink = document.getElementById('checkout-upi-app-link');
-
-          if (idEl) idEl.textContent = upiId;
-          if (payeeEl) payeeEl.textContent = upiPayee;
-          if (amtEl) amtEl.textContent = `₹${upiDueNow.toLocaleString('en-IN')}`;
-          if (instrEl) instrEl.textContent = upiInstr;
-          if (appLink) {
-            appLink.href = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiPayee)}&am=${encodeURIComponent(String(upiDueNow))}&cu=INR&tn=${encodeURIComponent('Intercity Wheels Booking')}`;
+        if (res.ok) {
+          const data = await res.json();
+          const badge = document.getElementById('app-notif-badge');
+          if (badge) {
+            const unread = Number(data.unread_count || 0);
+            badge.textContent = unread > 99 ? '99+' : String(unread);
+            badge.style.display = unread > 0 ? 'inline-block' : 'none';
           }
         }
+      } catch (_) { }
+    }
 
-        const payableNowEl = document.getElementById('checkout-payable-now-amount');
-        if (payableNowEl) {
-          if (checkedMode === 'part_pay') {
-            const bal = Math.max(0, roundedTotal - advAmount);
-            payableNowEl.textContent = `₹${advAmount.toLocaleString('en-IN')} (+ ₹${bal.toLocaleString('en-IN')} balance to driver)`;
-          } else {
-            payableNowEl.textContent = `₹${roundedTotal.toLocaleString('en-IN')}`;
-          }
-        }
-      };
+    const dropdown = document.getElementById('app-notif-dropdown');
+    if (dropdown) dropdown.style.display = 'none';
 
-      window.renderCheckoutPaymentOptionsFromSettings = function () {
-        const listEl = document.getElementById('checkout-payment-options-list');
-        if (!listEl) return;
+    const hasPortalTab = tab && document.getElementById(`tab-${tab}`);
+    if (hasPortalTab) {
+      await window.focusBookingFromNotification({
+        tab,
+        section,
+        bookingRef,
+        bookingId,
+        focus,
+        event: eventName,
+        url,
+      });
+      return;
+    }
 
-        const settings = window.PLATFORM_SETTINGS || {};
-        const advPctRaw = parseFloat(settings.payment_advance_pct ?? 20) || 20;
-        const advLabel = Number.isInteger(advPctRaw) ? String(advPctRaw) : String(advPctRaw);
+    // Subpages (e.g. /bid/{token}, /privacy-policy) don't have the home tab panes: navigate cleanly.
+    if (url && (url.startsWith('http') || url.startsWith('/'))) {
+      if (url.includes('/#') && tab) {
+        const params = new URLSearchParams({ tab });
+        if (section) params.set('section', section);
+        if (bookingRef) params.set('booking', bookingRef);
+        if (focus) params.set('focus', focus);
+        window.location.href = `/?${params.toString()}`;
+      } else {
+        window.location.href = url;
+      }
+    } else if (tab) {
+      const params = new URLSearchParams({ tab });
+      if (section) params.set('section', section);
+      if (bookingRef) params.set('booking', bookingRef);
+      if (focus) params.set('focus', focus);
+      window.location.href = `/?${params.toString()}`;
+    }
+  };
 
-        let showFull = String(settings.payment_show_full_online ?? '1') === '1';
-        const showPart = String(settings.payment_show_part_pay ?? '1') === '1';
-        const showCash = String(settings.payment_show_cash ?? '1') === '1';
-        if (!showFull && !showPart) {
-          showFull = true;
-        }
+  window.markAllNotificationsRead = async function () {
+    try {
+      const res = await fetch('/api/notifications/read-all', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken(),
+        },
+      });
+      if (res.ok) {
+        window.fetchAppNotifications(false);
+      }
+    } catch (_) { }
+  };
 
-        const opts = [];
-        if (showFull) opts.push({ mode: 'full_online', id: 'rental-pay-mode-full', label: 'Full Payment (100% Trip Fare)', color: '#0f172a' });
-        if (showPart) opts.push({ mode: 'part_pay', id: 'rental-pay-mode-part', label: `Partial Payment (${advLabel}% Advance, Balance to Driver)`, color: '#0284c7' });
+  document.addEventListener('DOMContentLoaded', () => {
+    if (window.INTERCITY_AUTH?.authenticated || window.CURRENT_USER) {
+      window.fetchAppNotifications(false);
+      setInterval(() => window.fetchAppNotifications(true), 25000);
+    }
 
-        const def = (settings.payment_default_option === 'part_pay' && showPart)
-          ? 'part_pay'
-          : opts[0].mode;
-        listEl.innerHTML = opts.map(o => `
+    const params = new URLSearchParams(window.location.search);
+    const deepBooking = params.get('booking') || '';
+    const deepFocus = params.get('focus') || '';
+    const deepTab = params.get('tab') || (deepBooking ? 'my-bookings' : '');
+    const deepSection = params.get('section') || '';
+    if (deepBooking && /^ICW-[A-Z0-9-]{3,24}$/i.test(deepBooking.trim())) {
+      window.focusBookingFromNotification({
+        tab: deepTab,
+        section: deepSection,
+        bookingRef: deepBooking.trim().toUpperCase(),
+        focus: deepFocus,
+      });
+    }
+
+    window.addEventListener('click', (e) => {
+      const menu = document.getElementById('app-notif-menu');
+      const dropdown = document.getElementById('app-notif-dropdown');
+      if (dropdown && menu && !menu.contains(e.target)) {
+        dropdown.style.display = 'none';
+      }
+    });
+  });
+})();
+
+// ===== CHECKOUT PAYMENT OPTIONS & MOBILE-FIRST STEP FLOW =====
+window._checkoutStepModalAutoProcess = false;
+
+window.onCheckoutPayModeChange = function () {
+  if (typeof updateTotalCabFare === 'function') {
+    updateTotalCabFare();
+  }
+};
+
+function getCheckoutFareSnapshot() {
+  const settings = window.PLATFORM_SETTINGS || {};
+  const advPct = Math.max(1, Math.min(99, parseFloat(settings.payment_advance_pct ?? 20) || 20));
+  const totalText = document.getElementById('fare-grand-total')?.textContent || '0';
+  const roundedTotal = Math.max(0, parseInt(totalText.replace(/[^0-9]/g, ''), 10) || 0);
+  const advAmount = Math.round(roundedTotal * (advPct / 100));
+  const balAmount = Math.max(0, roundedTotal - advAmount);
+  const checkedMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value || 'full_online';
+  const isRzpActive = String(settings.razorpay_active || '0') === '1';
+  const showFullOnline = String(settings.payment_show_full_online ?? '1') === '1';
+  const showFullUpi = String(settings.payment_show_full_upi ?? '1') === '1';
+  const cashAllowed = String(settings.payment_show_cash ?? '1') === '1';
+  const showManualUpi = showFullUpi || (!isRzpActive && !cashAllowed) || (!isRzpActive && showFullOnline);
+
+  return {
+    settings,
+    advPct,
+    roundedTotal,
+    advAmount,
+    balAmount,
+    checkedMode,
+    isRzpActive,
+    showManualUpi,
+    cashAllowed,
+  };
+}
+
+window.openCheckoutPaymentStepModal = function (startStep = 2, autoProcess = false) {
+  if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
+    window._checkoutStepModalAutoProcess = Boolean(autoProcess);
+    window.promptLoginBeforePayment(2);
+    return;
+  }
+
+  const modal = document.getElementById('checkout-payment-step-modal');
+  if (!modal) return;
+
+  if (typeof autoProcess === 'boolean') {
+    window._checkoutStepModalAutoProcess = autoProcess;
+  }
+
+  const snap = getCheckoutFareSnapshot();
+  const isPartPay = snap.checkedMode === 'part_pay';
+  const step = Number(startStep) <= 2 ? 2 : Number(startStep);
+  const payableNow = isPartPay ? snap.advAmount : snap.roundedTotal;
+
+  // Populate Screen 2: Choose Payment Method (Payment Gateway vs Manual UPI Mode) + Partial Pay Agreement
+  const methodAmt = document.getElementById('step-method-amount');
+  if (methodAmt) methodAmt.textContent = `₹${payableNow.toLocaleString('en-IN')}`;
+
+  const splitNote = document.getElementById('step-method-split-note');
+  if (splitNote) {
+    if (isPartPay) {
+      splitNote.style.display = 'block';
+      splitNote.textContent = `${Number.isInteger(snap.advPct) ? snap.advPct : snap.advPct}% Advance Now • Balance ₹${snap.balAmount.toLocaleString('en-IN')} to Driver`;
+    } else {
+      splitNote.style.display = 'none';
+    }
+  }
+
+  const partPayBox = document.getElementById('step-method-partpay-box');
+  if (partPayBox) partPayBox.style.display = isPartPay ? 'block' : 'none';
+
+  const elTotal = document.getElementById('step-agree-total');
+  const elAdvPct = document.getElementById('step-agree-adv-pct');
+  const elAdv = document.getElementById('step-agree-adv');
+  const elBal = document.getElementById('step-agree-bal');
+  const elBalInline = document.getElementById('step-agree-bal-inline');
+  const elCb = document.getElementById('step-part-pay-agree-checkbox');
+
+  if (elTotal) elTotal.textContent = `₹${snap.roundedTotal.toLocaleString('en-IN')}`;
+  if (elAdvPct) elAdvPct.textContent = Number.isInteger(snap.advPct) ? String(snap.advPct) : String(snap.advPct);
+  if (elAdv) elAdv.textContent = `₹${snap.advAmount.toLocaleString('en-IN')}`;
+  if (elBal) elBal.textContent = `₹${snap.balAmount.toLocaleString('en-IN')}`;
+  if (elBalInline) elBalInline.textContent = `₹${snap.balAmount.toLocaleString('en-IN')}`;
+  if (elCb) elCb.checked = Boolean(state.cab.partPayAgreed);
+
+  const rzpCard = document.getElementById('step-method-razorpay-card');
+  const upiCard = document.getElementById('step-method-manual-upi-card');
+  const driverCollectOpt = document.getElementById('step-modal-driver-collect-opt');
+  const showDriverCollect = Boolean(snap.cashAllowed && !isPartPay);
+  if (rzpCard) {
+    rzpCard.style.display = snap.isRzpActive ? 'flex' : 'none';
+    rzpCard.hidden = !snap.isRzpActive;
+    rzpCard.setAttribute('aria-hidden', snap.isRzpActive ? 'false' : 'true');
+  }
+  if (upiCard) {
+    upiCard.style.display = snap.showManualUpi ? 'flex' : 'none';
+    upiCard.hidden = !snap.showManualUpi;
+    upiCard.setAttribute('aria-hidden', snap.showManualUpi ? 'false' : 'true');
+  }
+  if (driverCollectOpt) {
+    driverCollectOpt.style.display = showDriverCollect ? 'flex' : 'none';
+    driverCollectOpt.hidden = !showDriverCollect;
+    driverCollectOpt.setAttribute('aria-hidden', showDriverCollect ? 'false' : 'true');
+  }
+
+  const rzpRadio = document.getElementById('step-channel-razorpay');
+  const upiRadio = document.getElementById('step-channel-manual-upi');
+  const driverRadio = document.getElementById('step-channel-driver-collect');
+  if (rzpRadio) {
+    rzpRadio.disabled = !snap.isRzpActive;
+    if (!snap.isRzpActive) rzpRadio.checked = false;
+  }
+  if (upiRadio) {
+    upiRadio.disabled = !snap.showManualUpi;
+    if (!snap.showManualUpi) upiRadio.checked = false;
+  }
+  if (driverRadio) {
+    driverRadio.disabled = !showDriverCollect;
+    if (!showDriverCollect) driverRadio.checked = false;
+  }
+
+  // Default selected channel on Screen 2
+  const preferredChannel = snap.isRzpActive
+    ? 'razorpay'
+    : (snap.showManualUpi ? 'manual_upi' : (showDriverCollect ? 'driver_collect' : 'manual_upi'));
+  const currentSelected = document.querySelector('input[name="step_payment_channel"]:checked')?.value;
+  const activeChannelValid = (currentSelected === 'razorpay' && snap.isRzpActive)
+    || (currentSelected === 'manual_upi' && snap.showManualUpi)
+    || (currentSelected === 'driver_collect' && showDriverCollect);
+  const targetChannel = (step === 2 && !activeChannelValid) ? preferredChannel : (currentSelected || preferredChannel);
+  const channelRadio = document.querySelector(`input[name="step_payment_channel"][value="${targetChannel}"]`);
+  if (channelRadio && !channelRadio.disabled) channelRadio.checked = true;
+
+  // Populate Screen 3 (QR Code + UPI ID + Touch & Open UPI App) & Screen 4 (UTR Entry & Verification)
+  const upiId = (snap.settings.upi_id || 'intercitywheels@upi').trim();
+  const upiPayee = (snap.settings.upi_payee_name || 'Intercity Wheels').trim();
+  const upiInstr = snap.settings.upi_instructions || 'Scan QR or touch Open UPI App to pay, then enter your 12-digit UTR for verification.';
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiPayee)}&am=${encodeURIComponent(String(payableNow))}&cu=INR&tn=${encodeURIComponent('Intercity Wheels Booking')}`;
+
+  const elPayee = document.getElementById('step-utr-payee');
+  const elAmt = document.getElementById('step-utr-amount-now');
+  const elUpiId = document.getElementById('step-utr-upi-id');
+  const elUpiLink = document.getElementById('step-utr-upi-link');
+  const elInstr = document.getElementById('step-utr-instructions');
+  const elQr = document.getElementById('step-upi-qr-container');
+  const elConfAmt = document.getElementById('step-confirm-amount');
+  const elConfUpi = document.getElementById('step-confirm-upi-id');
+  const elBalNote = document.getElementById('step-utr-balance-note');
+
+  if (elPayee) elPayee.textContent = upiPayee;
+  if (elAmt) elAmt.textContent = `₹${payableNow.toLocaleString('en-IN')}`;
+  if (elUpiId) elUpiId.textContent = upiId;
+  if (elUpiLink) elUpiLink.href = upiUri;
+  if (elInstr) elInstr.textContent = upiInstr;
+  if (elConfAmt) elConfAmt.textContent = `₹${payableNow.toLocaleString('en-IN')}`;
+  if (elConfUpi) elConfUpi.textContent = upiId;
+  const customQrUrl = String(snap.settings.upi_qr_url || '').trim();
+  if (elQr) {
+    if (customQrUrl) {
+      elQr.innerHTML = `<img src="${escapeHtml(customQrUrl)}" alt="UPI QR Code" style="width:180px; height:180px; object-fit:contain; border-radius:10px; border:1px solid #e2e8f0; background:#ffffff; padding:6px;">`;
+    } else if (typeof window.generateRealUpiQrSvg === 'function') {
+      elQr.innerHTML = window.generateRealUpiQrSvg(upiUri, 176);
+    }
+  }
+  if (elBalNote) {
+    if (isPartPay) {
+      elBalNote.style.display = 'block';
+      elBalNote.textContent = `✓ Balance ₹${snap.balAmount.toLocaleString('en-IN')} + additional charges (if any) agreed for payment on trip completion.`;
+    } else {
+      elBalNote.style.display = 'none';
+    }
+  }
+
+  // Toggle active screen cleanly (one screen at a time, inactive panes hidden from Tab order)
+  const panes = {
+    2: document.getElementById('step-pay-pane-method'),
+    3: document.getElementById('step-pay-pane-qr'),
+    4: document.getElementById('step-pay-pane-utr'),
+  };
+  Object.entries(panes).forEach(([idx, paneEl]) => {
+    if (!paneEl) return;
+    const isActive = Number(idx) === Number(step);
+    paneEl.style.display = isActive ? 'block' : 'none';
+    paneEl.hidden = !isActive;
+  });
+
+  const subtitleEl = document.getElementById('step-pay-subtitle');
+  const titleEl = document.getElementById('step-pay-modal-title');
+  const barEl = document.getElementById('step-pay-progress-bar');
+
+  const meta = {
+    2: { sub: 'Step 1 of 3 • Payment Method', title: isPartPay ? 'Choose Payment Method (Partial Payment)' : 'Choose Payment Method (Full Payment)', pct: '33%' },
+    3: { sub: 'Step 2 of 3 • Manual UPI', title: 'Scan QR, Copy UPI ID or Open UPI App', pct: '66%' },
+    4: { sub: 'Step 3 of 3 • Verification', title: 'Enter UTR & Send for Verification', pct: '100%' },
+  }[step] || { sub: 'Checkout Payment', title: 'Choose Payment Method', pct: '33%' };
+
+  if (subtitleEl) subtitleEl.textContent = meta.sub;
+  if (titleEl) titleEl.textContent = meta.title;
+  if (barEl) barEl.style.width = meta.pct;
+
+  modal.classList.add('active');
+
+  window.setTimeout(() => {
+    if (step === 4) {
+      document.getElementById('step-modal-upi-utr')?.focus();
+    } else if (titleEl) {
+      titleEl.focus();
+    }
+  }, 40);
+};
+
+window.goBackFromMethodStep = function () {
+  closeModal('checkout-payment-step-modal');
+};
+
+window.proceedFromMethodStep = function () {
+  if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
+    closeModal('checkout-payment-step-modal');
+    window.promptLoginBeforePayment(2);
+    return;
+  }
+
+  const snap = getCheckoutFareSnapshot();
+  if (snap.checkedMode === 'part_pay') {
+    const cb = document.getElementById('step-part-pay-agree-checkbox');
+    if (!cb || !cb.checked) {
+      showToast('Please agree to pay the remaining balance and any additional charges on trip completion.', 'warning');
+      if (cb) cb.focus();
+      return;
+    }
+    state.cab.partPayAgreed = true;
+    const agreedBadge = document.getElementById('checkout-part-pay-agreed-badge');
+    if (agreedBadge) agreedBadge.style.display = 'block';
+  }
+
+  let chosen = document.querySelector('input[name="step_payment_channel"]:checked')?.value || (snap.isRzpActive ? 'razorpay' : 'manual_upi');
+  if (chosen === 'razorpay' && !snap.isRzpActive) chosen = snap.showManualUpi ? 'manual_upi' : 'driver_collect';
+  if (chosen === 'manual_upi' && !snap.showManualUpi && snap.isRzpActive) chosen = 'razorpay';
+  if (chosen === 'driver_collect' && (!snap.cashAllowed || snap.checkedMode === 'part_pay')) {
+    chosen = snap.isRzpActive ? 'razorpay' : 'manual_upi';
+  }
+
+  state.cab._stepPaymentChannel = chosen;
+
+  if (chosen === 'manual_upi') {
+    window.openCheckoutPaymentStepModal(3, true);
+    return;
+  }
+
+  // Razorpay Payment Gateway (auto-processes Full or Partial amount) or Driver Collect
+  state.cab._stepModalReadyToSubmit = true;
+  state.cab._stepUpiUtr = '';
+  closeModal('checkout-payment-step-modal');
+  handleConfirmCabBooking();
+};
+
+window.confirmStepModalUpiAndProcess = function () {
+  if (typeof window.isUserLoggedInForPayment === 'function' && !window.isUserLoggedInForPayment()) {
+    closeModal('checkout-payment-step-modal');
+    window.promptLoginBeforePayment(4);
+    return;
+  }
+
+  const modalUtrInput = document.getElementById('step-modal-upi-utr');
+  const utrVal = modalUtrInput ? modalUtrInput.value.trim().toUpperCase() : '';
+
+  if (!utrVal || !/^[A-Za-z0-9\-_]{6,40}$/.test(utrVal)) {
+    showToast('Please enter a valid 6–40 character UPI UTR / Ref ID.', 'warning');
+    if (modalUtrInput) {
+      modalUtrInput.setAttribute('aria-invalid', 'true');
+      modalUtrInput.focus();
+    }
+    return;
+  }
+  if (modalUtrInput) modalUtrInput.removeAttribute('aria-invalid');
+
+  state.cab._stepPaymentChannel = 'manual_upi';
+  state.cab._stepUpiUtr = utrVal;
+  state.cab._stepModalReadyToSubmit = true;
+
+  const inlineRadio = document.querySelector('input[name="upi_settlement_choice"][value="submit_utr"]');
+  if (inlineRadio) inlineRadio.checked = true;
+  const inlineUtrInput = document.getElementById('checkout-upi-utr');
+  if (inlineUtrInput) inlineUtrInput.value = utrVal;
+  if (typeof toggleUpiSettlementChoice === 'function') toggleUpiSettlementChoice();
+
+  closeModal('checkout-payment-step-modal');
+  handleConfirmCabBooking();
+};
+
+window.copyCheckoutUpiId = async function () {
+  const upiId = document.getElementById('step-utr-upi-id')?.textContent?.trim()
+    || document.getElementById('checkout-upi-id-text')?.textContent?.trim()
+    || '';
+  if (!upiId) return;
+  try {
+    await navigator.clipboard.writeText(upiId);
+    showToast(`UPI ID ${upiId} copied!`, 'success');
+  } catch (err) {
+    showToast(`UPI ID: ${upiId}`, 'info');
+  }
+};
+
+window.toggleUpiSettlementChoice = function () {
+  const choice = document.querySelector('input[name="upi_settlement_choice"]:checked')?.value || 'submit_utr';
+  const utrRow = document.getElementById('checkout-upi-utr-row');
+  if (utrRow) {
+    utrRow.style.display = choice === 'submit_utr' ? 'block' : 'none';
+  }
+  if (typeof updateTotalCabFare === 'function') {
+    updateTotalCabFare();
+  }
+};
+
+window.updateCheckoutPaymentDisplay = function (totalAmount) {
+  const settings = window.PLATFORM_SETTINGS || {};
+  const advPct = Math.max(1, Math.min(99, parseFloat(settings.payment_advance_pct ?? 20) || 20));
+  const roundedTotal = Math.max(0, Math.round(Number(totalAmount) || 0));
+  const advAmount = Math.round(roundedTotal * (advPct / 100));
+
+  document.querySelectorAll('.checkout-pay-amt').forEach(el => {
+    const mode = el.dataset.amtFor;
+    if (mode === 'full_online') {
+      el.textContent = `₹${roundedTotal.toLocaleString('en-IN')}`;
+    } else if (mode === 'part_pay') {
+      el.textContent = `₹${advAmount.toLocaleString('en-IN')} now`;
+    }
+  });
+
+  const checkedMode = document.querySelector('input[name="rental_pay_mode"]:checked')?.value || 'full_online';
+  const cashAllowed = String(settings.payment_show_cash ?? '1') === '1';
+  const inlineDriverOpt = document.getElementById('checkout-driver-collect-opt');
+  if (inlineDriverOpt) {
+    inlineDriverOpt.style.display = cashAllowed ? 'flex' : 'none';
+  }
+
+  // Keep the settings-sync mirror hidden on the first screen; customer pays in the next modal screen
+  const upiDueNow = checkedMode === 'part_pay' ? advAmount : roundedTotal;
+  const upiBox = document.getElementById('checkout-upi-details-box');
+  if (upiBox) {
+    upiBox.style.display = 'none';
+    const upiId = (settings.upi_id || 'intercitywheels@upi').trim();
+    const upiPayee = (settings.upi_payee_name || 'Intercity Wheels').trim();
+    const upiInstr = settings.upi_instructions || 'Scan QR or touch Open UPI App to pay, then enter your 12-digit UTR for verification.';
+
+    const idEl = document.getElementById('checkout-upi-id-text');
+    const payeeEl = document.getElementById('checkout-upi-payee-text');
+    const amtEl = document.getElementById('checkout-upi-amount-text');
+    const instrEl = document.getElementById('checkout-upi-instructions-text');
+    const appLink = document.getElementById('checkout-upi-app-link');
+
+    if (idEl) idEl.textContent = upiId;
+    if (payeeEl) payeeEl.textContent = upiPayee;
+    if (amtEl) amtEl.textContent = `₹${upiDueNow.toLocaleString('en-IN')}`;
+    if (instrEl) instrEl.textContent = upiInstr;
+    if (appLink) {
+      appLink.href = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiPayee)}&am=${encodeURIComponent(String(upiDueNow))}&cu=INR&tn=${encodeURIComponent('Intercity Wheels Booking')}`;
+    }
+  }
+
+  const payableNowEl = document.getElementById('checkout-payable-now-amount');
+  if (payableNowEl) {
+    if (checkedMode === 'part_pay') {
+      const bal = Math.max(0, roundedTotal - advAmount);
+      payableNowEl.textContent = `₹${advAmount.toLocaleString('en-IN')} (+ ₹${bal.toLocaleString('en-IN')} balance to driver)`;
+    } else {
+      payableNowEl.textContent = `₹${roundedTotal.toLocaleString('en-IN')}`;
+    }
+  }
+};
+
+window.renderCheckoutPaymentOptionsFromSettings = function () {
+  const listEl = document.getElementById('checkout-payment-options-list');
+  if (!listEl) return;
+
+  const settings = window.PLATFORM_SETTINGS || {};
+  const advPctRaw = parseFloat(settings.payment_advance_pct ?? 20) || 20;
+  const advLabel = Number.isInteger(advPctRaw) ? String(advPctRaw) : String(advPctRaw);
+
+  let showFull = String(settings.payment_show_full_online ?? '1') === '1';
+  const showPart = String(settings.payment_show_part_pay ?? '1') === '1';
+  const showCash = String(settings.payment_show_cash ?? '1') === '1';
+  if (!showFull && !showPart) {
+    showFull = true;
+  }
+
+  const opts = [];
+  if (showFull) opts.push({ mode: 'full_online', id: 'rental-pay-mode-full', label: 'Full Payment (100% Trip Fare)', color: '#0f172a' });
+  if (showPart) opts.push({ mode: 'part_pay', id: 'rental-pay-mode-part', label: `Partial Payment (${advLabel}% Advance, Balance to Driver)`, color: '#0284c7' });
+
+  const def = (settings.payment_default_option === 'part_pay' && showPart)
+    ? 'part_pay'
+    : opts[0].mode;
+  listEl.innerHTML = opts.map(o => `
     <label class="checkout-pay-opt" data-mode="${o.mode}" for="${o.id}">
       <span style="display:flex; align-items:center; gap:8px;">
         <input type="radio" id="${o.id}" name="rental_pay_mode" value="${o.mode}" ${o.mode === def ? 'checked' : ''} onchange="onCheckoutPayModeChange(this.value)" style="width:18px; height:18px; flex-shrink:0;">
@@ -18854,441 +18962,441 @@ window.approveDriverVehicle = async function (id) {
     ${o.mode === 'part_pay' ? `<div id="checkout-part-pay-agreed-badge" style="display:${state.cab.partPayAgreed ? 'block' : 'none'}; font-size:11px; color:#15803d; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:4px 8px; margin-left:4px;">✓ Agreed to pay remaining balance &amp; additional charges (if any) on trip completion. <a href="javascript:void(0)" onclick="openCheckoutPaymentStepModal(2)" style="color:#0284c7; font-weight:700; margin-left:4px;">Review</a></div>` : ''}
   `).join('');
 
-        const methodsBadgesEl = document.getElementById('checkout-available-methods-badges');
-        if (methodsBadgesEl) {
-          const isRzpActive = String(settings.razorpay_active || '0') === '1';
-          const showFullUpi = String(settings.payment_show_full_upi ?? '1') === '1';
-          const showManualUpi = showFullUpi || (!isRzpActive && !showCash) || (!isRzpActive && showFull);
-          const badges = [];
-          if (isRzpActive) {
-            badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#0369a1; background:#e0f2fe; border:1px solid #bae6fd; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">verified_user</span><span>Razorpay (UPI / Card / NetBanking)</span></span>`);
-          }
-          if (showManualUpi) {
-            badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">qr_code_2</span><span>Manual UPI (QR &amp; UTR)</span></span>`);
-          }
-          if (showCash) {
-            badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #bbf7d0; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">local_taxi</span><span>Pay Driver</span></span>`);
-          }
-          methodsBadgesEl.innerHTML = badges.join('');
-        }
+  const methodsBadgesEl = document.getElementById('checkout-available-methods-badges');
+  if (methodsBadgesEl) {
+    const isRzpActive = String(settings.razorpay_active || '0') === '1';
+    const showFullUpi = String(settings.payment_show_full_upi ?? '1') === '1';
+    const showManualUpi = showFullUpi || (!isRzpActive && !showCash) || (!isRzpActive && showFull);
+    const badges = [];
+    if (isRzpActive) {
+      badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#0369a1; background:#e0f2fe; border:1px solid #bae6fd; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">verified_user</span><span>Razorpay (UPI / Card / NetBanking)</span></span>`);
+    }
+    if (showManualUpi) {
+      badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">qr_code_2</span><span>Manual UPI (QR &amp; UTR)</span></span>`);
+    }
+    if (showCash) {
+      badges.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #bbf7d0; border-radius:999px; padding:3px 9px;"><span class="material-symbols-outlined" style="font-size:13px;">local_taxi</span><span>Pay Driver</span></span>`);
+    }
+    methodsBadgesEl.innerHTML = badges.join('');
+  }
 
-        const promoCopy = document.getElementById('promo-advance-copy');
-        if (promoCopy) {
-          if (showPart && showCash) {
-            promoCopy.textContent = `No booking charges. Pay ${advLabel}% advance or pay later to driver.`;
-          } else if (showPart) {
-            promoCopy.textContent = `No booking charges. Pay just ${advLabel}% advance to lock your ride.`;
-          } else if (showCash) {
-            promoCopy.textContent = 'No booking charges. Pay directly to driver on pickup.';
-          } else {
-            promoCopy.textContent = 'Instant online booking confirmation with transparent pricing.';
-          }
-        }
+  const promoCopy = document.getElementById('promo-advance-copy');
+  if (promoCopy) {
+    if (showPart && showCash) {
+      promoCopy.textContent = `No booking charges. Pay ${advLabel}% advance or pay later to driver.`;
+    } else if (showPart) {
+      promoCopy.textContent = `No booking charges. Pay just ${advLabel}% advance to lock your ride.`;
+    } else if (showCash) {
+      promoCopy.textContent = 'No booking charges. Pay directly to driver on pickup.';
+    } else {
+      promoCopy.textContent = 'Instant online booking confirmation with transparent pricing.';
+    }
+  }
 
-        if (typeof updateTotalCabFare === 'function') {
-          updateTotalCabFare();
-        }
-      };
+  if (typeof updateTotalCabFare === 'function') {
+    updateTotalCabFare();
+  }
+};
 
-      window.renderAdminUpiQrPreview = function () {
-        const preview = document.getElementById('admin-upi-qr-preview');
-        const badge = document.getElementById('admin-upi-qr-mode-badge');
-        const qrUrl = document.getElementById('setting-upi-qr-url')?.value?.trim() || '';
-        const upiId = document.getElementById('setting-upi-id')?.value?.trim() || 'intercitywheels@upi';
-        const payee = document.getElementById('setting-upi-payee-name')?.value?.trim() || 'Intercity Wheels';
+window.renderAdminUpiQrPreview = function () {
+  const preview = document.getElementById('admin-upi-qr-preview');
+  const badge = document.getElementById('admin-upi-qr-mode-badge');
+  const qrUrl = document.getElementById('setting-upi-qr-url')?.value?.trim() || '';
+  const upiId = document.getElementById('setting-upi-id')?.value?.trim() || 'intercitywheels@upi';
+  const payee = document.getElementById('setting-upi-payee-name')?.value?.trim() || 'Intercity Wheels';
 
-        if (badge) {
-          badge.textContent = qrUrl ? 'CUSTOM QR IMAGE' : 'AUTO-GENERATED FROM UPI ID';
-          badge.className = `admin-badge ${qrUrl ? 'badge-gold' : 'badge-success'}`;
-        }
+  if (badge) {
+    badge.textContent = qrUrl ? 'CUSTOM QR IMAGE' : 'AUTO-GENERATED FROM UPI ID';
+    badge.className = `admin-badge ${qrUrl ? 'badge-gold' : 'badge-success'}`;
+  }
 
-        if (!preview) return;
-        if (qrUrl) {
-          preview.innerHTML = `<img src="${escapeHtml(qrUrl)}" alt="Custom UPI QR" style="width:100%; height:100%; object-fit:contain;">`;
-          return;
-        }
+  if (!preview) return;
+  if (qrUrl) {
+    preview.innerHTML = `<img src="${escapeHtml(qrUrl)}" alt="Custom UPI QR" style="width:100%; height:100%; object-fit:contain;">`;
+    return;
+  }
 
-        const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payee)}&cu=INR`;
-        if (typeof window.generateRealUpiQrSvg === 'function') {
-          preview.innerHTML = window.generateRealUpiQrSvg(upiUri, 102);
-        } else {
-          preview.innerHTML = '<span style="font-size:11px; color:#64748b; text-align:center; padding:6px;">Auto QR</span>';
-        }
-      };
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payee)}&cu=INR`;
+  if (typeof window.generateRealUpiQrSvg === 'function') {
+    preview.innerHTML = window.generateRealUpiQrSvg(upiUri, 102);
+  } else {
+    preview.innerHTML = '<span style="font-size:11px; color:#64748b; text-align:center; padding:6px;">Auto QR</span>';
+  }
+};
 
-      window.uploadAdminUpiQr = async function (inputEl) {
-        const file = inputEl?.files?.[0];
-        if (!file) return;
+window.uploadAdminUpiQr = async function (inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
 
-        const formData = new FormData();
-        formData.append('qr_image', file);
+  const formData = new FormData();
+  formData.append('qr_image', file);
 
-        try {
-          const res = await fetch('/api/admin/settings/upi-qr', {
-            method: 'POST',
-            headers: {
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: formData,
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const urlInput = document.getElementById('setting-upi-qr-url');
-            if (urlInput) urlInput.value = data.upi_qr_url || '';
-            window.renderAdminUpiQrPreview();
-            showToast(data.message || 'Custom UPI QR code uploaded!', 'success');
-          } else {
-            showToast(data.message || 'Failed to upload QR image.', 'danger');
-          }
-        } catch (err) {
-          console.error('uploadAdminUpiQr', err);
-          showToast('Network error while uploading QR code.', 'danger');
-        } finally {
-          inputEl.value = '';
-        }
-      };
+  try {
+    const res = await fetch('/api/admin/settings/upi-qr', {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: formData,
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const urlInput = document.getElementById('setting-upi-qr-url');
+      if (urlInput) urlInput.value = data.upi_qr_url || '';
+      window.renderAdminUpiQrPreview();
+      showToast(data.message || 'Custom UPI QR code uploaded!', 'success');
+    } else {
+      showToast(data.message || 'Failed to upload QR image.', 'danger');
+    }
+  } catch (err) {
+    console.error('uploadAdminUpiQr', err);
+    showToast('Network error while uploading QR code.', 'danger');
+  } finally {
+    inputEl.value = '';
+  }
+};
 
-      window.clearAdminUpiQr = async function () {
-        try {
-          const res = await fetch('/api/admin/settings/upi-qr', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ remove: true }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const urlInput = document.getElementById('setting-upi-qr-url');
-            if (urlInput) urlInput.value = '';
-            window.renderAdminUpiQrPreview();
-            showToast(data.message || 'Switched back to auto-generated QR code.', 'success');
-          } else {
-            showToast(data.message || 'Could not clear custom QR.', 'danger');
-          }
-        } catch (err) {
-          console.error('clearAdminUpiQr', err);
-          showToast('Network error while clearing custom QR.', 'danger');
-        }
-      };
+window.clearAdminUpiQr = async function () {
+  try {
+    const res = await fetch('/api/admin/settings/upi-qr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ remove: true }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const urlInput = document.getElementById('setting-upi-qr-url');
+      if (urlInput) urlInput.value = '';
+      window.renderAdminUpiQrPreview();
+      showToast(data.message || 'Switched back to auto-generated QR code.', 'success');
+    } else {
+      showToast(data.message || 'Could not clear custom QR.', 'danger');
+    }
+  } catch (err) {
+    console.error('clearAdminUpiQr', err);
+    showToast('Network error while clearing custom QR.', 'danger');
+  }
+};
 
-      window.copyRazorpayWebhookUrl = async function () {
-        const url = document.getElementById('setting-razorpay-webhook-url')?.value?.trim() || '';
-        if (!url) return;
-        try {
-          await navigator.clipboard.writeText(url);
-          showToast('Razorpay Webhook URL copied!', 'success');
-        } catch (err) {
-          showToast(`Webhook URL: ${url}`, 'info');
-        }
-      };
+window.copyRazorpayWebhookUrl = async function () {
+  const url = document.getElementById('setting-razorpay-webhook-url')?.value?.trim() || '';
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Razorpay Webhook URL copied!', 'success');
+  } catch (err) {
+    showToast(`Webhook URL: ${url}`, 'info');
+  }
+};
 
-      window.toggleRazorpayAdminBadge = function () {
-        const enabled = Boolean(document.getElementById('setting-razorpay-enabled')?.checked);
-        const badge = document.getElementById('setting-razorpay-status-badge');
-        if (badge) {
-          badge.textContent = enabled ? 'RAZORPAY ACTIVE' : 'MANUAL / ESCROW';
-          badge.className = `badge ${enabled ? 'badge-success' : 'badge-secondary'}`;
-        }
-      };
+window.toggleRazorpayAdminBadge = function () {
+  const enabled = Boolean(document.getElementById('setting-razorpay-enabled')?.checked);
+  const badge = document.getElementById('setting-razorpay-status-badge');
+  if (badge) {
+    badge.textContent = enabled ? 'RAZORPAY ACTIVE' : 'MANUAL / ESCROW';
+    badge.className = `badge ${enabled ? 'badge-success' : 'badge-secondary'}`;
+  }
+};
 
-      window.saveAdminPaymentOptions = async function (e) {
-        if (e) e.preventDefault();
+window.saveAdminPaymentOptions = async function (e) {
+  if (e) e.preventDefault();
 
-        const advPct = parseFloat(document.getElementById('setting-payment-advance-pct')?.value ?? 20);
-        const showPart = Boolean(document.getElementById('setting-pay-show-part')?.checked);
-        const showFull = Boolean(document.getElementById('setting-pay-show-full')?.checked);
-        const showUpi = Boolean(document.getElementById('setting-pay-show-upi')?.checked);
-        const showCash = Boolean(document.getElementById('setting-pay-show-cash')?.checked);
-        const defaultOpt = document.getElementById('setting-payment-default-option')?.value || 'full_online';
-        const upiId = document.getElementById('setting-upi-id')?.value?.trim() || '';
-        const upiPayeeName = document.getElementById('setting-upi-payee-name')?.value?.trim() || 'Intercity Wheels';
-        const upiInstructions = document.getElementById('setting-upi-instructions')?.value?.trim() || '';
-        const upiQrUrl = document.getElementById('setting-upi-qr-url')?.value?.trim() || '';
-        const rzpEnabled = Boolean(document.getElementById('setting-razorpay-enabled')?.checked);
-        const rzpMode = document.getElementById('setting-razorpay-mode')?.value || 'test';
-        const rzpKeyId = document.getElementById('setting-razorpay-key-id')?.value?.trim() || '';
-        const rzpKeySecret = document.getElementById('setting-razorpay-key-secret')?.value?.trim() || '';
-        const rzpWebhookSecret = document.getElementById('setting-razorpay-webhook-secret')?.value?.trim() || '';
-        const rzpDisplayName = document.getElementById('setting-razorpay-display-name')?.value?.trim() || 'Intercity Wheels';
-        const rzpxAccount = document.getElementById('setting-razorpayx-account-number')?.value?.trim() || '';
+  const advPct = parseFloat(document.getElementById('setting-payment-advance-pct')?.value ?? 20);
+  const showPart = Boolean(document.getElementById('setting-pay-show-part')?.checked);
+  const showFull = Boolean(document.getElementById('setting-pay-show-full')?.checked);
+  const showUpi = Boolean(document.getElementById('setting-pay-show-upi')?.checked);
+  const showCash = Boolean(document.getElementById('setting-pay-show-cash')?.checked);
+  const defaultOpt = document.getElementById('setting-payment-default-option')?.value || 'full_online';
+  const upiId = document.getElementById('setting-upi-id')?.value?.trim() || '';
+  const upiPayeeName = document.getElementById('setting-upi-payee-name')?.value?.trim() || 'Intercity Wheels';
+  const upiInstructions = document.getElementById('setting-upi-instructions')?.value?.trim() || '';
+  const upiQrUrl = document.getElementById('setting-upi-qr-url')?.value?.trim() || '';
+  const rzpEnabled = Boolean(document.getElementById('setting-razorpay-enabled')?.checked);
+  const rzpMode = document.getElementById('setting-razorpay-mode')?.value || 'test';
+  const rzpKeyId = document.getElementById('setting-razorpay-key-id')?.value?.trim() || '';
+  const rzpKeySecret = document.getElementById('setting-razorpay-key-secret')?.value?.trim() || '';
+  const rzpWebhookSecret = document.getElementById('setting-razorpay-webhook-secret')?.value?.trim() || '';
+  const rzpDisplayName = document.getElementById('setting-razorpay-display-name')?.value?.trim() || 'Intercity Wheels';
+  const rzpxAccount = document.getElementById('setting-razorpayx-account-number')?.value?.trim() || '';
 
-        if (!showPart && !showFull && !showUpi && !showCash) {
-          showToast('Enable at least one checkout payment option.', 'warning');
-          return;
-        }
+  if (!showPart && !showFull && !showUpi && !showCash) {
+    showToast('Enable at least one checkout payment option.', 'warning');
+    return;
+  }
 
-        if (showUpi && !upiId) {
-          showToast('Enter a valid UPI ID (VPA) when Full UPI payment is enabled.', 'warning');
-          document.getElementById('setting-upi-id')?.focus();
-          return;
-        }
+  if (showUpi && !upiId) {
+    showToast('Enter a valid UPI ID (VPA) when Full UPI payment is enabled.', 'warning');
+    document.getElementById('setting-upi-id')?.focus();
+    return;
+  }
 
-        if (Number.isNaN(advPct) || advPct < 1 || advPct > 99) {
-          showToast('Advance percentage must be between 1% and 99%.', 'warning');
-          return;
-        }
+  if (Number.isNaN(advPct) || advPct < 1 || advPct > 99) {
+    showToast('Advance percentage must be between 1% and 99%.', 'warning');
+    return;
+  }
 
-        try {
-          const res = await fetch('/api/admin/settings/payment-options', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({
-              payment_advance_pct: advPct,
-              payment_show_full_online: showFull,
-              payment_show_part_pay: showPart,
-              payment_show_full_upi: showUpi,
-              payment_show_cash: showCash,
-              payment_default_option: defaultOpt,
-              upi_id: upiId,
-              upi_payee_name: upiPayeeName,
-              upi_instructions: upiInstructions,
-              upi_qr_url: upiQrUrl,
-              payment_gateway: rzpEnabled ? 'razorpay' : 'manual',
-              razorpay_mode: rzpMode,
-              razorpay_key_id: rzpKeyId,
-              razorpay_key_secret: rzpKeySecret || undefined,
-              razorpay_webhook_secret: rzpWebhookSecret || undefined,
-              razorpay_display_name: rzpDisplayName,
-              razorpayx_account_number: rzpxAccount,
-            }),
-          });
+  try {
+    const res = await fetch('/api/admin/settings/payment-options', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({
+        payment_advance_pct: advPct,
+        payment_show_full_online: showFull,
+        payment_show_part_pay: showPart,
+        payment_show_full_upi: showUpi,
+        payment_show_cash: showCash,
+        payment_default_option: defaultOpt,
+        upi_id: upiId,
+        upi_payee_name: upiPayeeName,
+        upi_instructions: upiInstructions,
+        upi_qr_url: upiQrUrl,
+        payment_gateway: rzpEnabled ? 'razorpay' : 'manual',
+        razorpay_mode: rzpMode,
+        razorpay_key_id: rzpKeyId,
+        razorpay_key_secret: rzpKeySecret || undefined,
+        razorpay_webhook_secret: rzpWebhookSecret || undefined,
+        razorpay_display_name: rzpDisplayName,
+        razorpayx_account_number: rzpxAccount,
+      }),
+    });
 
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const selDefault = document.getElementById('setting-payment-default-option');
-            if (selDefault && data.settings?.payment_default_option) {
-              selDefault.value = data.settings.payment_default_option;
-            }
-            const secretInput = document.getElementById('setting-razorpay-key-secret');
-            if (secretInput) secretInput.value = '';
-            const secretHint = document.getElementById('setting-razorpay-secret-hint');
-            if (secretHint && data.settings?.razorpay_secret_configured === '1') {
-              secretHint.textContent = '(Saved — leave blank to keep)';
-              secretHint.style.color = '#16a34a';
-            }
-            const webhookSecretInput = document.getElementById('setting-razorpay-webhook-secret');
-            if (webhookSecretInput) webhookSecretInput.value = '';
-            const webhookSecretHint = document.getElementById('setting-razorpay-webhook-secret-hint');
-            if (webhookSecretHint && data.settings?.razorpay_webhook_secret_configured === '1') {
-              webhookSecretHint.textContent = '(Saved — leave blank to keep)';
-              webhookSecretHint.style.color = '#16a34a';
-            }
-            const webhookBadge = document.getElementById('setting-razorpay-webhook-badge');
-            if (webhookBadge && data.settings?.razorpay_webhook_secret_configured === '1') {
-              webhookBadge.textContent = 'WEBHOOK SECRET SAVED';
-              webhookBadge.className = 'admin-badge badge-success';
-            }
-            window.toggleRazorpayAdminBadge();
-            window.renderAdminUpiQrPreview();
-            window.renderCheckoutPaymentOptionsFromSettings();
-            if (!rzpEnabled && (rzpKeyId || rzpKeySecret || data.settings?.razorpay_secret_configured === '1')) {
-              showToast('Settings saved. Note: "Use Razorpay Gateway" is unchecked, so Razorpay is currently hidden at checkout.', 'warning');
-            } else {
-              showToast(data.message || 'Checkout payment options updated!', 'success');
-            }
-          } else {
-            showToast(data.message || 'Failed to update payment options.', 'danger');
-          }
-        } catch (err) {
-          console.error('saveAdminPaymentOptions', err);
-          showToast('Network error while saving payment options.', 'danger');
-        }
-      };
-
-      // ===== ADMIN INVOICE TEMPLATE CUSTOMIZER =====
-      function collectInvoiceTemplateForm() {
-        const style = document.querySelector('input[name="invoice_template_style"]:checked')?.value || 'classic_gst';
-        return {
-          invoice_template_style: style,
-          invoice_accent_color: document.getElementById('setting-inv-accent')?.value || '#d49b4c',
-          invoice_brand_name: document.getElementById('setting-inv-brand-name')?.value?.trim() || 'INTERCITY WHEELS',
-          invoice_company_legal: document.getElementById('setting-inv-legal-name')?.value?.trim() || 'IntercityWheels Mobility Services Pvt. Ltd.',
-          invoice_title: document.getElementById('setting-inv-title')?.value?.trim() || 'TAX INVOICE',
-          invoice_prefix: document.getElementById('setting-inv-prefix')?.value?.trim() || 'INV',
-          invoice_gstin: document.getElementById('setting-inv-gstin')?.value?.trim() || '',
-          invoice_sac_code: document.getElementById('setting-inv-sac')?.value?.trim() || '',
-          invoice_place_of_supply: document.getElementById('setting-inv-pos')?.value?.trim() || '',
-          invoice_support_phone: document.getElementById('setting-inv-phone')?.value?.trim() || '',
-          invoice_support_email: document.getElementById('setting-inv-email')?.value?.trim() || '',
-          invoice_company_address: document.getElementById('setting-inv-address')?.value?.trim() || '',
-          invoice_cgst_pct: parseFloat(document.getElementById('setting-inv-cgst')?.value ?? 2.5) || 0,
-          invoice_sgst_pct: parseFloat(document.getElementById('setting-inv-sgst')?.value ?? 2.5) || 0,
-          invoice_signatory_name: document.getElementById('setting-inv-signatory-name')?.value?.trim() || '',
-          invoice_signatory_label: document.getElementById('setting-inv-signatory-label')?.value?.trim() || '',
-          invoice_signature_url: document.getElementById('setting-inv-signature-url')?.value?.trim() || '',
-          invoice_seal_url: document.getElementById('setting-inv-seal-url')?.value?.trim() || '',
-          invoice_terms: document.getElementById('setting-inv-terms')?.value || '',
-          invoice_show_stamp: Boolean(document.getElementById('setting-inv-show-stamp')?.checked),
-          invoice_show_seal: Boolean(document.getElementById('setting-inv-show-seal')?.checked),
-          invoice_show_otp: Boolean(document.getElementById('setting-inv-show-otp')?.checked),
-        };
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const selDefault = document.getElementById('setting-payment-default-option');
+      if (selDefault && data.settings?.payment_default_option) {
+        selDefault.value = data.settings.payment_default_option;
       }
+      const secretInput = document.getElementById('setting-razorpay-key-secret');
+      if (secretInput) secretInput.value = '';
+      const secretHint = document.getElementById('setting-razorpay-secret-hint');
+      if (secretHint && data.settings?.razorpay_secret_configured === '1') {
+        secretHint.textContent = '(Saved — leave blank to keep)';
+        secretHint.style.color = '#16a34a';
+      }
+      const webhookSecretInput = document.getElementById('setting-razorpay-webhook-secret');
+      if (webhookSecretInput) webhookSecretInput.value = '';
+      const webhookSecretHint = document.getElementById('setting-razorpay-webhook-secret-hint');
+      if (webhookSecretHint && data.settings?.razorpay_webhook_secret_configured === '1') {
+        webhookSecretHint.textContent = '(Saved — leave blank to keep)';
+        webhookSecretHint.style.color = '#16a34a';
+      }
+      const webhookBadge = document.getElementById('setting-razorpay-webhook-badge');
+      if (webhookBadge && data.settings?.razorpay_webhook_secret_configured === '1') {
+        webhookBadge.textContent = 'WEBHOOK SECRET SAVED';
+        webhookBadge.className = 'admin-badge badge-success';
+      }
+      window.toggleRazorpayAdminBadge();
+      window.renderAdminUpiQrPreview();
+      window.renderCheckoutPaymentOptionsFromSettings();
+      if (!rzpEnabled && (rzpKeyId || rzpKeySecret || data.settings?.razorpay_secret_configured === '1')) {
+        showToast('Settings saved. Note: "Use Razorpay Gateway" is unchecked, so Razorpay is currently hidden at checkout.', 'warning');
+      } else {
+        showToast(data.message || 'Checkout payment options updated!', 'success');
+      }
+    } else {
+      showToast(data.message || 'Failed to update payment options.', 'danger');
+    }
+  } catch (err) {
+    console.error('saveAdminPaymentOptions', err);
+    showToast('Network error while saving payment options.', 'danger');
+  }
+};
 
-      window.toggleAllEmailEventCheckboxes = function (checked) {
-        document.querySelectorAll('.admin-email-event-checkbox').forEach(cb => {
-          cb.checked = Boolean(checked);
-        });
-      };
+// ===== ADMIN INVOICE TEMPLATE CUSTOMIZER =====
+function collectInvoiceTemplateForm() {
+  const style = document.querySelector('input[name="invoice_template_style"]:checked')?.value || 'classic_gst';
+  return {
+    invoice_template_style: style,
+    invoice_accent_color: document.getElementById('setting-inv-accent')?.value || '#d49b4c',
+    invoice_brand_name: document.getElementById('setting-inv-brand-name')?.value?.trim() || 'INTERCITY WHEELS',
+    invoice_company_legal: document.getElementById('setting-inv-legal-name')?.value?.trim() || 'IntercityWheels Mobility Services Pvt. Ltd.',
+    invoice_title: document.getElementById('setting-inv-title')?.value?.trim() || 'TAX INVOICE',
+    invoice_prefix: document.getElementById('setting-inv-prefix')?.value?.trim() || 'INV',
+    invoice_gstin: document.getElementById('setting-inv-gstin')?.value?.trim() || '',
+    invoice_sac_code: document.getElementById('setting-inv-sac')?.value?.trim() || '',
+    invoice_place_of_supply: document.getElementById('setting-inv-pos')?.value?.trim() || '',
+    invoice_support_phone: document.getElementById('setting-inv-phone')?.value?.trim() || '',
+    invoice_support_email: document.getElementById('setting-inv-email')?.value?.trim() || '',
+    invoice_company_address: document.getElementById('setting-inv-address')?.value?.trim() || '',
+    invoice_cgst_pct: parseFloat(document.getElementById('setting-inv-cgst')?.value ?? 2.5) || 0,
+    invoice_sgst_pct: parseFloat(document.getElementById('setting-inv-sgst')?.value ?? 2.5) || 0,
+    invoice_signatory_name: document.getElementById('setting-inv-signatory-name')?.value?.trim() || '',
+    invoice_signatory_label: document.getElementById('setting-inv-signatory-label')?.value?.trim() || '',
+    invoice_signature_url: document.getElementById('setting-inv-signature-url')?.value?.trim() || '',
+    invoice_seal_url: document.getElementById('setting-inv-seal-url')?.value?.trim() || '',
+    invoice_terms: document.getElementById('setting-inv-terms')?.value || '',
+    invoice_show_stamp: Boolean(document.getElementById('setting-inv-show-stamp')?.checked),
+    invoice_show_seal: Boolean(document.getElementById('setting-inv-show-seal')?.checked),
+    invoice_show_otp: Boolean(document.getElementById('setting-inv-show-otp')?.checked),
+  };
+}
 
-      window.resetEmailEventTemplate = function (slug, btn) {
-        if (!slug || !btn) return;
-        const subEl = document.getElementById(`setting-email-subject-${slug}`);
-        const bodyEl = document.getElementById(`setting-email-body-${slug}`);
-        if (subEl && btn.dataset.defaultSubject !== undefined) subEl.value = btn.dataset.defaultSubject;
-        if (bodyEl && btn.dataset.defaultBody !== undefined) bodyEl.value = btn.dataset.defaultBody;
-        showToast('Template reset to default. Click Save Email Settings to apply.', 'info');
-      };
+window.toggleAllEmailEventCheckboxes = function (checked) {
+  document.querySelectorAll('.admin-email-event-checkbox').forEach(cb => {
+    cb.checked = Boolean(checked);
+  });
+};
 
-      window.insertEmailPlaceholder = function (slug, token) {
-        const bodyEl = document.getElementById(`setting-email-body-${slug}`);
-        if (!bodyEl) return;
-        const start = bodyEl.selectionStart ?? bodyEl.value.length;
-        const end = bodyEl.selectionEnd ?? bodyEl.value.length;
-        bodyEl.value = bodyEl.value.slice(0, start) + token + bodyEl.value.slice(end);
-        bodyEl.focus();
-      };
+window.resetEmailEventTemplate = function (slug, btn) {
+  if (!slug || !btn) return;
+  const subEl = document.getElementById(`setting-email-subject-${slug}`);
+  const bodyEl = document.getElementById(`setting-email-body-${slug}`);
+  if (subEl && btn.dataset.defaultSubject !== undefined) subEl.value = btn.dataset.defaultSubject;
+  if (bodyEl && btn.dataset.defaultBody !== undefined) bodyEl.value = btn.dataset.defaultBody;
+  showToast('Template reset to default. Click Save Email Settings to apply.', 'info');
+};
 
-      window.saveAdminEmailSettings = async function (e) {
-        if (e && e.preventDefault) e.preventDefault();
-        const events = {};
-        document.querySelectorAll('.admin-email-event-row[data-slug]').forEach(row => {
-          const slug = row.dataset.slug;
-          if (!slug) return;
-          const roleBoxes = row.querySelectorAll('.setting-email-role-checkbox:checked');
-          const targetRoles = Array.from(roleBoxes).map(cb => cb.value).join(',');
-          const ccEmails = document.getElementById(`setting-email-cc-${slug}`)?.value || '';
+window.insertEmailPlaceholder = function (slug, token) {
+  const bodyEl = document.getElementById(`setting-email-body-${slug}`);
+  if (!bodyEl) return;
+  const start = bodyEl.selectionStart ?? bodyEl.value.length;
+  const end = bodyEl.selectionEnd ?? bodyEl.value.length;
+  bodyEl.value = bodyEl.value.slice(0, start) + token + bodyEl.value.slice(end);
+  bodyEl.focus();
+};
 
-          events[slug] = {
-            enabled: Boolean(document.getElementById(`setting-email-enabled-${slug}`)?.checked),
-            subject: document.getElementById(`setting-email-subject-${slug}`)?.value || '',
-            body: document.getElementById(`setting-email-body-${slug}`)?.value || '',
-            target_roles: targetRoles,
-            cc_emails: ccEmails,
-          };
-        });
+window.saveAdminEmailSettings = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const events = {};
+  document.querySelectorAll('.admin-email-event-row[data-slug]').forEach(row => {
+    const slug = row.dataset.slug;
+    if (!slug) return;
+    const roleBoxes = row.querySelectorAll('.setting-email-role-checkbox:checked');
+    const targetRoles = Array.from(roleBoxes).map(cb => cb.value).join(',');
+    const ccEmails = document.getElementById(`setting-email-cc-${slug}`)?.value || '';
 
-        const globalCc = document.getElementById('setting-email-global-cc')?.value || '';
+    events[slug] = {
+      enabled: Boolean(document.getElementById(`setting-email-enabled-${slug}`)?.checked),
+      subject: document.getElementById(`setting-email-subject-${slug}`)?.value || '',
+      body: document.getElementById(`setting-email-body-${slug}`)?.value || '',
+      target_roles: targetRoles,
+      cc_emails: ccEmails,
+    };
+  });
 
-        const payload = {
-          email_notifications_enabled: Boolean(document.getElementById('setting-email-master-enabled')?.checked),
-          email_global_cc: globalCc,
-          events,
-        };
+  const globalCc = document.getElementById('setting-email-global-cc')?.value || '';
 
-        try {
-          const res = await fetch('/api/admin/settings/email', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            showToast(data.message || 'Email settings saved!', 'success');
-          } else {
-            showToast(data.message || 'Could not save email settings.', 'danger');
-          }
-        } catch (err) {
-          console.error('saveAdminEmailSettings', err);
-          showToast('Network error while saving email settings.', 'warning');
-        }
-      };
+  const payload = {
+    email_notifications_enabled: Boolean(document.getElementById('setting-email-master-enabled')?.checked),
+    email_global_cc: globalCc,
+    events,
+  };
 
-      window.sendAdminTestEmail = async function () {
-        const target = document.getElementById('admin-test-email-target')?.value.trim() || '';
-        try {
-          const res = await fetch('/api/admin/settings/email/test', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ email: target || undefined }),
-          });
-          const data = await res.json();
-          showToast(data.message || (res.ok ? 'Test email sent!' : 'Failed to send test email.'), res.ok && data.success ? 'success' : 'warning');
-          if (typeof window.loadAdminEmailLogs === 'function') {
-            window.loadAdminEmailLogs(1);
-          }
-        } catch (err) {
-          console.error('sendAdminTestEmail', err);
-          showToast('Network error sending test email.', 'warning');
-        }
-      };
+  try {
+    const res = await fetch('/api/admin/settings/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      showToast(data.message || 'Email settings saved!', 'success');
+    } else {
+      showToast(data.message || 'Could not save email settings.', 'danger');
+    }
+  } catch (err) {
+    console.error('saveAdminEmailSettings', err);
+    showToast('Network error while saving email settings.', 'warning');
+  }
+};
 
-      const escEmailLog = (val) => String(val ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+window.sendAdminTestEmail = async function () {
+  const target = document.getElementById('admin-test-email-target')?.value.trim() || '';
+  try {
+    const res = await fetch('/api/admin/settings/email/test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ email: target || undefined }),
+    });
+    const data = await res.json();
+    showToast(data.message || (res.ok ? 'Test email sent!' : 'Failed to send test email.'), res.ok && data.success ? 'success' : 'warning');
+    if (typeof window.loadAdminEmailLogs === 'function') {
+      window.loadAdminEmailLogs(1);
+    }
+  } catch (err) {
+    console.error('sendAdminTestEmail', err);
+    showToast('Network error sending test email.', 'warning');
+  }
+};
 
-      window.loadAdminEmailLogs = async function (page = 1) {
-        const tbody = document.getElementById('admin-email-logs-tbody');
-        if (!tbody) return;
+const escEmailLog = (val) => String(val ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
 
-        const status = document.getElementById('admin-email-log-status-filter')?.value || 'all';
-        const q = document.getElementById('admin-email-log-search')?.value.trim() || '';
-        const params = new URLSearchParams({ page: String(page), status, per_page: '25' });
-        if (q) params.set('q', q);
+window.loadAdminEmailLogs = async function (page = 1) {
+  const tbody = document.getElementById('admin-email-logs-tbody');
+  if (!tbody) return;
 
-        try {
-          const res = await fetch(`/api/admin/settings/email/logs?${params.toString()}`, {
-            headers: { 'Accept': 'application/json' },
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.renderAdminEmailLogs(data.logs || [], data.stats || {}, data.pagination || {});
-          }
-        } catch (err) {
-          console.error('loadAdminEmailLogs', err);
-        }
-      };
+  const status = document.getElementById('admin-email-log-status-filter')?.value || 'all';
+  const q = document.getElementById('admin-email-log-search')?.value.trim() || '';
+  const params = new URLSearchParams({ page: String(page), status, per_page: '25' });
+  if (q) params.set('q', q);
 
-      window.renderAdminEmailLogs = function (logs, stats, pagination) {
-        const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-        if (stats) {
-          setTxt('email-log-stat-total', `Total: ${Number(stats.total || 0)}`);
-          setTxt('email-log-stat-sent', `Sent: ${Number(stats.sent || 0)}`);
-          setTxt('email-log-stat-skipped', `Skipped: ${Number(stats.skipped || 0)}`);
-          setTxt('email-log-stat-failed', `Failed: ${Number(stats.failed || 0)}`);
-        }
+  try {
+    const res = await fetch(`/api/admin/settings/email/logs?${params.toString()}`, {
+      headers: { 'Accept': 'application/json' },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.renderAdminEmailLogs(data.logs || [], data.stats || {}, data.pagination || {});
+    }
+  } catch (err) {
+    console.error('loadAdminEmailLogs', err);
+  }
+};
 
-        const tbody = document.getElementById('admin-email-logs-tbody');
-        if (!tbody) return;
+window.renderAdminEmailLogs = function (logs, stats, pagination) {
+  const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  if (stats) {
+    setTxt('email-log-stat-total', `Total: ${Number(stats.total || 0)}`);
+    setTxt('email-log-stat-sent', `Sent: ${Number(stats.sent || 0)}`);
+    setTxt('email-log-stat-skipped', `Skipped: ${Number(stats.skipped || 0)}`);
+    setTxt('email-log-stat-failed', `Failed: ${Number(stats.failed || 0)}`);
+  }
 
-        if (!Array.isArray(logs) || logs.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No matching email log entries found.</td></tr>';
-        } else {
-          tbody.innerHTML = logs.map(log => {
-            const stClass = log.status === 'sent' ? 'badge-success' : (log.status === 'failed' ? 'badge-danger' : 'badge-warning');
-            const stLabel = log.status === 'sent' ? '✓ Sent' : (log.status === 'failed' ? '✕ Failed' : '⏸ Skipped');
-            const noteColor = log.status === 'failed' ? '#dc2626' : '#b45309';
-            const noteHtml = log.error_message
-              ? `<div style="font-size:10.5px; color:${noteColor}; margin-top:2px;">${escEmailLog(String(log.error_message).slice(0, 95))}</div>`
-              : `<div style="font-size:10.5px; color:#64748b; margin-top:2px;">Mailer: ${escEmailLog(log.mailer || 'log')}</div>`;
-            const refBadge = log.booking_reference
-              ? `<span class="admin-badge badge-info" style="font-size:9.5px; margin-left:4px;">${escEmailLog(log.booking_reference)}</span>`
-              : '';
-            const payloadJson = escEmailLog(JSON.stringify(log));
+  const tbody = document.getElementById('admin-email-logs-tbody');
+  if (!tbody) return;
 
-            return `<tr>
+  if (!Array.isArray(logs) || logs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No matching email log entries found.</td></tr>';
+  } else {
+    tbody.innerHTML = logs.map(log => {
+      const stClass = log.status === 'sent' ? 'badge-success' : (log.status === 'failed' ? 'badge-danger' : 'badge-warning');
+      const stLabel = log.status === 'sent' ? '✓ Sent' : (log.status === 'failed' ? '✕ Failed' : '⏸ Skipped');
+      const noteColor = log.status === 'failed' ? '#dc2626' : '#b45309';
+      const noteHtml = log.error_message
+        ? `<div style="font-size:10.5px; color:${noteColor}; margin-top:2px;">${escEmailLog(String(log.error_message).slice(0, 95))}</div>`
+        : `<div style="font-size:10.5px; color:#64748b; margin-top:2px;">Mailer: ${escEmailLog(log.mailer || 'log')}</div>`;
+      const refBadge = log.booking_reference
+        ? `<span class="admin-badge badge-info" style="font-size:9.5px; margin-left:4px;">${escEmailLog(log.booking_reference)}</span>`
+        : '';
+      const payloadJson = escEmailLog(JSON.stringify(log));
+
+      return `<tr>
               <td style="font-size:11.5px; color:#475569; white-space:nowrap;">${escEmailLog(log.sent_at_human || log.sent_at || '')}</td>
               <td><span class="admin-badge ${stClass}" style="font-size:10.5px;">${stLabel}</span></td>
               <td style="font-size:11.5px;">
@@ -19307,555 +19415,982 @@ window.approveDriverVehicle = async function (id) {
                 <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(${payloadJson})'>View</button>
               </td>
             </tr>`;
-          }).join('');
-        }
+    }).join('');
+  }
 
-        const pagEl = document.getElementById('admin-email-logs-pagination');
-        if (pagEl && pagination) {
-          const cur = Number(pagination.current_page || 1);
-          const last = Number(pagination.last_page || 1);
-          const tot = Number(pagination.total || logs.length || 0);
-          pagEl.innerHTML = `
+  const pagEl = document.getElementById('admin-email-logs-pagination');
+  if (pagEl && pagination) {
+    const cur = Number(pagination.current_page || 1);
+    const last = Number(pagination.last_page || 1);
+    const tot = Number(pagination.total || logs.length || 0);
+    pagEl.innerHTML = `
             <span>Page ${cur} of ${last} (${tot} entries)</span>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-xs btn-outline" ${cur <= 1 ? 'disabled' : ''} onclick="loadAdminEmailLogs(${cur - 1})">Prev</button>
               <button type="button" class="btn btn-xs btn-outline" ${cur >= last ? 'disabled' : ''} onclick="loadAdminEmailLogs(${cur + 1})">Next</button>
             </div>`;
+  }
+};
+
+window.clearAdminEmailLogs = async function () {
+  const status = document.getElementById('admin-email-log-status-filter')?.value || 'all';
+  const scopeLabel = status === 'all' ? 'ALL email logs' : `all "${status}" email logs`;
+  if (!window.confirm(`Clear ${scopeLabel}? This action cannot be undone.`)) return;
+
+  try {
+    const res = await fetch(`/api/admin/settings/email/logs?status=${encodeURIComponent(status)}`, {
+      method: 'DELETE',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Email logs cleared.', 'success');
+      window.loadAdminEmailLogs(1);
+    } else {
+      showToast(data.message || 'Could not clear email logs.', 'warning');
+    }
+  } catch (err) {
+    console.error('clearAdminEmailLogs', err);
+    showToast('Network error clearing email logs.', 'warning');
+  }
+};
+
+window.openAdminMapSettings = function () {
+  if (typeof switchTab === 'function') switchTab('admin');
+  if (typeof switchAdminSection === 'function') switchAdminSection('system');
+  if (typeof window.switchSystemSubTab === 'function') window.switchSystemSubTab('maps');
+};
+
+window.syncAdminMapProviderCardUi = function (provider) {
+  const cfgMap = {
+    osm: { chk: 'setting-osm-enabled', badge: 'setting-osm-status-badge', btn: 'setting-osm-toggle-btn' },
+    mapbox: { chk: 'setting-mapbox-enabled', badge: 'setting-mapbox-status-badge', btn: 'setting-mapbox-toggle-btn' },
+    google: { chk: 'setting-google-maps-enabled', badge: 'setting-google-status-badge', btn: 'setting-google-toggle-btn' },
+  };
+  const ids = cfgMap[provider];
+  if (!ids) return;
+  const on = Boolean(document.getElementById(ids.chk)?.checked);
+  const badge = document.getElementById(ids.badge);
+  const btn = document.getElementById(ids.btn);
+  if (badge) {
+    badge.textContent = on ? '● ACTIVE' : '○ INACTIVE';
+    badge.className = `admin-badge ${on ? 'badge-success' : 'badge-danger'}`;
+  }
+  if (btn) {
+    btn.textContent = on ? 'Deactivate' : 'Activate';
+  }
+};
+
+window.toggleAdminMapProviderCard = async function (provider) {
+  const chkMap = {
+    osm: 'setting-osm-enabled',
+    mapbox: 'setting-mapbox-enabled',
+    google: 'setting-google-maps-enabled',
+  };
+  const chk = document.getElementById(chkMap[provider]);
+  if (!chk) return;
+  chk.checked = !chk.checked;
+  window.syncAdminMapProviderCardUi(provider);
+  await window.saveAdminMapSettings();
+};
+
+window.saveAdminMapSettings = async function (e) {
+  if (e) e.preventDefault();
+  const btn = document.getElementById('save-map-settings-btn');
+  if (btn) btn.disabled = true;
+
+  const payload = {
+    map_primary_provider: document.getElementById('setting-map-primary-provider')?.value || 'osm',
+    map_fallback_provider: document.getElementById('setting-map-fallback-provider')?.value || 'osm',
+    map_provider_routing_mode: document.getElementById('setting-map-provider-routing-mode')?.value || 'priority_fallback',
+    map_db_cache_enabled: Boolean(document.getElementById('setting-map-db-cache')?.checked),
+    map_log_cache_hits: Boolean(document.getElementById('setting-map-log-cache-hits')?.checked),
+    map_route_ttl_days: Number(document.getElementById('setting-map-route-ttl')?.value || 30),
+    map_place_ttl_days: Number(document.getElementById('setting-map-place-ttl')?.value || 90),
+    map_key_rotation_mode: document.getElementById('setting-map-key-rotation-mode')?.value || 'time_window',
+    map_key_rotation_interval_minutes: Number(document.getElementById('setting-map-key-rotation-interval')?.value || 60),
+    map_key_cooldown_minutes: Number(document.getElementById('setting-map-key-cooldown')?.value || 15),
+    osm_enabled: Boolean(document.getElementById('setting-osm-enabled')?.checked),
+    mapbox_enabled: Boolean(document.getElementById('setting-mapbox-enabled')?.checked),
+    mapbox_profile: document.getElementById('setting-mapbox-profile')?.value || 'driving',
+    mapbox_access_token: document.getElementById('setting-mapbox-token')?.value.trim() || '',
+    clear_mapbox_access_token: Boolean(document.getElementById('setting-mapbox-clear-token')?.checked),
+    google_maps_enabled: Boolean(document.getElementById('setting-google-maps-enabled')?.checked),
+    google_maps_api_key: document.getElementById('setting-google-maps-key')?.value.trim() || '',
+    clear_google_maps_api_key: Boolean(document.getElementById('setting-google-maps-clear-key')?.checked),
+  };
+
+  try {
+    const res = await fetch('/api/admin/settings/maps', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Map settings saved!', 'success');
+      const cfg = data.map_settings || {};
+      const cacheBadge = document.getElementById('setting-map-cache-badge');
+      if (cacheBadge) {
+        const on = cfg.map_db_cache_enabled === '1';
+        cacheBadge.textContent = on ? '⚡ DB Cache First Active' : 'DB Cache Bypassed';
+        cacheBadge.className = `admin-badge ${on ? 'badge-success' : 'badge-warning'}`;
+      }
+      const mbBadge = document.getElementById('setting-mapbox-token-badge');
+      if (mbBadge) {
+        const set = cfg.mapbox_token_configured === '1';
+        mbBadge.textContent = set ? 'Token OK' : 'No Token';
+        mbBadge.className = `admin-badge ${set ? 'badge-success' : 'badge-warning'}`;
+      }
+      const gmBadge = document.getElementById('setting-google-maps-key-badge');
+      if (gmBadge) {
+        const set = cfg.google_maps_key_configured === '1';
+        gmBadge.textContent = set ? 'Key OK' : 'No Key';
+        gmBadge.className = `admin-badge ${set ? 'badge-success' : 'badge-secondary'}`;
+      }
+      window.syncAdminMapProviderCardUi('osm');
+      window.syncAdminMapProviderCardUi('mapbox');
+      window.syncAdminMapProviderCardUi('google');
+      const ovLbl = document.getElementById('overview-map-provider-label');
+      if (ovLbl) {
+        const p = String(cfg.map_primary_provider || 'osm').toUpperCase();
+        const fb = String(cfg.map_fallback_provider || 'osm').toUpperCase();
+        ovLbl.textContent = (fb !== 'NONE' && fb !== p) ? `${p} → ${fb} (DB Cache First)` : `${p} (DB Cache First)`;
+      }
+      const mbInput = document.getElementById('setting-mapbox-token');
+      if (mbInput) mbInput.value = '';
+      const gmInput = document.getElementById('setting-google-maps-key');
+      if (gmInput) gmInput.value = '';
+      if (typeof window.renderAdminMapKeyPools === 'function') {
+        window.renderAdminMapKeyPools(cfg);
+      }
+    } else {
+      showToast(data.message || 'Could not save map settings.', 'warning');
+    }
+  } catch (err) {
+    console.error('saveAdminMapSettings', err);
+    showToast('Network error saving map settings.', 'warning');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.renderAdminMapKeyPools = function (mapSettings) {
+  if (!mapSettings) return;
+  const mapboxList = Array.isArray(mapSettings.mapbox_key_pool) ? mapSettings.mapbox_key_pool : [];
+  const googleList = Array.isArray(mapSettings.google_key_pool) ? mapSettings.google_key_pool : [];
+
+  const badge = document.getElementById('map-key-pool-count-badge');
+  if (badge) badge.textContent = `Mapbox: ${mapboxList.length} · Google: ${googleList.length}`;
+  const mbCnt = document.getElementById('mapbox-pool-count');
+  if (mbCnt) mbCnt.textContent = String(mapboxList.length);
+  const gmCnt = document.getElementById('google-pool-count');
+  if (gmCnt) gmCnt.textContent = String(googleList.length);
+
+  const renderProviderList = (containerId, provider, list, emptyLabel) => {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    if (!list.length) {
+      el.innerHTML = `<div style="padding:12px; border:1px dashed #cbd5e1; border-radius:8px; text-align:center; font-size:12px; color:#64748b;">${emptyLabel}</div>`;
+      return;
+    }
+    el.innerHTML = list.map(kp => {
+      const safeId = escEmailLog(String(kp.id || ''));
+      const active = Boolean(kp.is_active);
+      const cooldown = Boolean(kp.in_cooldown);
+      const errNote = kp.last_error
+        ? ` · <span style="color:#dc2626;">${escEmailLog(String(kp.last_error).slice(0, 45))}</span>`
+        : '';
+      return `<div class="admin-map-key-row" style="border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; background:${active ? '#ffffff' : '#f8fafc'}; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div style="min-width:0;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <strong style="font-size:12px; color:#0f172a;">${escEmailLog(kp.label || 'API Key')}</strong>
+                  <code style="font-size:11px; color:#475569;">${escEmailLog(kp.masked || '')}</code>
+                  <span class="admin-badge ${active ? 'badge-success' : 'badge-secondary'}" style="font-size:10px;">${active ? 'Active' : 'Paused'}</span>
+                  ${cooldown ? '<span class="admin-badge badge-danger" style="font-size:10px;">Cooldown</span>' : ''}
+                </div>
+                <div style="font-size:10.5px; color:#64748b; margin-top:3px;">
+                  Uses: <strong>${Number(kp.usage_count || 0)}</strong> · Errors: <strong>${Number(kp.error_count || 0)}</strong>${errNote}
+                </div>
+              </div>
+              <div style="display:flex; gap:5px; align-items:center;">
+                ${cooldown ? `<button type="button" class="btn btn-xs btn-outline" onclick="resetAdminMapKeyCooldown('${provider}', '${safeId}')">Clear Cooldown</button>` : ''}
+                <button type="button" class="btn btn-xs btn-outline" onclick="toggleAdminMapKey('${provider}', '${safeId}')">${active ? 'Pause' : 'Activate'}</button>
+                <button type="button" class="btn btn-xs btn-outline" style="color:#dc2626; border-color:#fecaca;" onclick="deleteAdminMapKey('${provider}', '${safeId}')">Remove</button>
+              </div>
+            </div>`;
+    }).join('');
+  };
+
+  renderProviderList('admin-mapbox-key-pool-list', 'mapbox', mapboxList, 'No Mapbox keys added yet.');
+  renderProviderList('admin-google-key-pool-list', 'google', googleList, 'No Google Maps keys added yet.');
+};
+
+window.addAdminMapPoolKeys = async function () {
+  const provider = document.getElementById('admin-map-pool-provider')?.value || 'mapbox';
+  const label = document.getElementById('admin-map-pool-label')?.value.trim() || '';
+  const bulkKeysEl = document.getElementById('admin-map-pool-keys-input');
+  const bulkKeys = bulkKeysEl?.value.trim() || '';
+  if (!bulkKeys) {
+    showToast('Paste at least one API key before adding to the pool.', 'warning');
+    if (bulkKeysEl) bulkKeysEl.focus();
+    return;
+  }
+  try {
+    const res = await fetch('/api/admin/settings/maps/keys', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ provider, label: label || null, bulk_keys: bulkKeys }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'API key(s) added to rotation pool.', 'success');
+      if (bulkKeysEl) bulkKeysEl.value = '';
+      const lblEl = document.getElementById('admin-map-pool-label');
+      if (lblEl) lblEl.value = '';
+      if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
+    } else {
+      showToast(data.message || 'Could not add API key(s).', 'warning');
+    }
+  } catch (err) {
+    console.error('addAdminMapPoolKeys', err);
+    showToast('Network error adding API key(s).', 'warning');
+  }
+};
+
+window.toggleAdminMapKey = async function (provider, keyId) {
+  if (!provider || !keyId) return;
+  try {
+    const res = await fetch(`/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}/toggle`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Key status updated.', 'success');
+      if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
+    } else {
+      showToast(data.message || 'Could not update key status.', 'warning');
+    }
+  } catch (err) {
+    console.error('toggleAdminMapKey', err);
+    showToast('Network error updating key status.', 'warning');
+  }
+};
+
+window.resetAdminMapKeyCooldown = async function (provider, keyId) {
+  if (!provider || !keyId) return;
+  try {
+    const res = await fetch(`/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}/reset`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Key cooldown cleared.', 'success');
+      if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
+    } else {
+      showToast(data.message || 'Could not clear key cooldown.', 'warning');
+    }
+  } catch (err) {
+    console.error('resetAdminMapKeyCooldown', err);
+    showToast('Network error clearing key cooldown.', 'warning');
+  }
+};
+
+window.deleteAdminMapKey = async function (provider, keyId) {
+  if (!provider || !keyId) return;
+  if (!window.confirm('Remove this API key from the rotation pool?')) return;
+  try {
+    const res = await fetch(`/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}`, {
+      method: 'DELETE',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Key removed from rotation pool.', 'success');
+      if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
+    } else {
+      showToast(data.message || 'Could not remove key from pool.', 'warning');
+    }
+  } catch (err) {
+    console.error('deleteAdminMapKey', err);
+    showToast('Network error removing key from pool.', 'warning');
+  }
+};
+
+window.testAdminMapProvider = async function () {
+  const provider = document.getElementById('admin-map-test-provider-select')?.value || 'auto';
+  try {
+    const res = await fetch('/api/admin/settings/maps/test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ provider }),
+    });
+    const data = await res.json();
+    showToast(data.message || (res.ok ? 'Probe succeeded!' : 'Probe failed.'), res.ok && data.success ? 'success' : 'warning');
+    if (typeof window.loadAdminMapLogs === 'function') {
+      window.loadAdminMapLogs(1);
+    }
+  } catch (err) {
+    console.error('testAdminMapProvider', err);
+    showToast('Network error probing map provider.', 'warning');
+  }
+};
+
+window.loadAdminMapLogs = async function (page = 1) {
+  const tbody = document.getElementById('admin-map-logs-tbody');
+  if (!tbody) return;
+
+  const provider = document.getElementById('admin-map-log-provider-filter')?.value || 'all';
+  const operation = document.getElementById('admin-map-log-operation-filter')?.value || 'all';
+  const status = document.getElementById('admin-map-log-status-filter')?.value || 'all';
+  const q = document.getElementById('admin-map-log-search')?.value.trim() || '';
+  const params = new URLSearchParams({
+    page: String(page),
+    provider,
+    operation,
+    status,
+    per_page: '25',
+  });
+  if (q) params.set('q', q);
+
+  try {
+    const res = await fetch(`/api/admin/settings/maps/logs?${params.toString()}`, {
+      headers: { 'Accept': 'application/json' },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.renderAdminMapLogs(data.logs || [], data.stats || {}, data.pagination || {});
+    }
+  } catch (err) {
+    console.error('loadAdminMapLogs', err);
+  }
+};
+
+window.renderAdminMapLogs = function (logs, stats, pagination) {
+  const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  if (stats) {
+    setTxt('map-log-stat-total', `Lookups: ${Number(stats.total || 0)}`);
+    setTxt('map-log-stat-cache', `Cache Hits: ${Number(stats.cache_hits || 0)} (${Number(stats.cache_hit_rate || 0)}%)`);
+    setTxt('map-log-stat-billable', `External API Calls: ${Number(stats.billable_calls || 0)}`);
+    setTxt('map-log-stat-failed', `Failed: ${Number(stats.failed || 0)}`);
+    setTxt('map-log-stat-latency', `Avg Latency: ${Number(stats.avg_latency_ms || 0)} ms`);
+  }
+
+  const tbody = document.getElementById('admin-map-logs-tbody');
+  if (!tbody) return;
+
+  if (!Array.isArray(logs) || logs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No matching map API log entries found.</td></tr>';
+  } else {
+    tbody.innerHTML = logs.map(log => {
+      const badgeClass = log.cache_hit
+        ? 'badge-success'
+        : (log.status === 'success' ? 'badge-info' : (log.status === 'failed' ? 'badge-danger' : 'badge-warning'));
+      const badgeLabel = log.cache_hit
+        ? '⚡ DB Cache Hit (₹0)'
+        : (log.status === 'success' ? '🌐 API Call' : (log.status === 'failed' ? '✕ Failed' : escEmailLog(log.status || '')));
+      const subNote = log.error_message
+        ? `<div style="font-size:10.5px; color:#dc2626;">${escEmailLog(String(log.error_message).slice(0, 80))}</div>`
+        : (log.endpoint ? `<div style="font-size:10px; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escEmailLog(log.endpoint)}</div>` : '');
+      const distHtml = log.distance_km
+        ? `<strong>${Number(log.distance_km)} km</strong>${log.duration_min ? ` <span style="color:#64748b;">(${Number(log.duration_min)} min)</span>` : ''}`
+        : '—';
+      const latencyText = log.latency_ms != null ? `${Number(log.latency_ms)} ms` : (log.cache_hit ? '0 ms' : '—');
+
+      return `<tr>
+              <td style="font-size:11.5px; color:#475569; white-space:nowrap;">${escEmailLog(log.created_at_human || log.created_at || '')}</td>
+              <td style="font-size:11.5px;">
+                <strong style="color:#0f172a;">${escEmailLog(String(log.provider || '').toUpperCase())}</strong>
+                ${log.engine ? `<div style="font-size:10px; color:#64748b;"><code>${escEmailLog(log.engine)}</code></div>` : ''}
+              </td>
+              <td><span class="admin-badge badge-secondary" style="font-size:10px;">${escEmailLog(log.operation || '')}</span></td>
+              <td style="font-size:11.5px; max-width:260px;">
+                <div style="font-weight:600; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escEmailLog(log.query_summary || '')}">${escEmailLog(log.query_summary || '—')}</div>
+                ${subNote}
+              </td>
+              <td><span class="admin-badge ${badgeClass}" style="font-size:10px;">${badgeLabel}</span></td>
+              <td style="font-size:11.5px; color:#334155;">${distHtml}</td>
+              <td style="font-size:11.5px; color:#475569; white-space:nowrap;">${latencyText}</td>
+            </tr>`;
+    }).join('');
+  }
+
+  const pagEl = document.getElementById('admin-map-logs-pagination');
+  if (pagEl && pagination) {
+    const cur = Number(pagination.current_page || 1);
+    const last = Number(pagination.last_page || 1);
+    const tot = Number(pagination.total || logs.length || 0);
+    pagEl.innerHTML = `
+            <span>Page ${cur} of ${last} (${tot} entries)</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-xs btn-outline" ${cur <= 1 ? 'disabled' : ''} onclick="loadAdminMapLogs(${cur - 1})">Prev</button>
+              <button type="button" class="btn btn-xs btn-outline" ${cur >= last ? 'disabled' : ''} onclick="loadAdminMapLogs(${cur + 1})">Next</button>
+            </div>`;
+  }
+};
+
+window.clearAdminMapLogs = async function () {
+  const provider = document.getElementById('admin-map-log-provider-filter')?.value || 'all';
+  const status = document.getElementById('admin-map-log-status-filter')?.value || 'all';
+  if (!window.confirm('Clear matching Map API audit logs? This action cannot be undone.')) return;
+
+  try {
+    const params = new URLSearchParams({ provider, status });
+    const res = await fetch(`/api/admin/settings/maps/logs?${params.toString()}`, {
+      method: 'DELETE',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Map API logs cleared.', 'success');
+      window.loadAdminMapLogs(1);
+    } else {
+      showToast(data.message || 'Could not clear map API logs.', 'warning');
+    }
+  } catch (err) {
+    console.error('clearAdminMapLogs', err);
+    showToast('Network error clearing map API logs.', 'warning');
+  }
+};
+
+window.viewAdminEmailLogDetail = function (log) {
+  if (!log) return;
+  const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt || '—'; };
+  const statusUpper = String(log.status || 'sent').toUpperCase();
+  setTxt('email-log-detail-status-time', `${statusUpper} · ${log.sent_at_human || log.sent_at || ''}`);
+  setTxt('email-log-detail-mailer', `${log.mailer || 'log'}${log.from_address ? ` (${log.from_address})` : ''}`);
+  setTxt('email-log-detail-recipient', `${log.recipient_name ? `${log.recipient_name} · ` : ''}${log.recipient_email || ''}`);
+  setTxt('email-log-detail-event', `${log.event_label || log.event || ''}${log.booking_reference ? ` · Ref: ${log.booking_reference}` : ''}`);
+  setTxt('email-log-detail-subject', log.subject || '(No Subject)');
+  setTxt('email-log-detail-body', log.body_text || '(Empty body)');
+
+  const errWrap = document.getElementById('email-log-detail-error-wrap');
+  const errEl = document.getElementById('email-log-detail-error');
+  if (errWrap && errEl) {
+    if (log.error_message) {
+      errEl.textContent = log.error_message;
+      errWrap.style.display = 'block';
+    } else {
+      errWrap.style.display = 'none';
+    }
+  }
+
+  if (typeof openModal === 'function') {
+    openModal('admin-email-log-modal');
+  }
+};
+
+window.toggleAdminUserEmailVerification = async function (userId) {
+  if (!userId) return;
+  try {
+    const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/verify-email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.user) {
+      const el = document.getElementById(`user-email-verify-badge-${userId}`);
+      if (el && data.user.email_verified_at) {
+        const span = document.createElement('span');
+        span.id = `user-email-verify-badge-${userId}`;
+        span.className = 'admin-badge badge-success';
+        span.style.cssText = 'font-size:9.5px; padding:1px 6px;';
+        span.title = 'Verified once permanently for this email';
+        span.textContent = '✓ Verified';
+        el.replaceWith(span);
+      }
+      showToast(data.message || 'Verification updated.', 'success');
+    } else {
+      showToast(data.message || 'Could not verify email.', 'warning');
+    }
+  } catch (err) {
+    console.error('toggleAdminUserEmailVerification', err);
+    showToast('Network error updating email verification.', 'warning');
+  }
+};
+
+window.sendAccountVerificationEmail = async function () {
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  try {
+    const res = await fetch('/api/email/verification/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrfToken,
+      },
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.already_verified) {
+      if (window.CURRENT_USER) window.CURRENT_USER.email_verified = true;
+      ['cust-email-verify-badge', 'driver-email-verify-badge', 'cab-rider-email-status'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) {
+          b.className = 'admin-badge badge-success';
+          b.textContent = '✓ Verified (Once)';
         }
-      };
+      });
+      const act = document.getElementById('cust-email-verify-actions');
+      const note = document.getElementById('cust-email-verified-note');
+      const dBtn = document.getElementById('driver-email-verify-btn');
+      if (act) act.style.display = 'none';
+      if (note) note.style.display = 'block';
+      if (dBtn) dBtn.style.display = 'none';
+    }
+    showToast(data.message || (res.ok ? 'Verification email sent!' : 'Could not send verification email.'), res.ok && data.success ? 'success' : 'warning');
+  } catch (err) {
+    console.error('sendAccountVerificationEmail', err);
+    showToast('Network error sending verification link.', 'warning');
+  }
+};
 
-      window.clearAdminEmailLogs = async function () {
-        const status = document.getElementById('admin-email-log-status-filter')?.value || 'all';
-        const scopeLabel = status === 'all' ? 'ALL email logs' : `all "${status}" email logs`;
-        if (!window.confirm(`Clear ${scopeLabel}? This action cannot be undone.`)) return;
+window.switchSystemSubTab = function (subId) {
+  const key = subId || 'overview';
+  document.querySelectorAll('.admin-system-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === key);
+  });
+  document.querySelectorAll('.admin-system-sublink').forEach(link => {
+    const isMatch = link.dataset.systemSub === key;
+    link.classList.toggle('active', isMatch);
+    link.style.background = isMatch ? 'rgba(212, 155, 76, 0.2)' : '';
+    link.style.color = isMatch ? '#fbbf24' : '#cbd5e1';
+  });
+  document.querySelectorAll('.admin-system-tab-panel').forEach(panel => {
+    panel.style.display = (panel.id === `admin-system-panel-${key}`) ? 'block' : 'none';
+  });
+  if (key === 'emails' && typeof window.loadAdminEmailLogs === 'function') {
+    window.loadAdminEmailLogs(1);
+  }
+  if (key === 'maps' && typeof window.loadAdminMapLogs === 'function') {
+    window.loadAdminMapLogs(1);
+  }
+};
 
-        try {
-          const res = await fetch(`/api/admin/settings/email/logs?status=${encodeURIComponent(status)}`, {
-            method: 'DELETE',
-            headers: {
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
+window.openAdminInvoiceTemplateEditor = function () {
+  if (typeof switchTab === 'function') switchTab('admin');
+  if (typeof switchAdminSection === 'function') switchAdminSection('system');
+  if (typeof window.switchSystemSubTab === 'function') window.switchSystemSubTab('invoice');
+};
+
+window.selectInvoiceTemplateStyle = function (style) {
+  document.querySelectorAll('#inv-style-picker-grid .inv-style-card').forEach(card => {
+    const isSel = card.dataset.styleOption === style;
+    card.classList.toggle('selected', isSel);
+    const radio = card.querySelector('input[type="radio"]');
+    if (radio) radio.checked = isSel;
+  });
+};
+
+window.previewInvoiceTemplate = function () {
+  const form = collectInvoiceTemplateForm();
+  const terms = form.invoice_terms.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const taxable = 3400;
+  const cgst = Number((taxable * (form.invoice_cgst_pct / 100)).toFixed(2));
+  const sgst = Number((taxable * (form.invoice_sgst_pct / 100)).toFixed(2));
+  const toll = 250;
+  const total = Math.round(taxable + cgst + sgst + toll);
+
+  applyInvoiceTemplateToDom({
+    template: {
+      style: form.invoice_template_style,
+      accent_color: form.invoice_accent_color,
+      title: form.invoice_title,
+      brand_name: form.invoice_brand_name,
+      place_of_supply: form.invoice_place_of_supply,
+      cgst_pct: form.invoice_cgst_pct,
+      sgst_pct: form.invoice_sgst_pct,
+      show_stamp: form.invoice_show_stamp,
+      show_seal: form.invoice_show_seal,
+      show_otp: form.invoice_show_otp,
+      seal_url: form.invoice_seal_url,
+      signature_url: form.invoice_signature_url,
+      terms,
+      signatory_name: form.invoice_signatory_name,
+      signatory_label: form.invoice_signatory_label,
+    },
+    company: {
+      brand_name: form.invoice_brand_name,
+      name: form.invoice_company_legal,
+      address: form.invoice_company_address,
+      gstin: form.invoice_gstin,
+      hsn_sac: form.invoice_sac_code,
+      support_phone: form.invoice_support_phone,
+      support_email: form.invoice_support_email,
+    },
+  });
+
+  document.getElementById('inv-doc-number').textContent = `${form.invoice_prefix}-2026-ICW-SAMPLE`;
+  document.getElementById('inv-doc-date').textContent = 'Sample Preview';
+  document.getElementById('inv-booking-ref').textContent = 'ICW-SAMPLE';
+  document.getElementById('inv-customer-name').textContent = 'Aarav Sen (Sample)';
+  document.getElementById('inv-customer-phone').textContent = '+91 98765 43210';
+  document.getElementById('inv-customer-email').textContent = 'rider@example.com';
+  document.getElementById('inv-pickup-address').textContent = 'Salt Lake Sector V, Kolkata';
+  document.getElementById('inv-drop-address').textContent = 'New Digha Sea Beach';
+  document.getElementById('inv-service-type').textContent = 'CAB (ONEWAY)';
+  document.getElementById('inv-route').textContent = 'Kolkata → Digha';
+  document.getElementById('inv-travel-date').textContent = 'Tomorrow, 08:00 AM';
+  document.getElementById('inv-driver-name').textContent = 'Rajesh Kumar (Ph: +91 98220 11920)';
+  document.getElementById('inv-vehicle-details').textContent = 'Toyota Innova (MH12AB1234)';
+  document.getElementById('inv-row-base').textContent = '₹3400.00';
+  document.getElementById('inv-row-toll').textContent = '₹250.00';
+  document.getElementById('inv-addon-row').style.display = 'none';
+  document.getElementById('inv-discount-row').style.display = 'none';
+  document.getElementById('inv-subtotal').textContent = `₹${taxable.toFixed(2)}`;
+  document.getElementById('inv-cgst').textContent = `₹${cgst.toFixed(2)}`;
+  document.getElementById('inv-sgst').textContent = `₹${sgst.toFixed(2)}`;
+  document.getElementById('inv-grand-total').textContent = `₹${total.toLocaleString('en-IN')}.00`;
+  document.getElementById('inv-amount-in-words').textContent = `(${numberToWordsINR(total)})`;
+  document.getElementById('inv-paid-stamp-text').textContent = 'PAID IN FULL';
+  document.getElementById('inv-payment-mode-text').textContent = 'Online Escrow (Prepaid)';
+  document.getElementById('inv-txn-ref').textContent = 'TXN-SAMPLE01';
+  document.getElementById('inv-start-otp').textContent = '4829';
+
+  const modal = document.getElementById('admin-invoice-modal');
+  if (modal) modal.classList.add('active');
+};
+
+window.renderAdminInvoiceAssetPreview = function (assetType) {
+  const isSig = assetType === 'signature';
+  const urlEl = document.getElementById(isSig ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
+  const preview = document.getElementById(isSig ? 'admin-inv-signature-preview' : 'admin-inv-seal-preview');
+  const badge = document.getElementById(isSig ? 'admin-inv-signature-badge' : 'admin-inv-seal-badge');
+  const url = urlEl?.value?.trim() || '';
+  const isSafe = /^(\/(?!\/)|https?:\/\/)/i.test(url);
+
+  if (badge) {
+    if (isSig) {
+      badge.textContent = isSafe ? 'UPLOADED' : 'NOT SET';
+      badge.className = `admin-badge ${isSafe ? 'badge-success' : 'badge-gold'}`;
+    } else {
+      badge.textContent = isSafe ? 'CUSTOM SEAL' : 'DEFAULT SEAL';
+      badge.className = `admin-badge ${isSafe ? 'badge-gold' : 'badge-success'}`;
+    }
+  }
+
+  if (!preview) return;
+  if (isSafe) {
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = isSig ? 'Authorised Signature Preview' : 'Company Seal Stamp Preview';
+    img.style.cssText = isSig
+      ? 'max-width:100%; max-height:100%; object-fit:contain;'
+      : 'width:100%; height:100%; object-fit:contain;';
+    preview.replaceChildren(img);
+    return;
+  }
+
+  if (isSig) {
+    const span = document.createElement('span');
+    span.style.cssText = 'font-size:11px; color:#64748b; text-align:center;';
+    span.textContent = 'No Signature';
+    preview.replaceChildren(span);
+  } else {
+    const icon = document.createElement('span');
+    icon.className = 'material-symbols-outlined';
+    icon.style.cssText = 'color:var(--primary); font-size:28px;';
+    icon.textContent = 'verified_user';
+    preview.replaceChildren(icon);
+  }
+};
+
+window.uploadAdminInvoiceAsset = async function (assetType, inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+
+  const formData = new FormData();
+  formData.append('asset_type', assetType);
+  formData.append('asset_image', file);
+
+  try {
+    const res = await fetch('/api/admin/settings/invoice-asset', {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: formData,
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const urlEl = document.getElementById(assetType === 'signature' ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
+      if (urlEl) urlEl.value = data.asset_url || '';
+      window.renderAdminInvoiceAssetPreview(assetType);
+      showToast(data.message || 'Image uploaded successfully!', 'success');
+    } else {
+      showToast(data.message || 'Failed to upload image.', 'danger');
+    }
+  } catch (err) {
+    console.error('uploadAdminInvoiceAsset', err);
+    showToast('Network error while uploading image.', 'danger');
+  } finally {
+    inputEl.value = '';
+  }
+};
+
+window.clearAdminInvoiceAsset = async function (assetType) {
+  try {
+    const res = await fetch('/api/admin/settings/invoice-asset', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ asset_type: assetType, remove: true }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      const urlEl = document.getElementById(assetType === 'signature' ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
+      if (urlEl) urlEl.value = '';
+      window.renderAdminInvoiceAssetPreview(assetType);
+      showToast(data.message || 'Cleared.', 'success');
+    } else {
+      showToast(data.message || 'Could not remove image.', 'danger');
+    }
+  } catch (err) {
+    console.error('clearAdminInvoiceAsset', err);
+    showToast('Network error while removing image.', 'danger');
+  }
+};
+
+window.saveAdminInvoiceTemplate = async function (e) {
+  if (e) e.preventDefault();
+  const payload = collectInvoiceTemplateForm();
+
+  try {
+    const res = await fetch('/api/admin/settings/invoice-template', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json();
+    if (res.ok && data.success) {
+      window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
+      showToast(data.message || 'Invoice template settings saved!', 'success');
+    } else {
+      showToast(data.message || 'Failed to save invoice template settings.', 'danger');
+    }
+  } catch (err) {
+    console.error('saveAdminInvoiceTemplate', err);
+    showToast('Network error while saving invoice template.', 'danger');
+  }
+};
+
+// ==========================================
+// CUSTOMER PROFILE, PHONE & SAVED TRAVELLERS
+// ==========================================
+(function () {
+  const custEsc = (v) => String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+  window.formatIndianPhone = function (raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length === 10) {
+      return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+    }
+    if (digits.length === 11 && digits.startsWith('0')) {
+      const core = digits.slice(1);
+      return `+91 ${core.slice(0, 5)} ${core.slice(5)}`;
+    }
+    if (digits.length === 12 && digits.startsWith('91')) {
+      const core = digits.slice(2);
+      return `+91 ${core.slice(0, 5)} ${core.slice(5)}`;
+    }
+    return trimmed;
+  };
+
+  document.addEventListener('focusout', function (ev) {
+    const el = ev.target;
+    if (!el || el.tagName !== 'INPUT') return;
+    if (el.type === 'tel' || el.dataset.indianPhone === '1') {
+      const formatted = window.formatIndianPhone(el.value);
+      if (formatted && formatted !== el.value) {
+        el.value = formatted;
+      }
+    }
+  });
+
+  window.selectCustomerAvatar = function (avatar, btn) {
+    const input = document.getElementById('cust-profile-avatar');
+    if (input) input.value = avatar;
+    document.querySelectorAll('.cust-avatar-opt').forEach(el => {
+      el.classList.toggle('btn-primary', el === btn);
+    });
+  };
+
+  window.loadCustomerProfile = async function () {
+    try {
+      const res = await fetch('/api/customer/profile', { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.success) return;
+      if (data.profile) {
+        const p = data.profile;
+        const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+        setVal('cust-profile-name', p.name);
+        setVal('cust-profile-phone', p.phone);
+        setVal('cust-profile-email', p.email);
+        setVal('cust-profile-avatar', p.avatar || '👤');
+      }
+      if (Array.isArray(data.travellers)) {
+        window.renderCustomerTravellers(data.travellers);
+      }
+    } catch (err) {
+      console.error('loadCustomerProfile', err);
+    }
+  };
+
+  window.saveCustomerProfile = async function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const name = document.getElementById('cust-profile-name')?.value.trim() || '';
+    const phoneEl = document.getElementById('cust-profile-phone');
+    const phone = window.formatIndianPhone(phoneEl?.value || '');
+    if (phoneEl && phone) phoneEl.value = phone;
+    const email = document.getElementById('cust-profile-email')?.value.trim() || '';
+    const avatar = document.getElementById('cust-profile-avatar')?.value.trim() || '';
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+    if (!name || phone.length < 8) {
+      showToast('Please enter your full name and a valid phone number.', 'warning');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/customer/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken,
+        },
+        body: JSON.stringify({
+          name,
+          phone,
+          email: email || undefined,
+          avatar: avatar || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Profile updated!', 'success');
+        if (data.profile) {
+          if (window.CURRENT_USER) {
+            window.CURRENT_USER.name = data.profile.name;
+            window.CURRENT_USER.phone = data.profile.phone;
+            window.CURRENT_USER.email = data.profile.email;
+            window.CURRENT_USER.avatar = data.profile.avatar;
+          }
+          document.querySelectorAll('.user-meta-name, .dropdown-user-name').forEach(el => {
+            el.textContent = data.profile.name;
           });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            showToast(data.message || 'Email logs cleared.', 'success');
-            window.loadAdminEmailLogs(1);
-          } else {
-            showToast(data.message || 'Could not clear email logs.', 'warning');
+          const riderName = document.getElementById('cab-rider-name');
+          const riderPhone = document.getElementById('cab-rider-phone');
+          const riderEmail = document.getElementById('cab-rider-email');
+          if (riderName && !riderName.value.trim()) riderName.value = data.profile.name || '';
+          if (riderPhone && !riderPhone.value.trim()) riderPhone.value = data.profile.phone || '';
+          if (riderEmail && !riderEmail.value.trim() && data.profile.email) riderEmail.value = data.profile.email;
+
+          const badge = document.getElementById('cust-email-verify-badge');
+          const actions = document.getElementById('cust-email-verify-actions');
+          const verifiedNote = document.getElementById('cust-email-verified-note');
+          const isVerified = Boolean(data.profile.email_verified);
+          if (window.CURRENT_USER) {
+            window.CURRENT_USER.email_verified = isVerified;
           }
-        } catch (err) {
-          console.error('clearAdminEmailLogs', err);
-          showToast('Network error clearing email logs.', 'warning');
+          if (badge) {
+            badge.className = `admin-badge ${isVerified ? 'badge-success' : 'badge-warning'}`;
+            badge.textContent = isVerified ? '✓ Verified (Once)' : '⚠ Unverified (No emails sent)';
+          }
+          if (actions) {
+            actions.style.display = isVerified ? 'none' : 'flex';
+          }
+          if (verifiedNote) {
+            verifiedNote.style.display = isVerified ? 'block' : 'none';
+          }
+          syncCabRiderProfileEmail();
         }
-      };
+      } else {
+        showToast(data.message || 'Could not update profile.', 'warning');
+      }
+    } catch (err) {
+      console.error('saveCustomerProfile', err);
+      showToast('Network error while saving profile.', 'warning');
+    }
+  };
 
-      window.viewAdminEmailLogDetail = function (log) {
-        if (!log) return;
-        const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt || '—'; };
-        const statusUpper = String(log.status || 'sent').toUpperCase();
-        setTxt('email-log-detail-status-time', `${statusUpper} · ${log.sent_at_human || log.sent_at || ''}`);
-        setTxt('email-log-detail-mailer', `${log.mailer || 'log'}${log.from_address ? ` (${log.from_address})` : ''}`);
-        setTxt('email-log-detail-recipient', `${log.recipient_name ? `${log.recipient_name} · ` : ''}${log.recipient_email || ''}`);
-        setTxt('email-log-detail-event', `${log.event_label || log.event || ''}${log.booking_reference ? ` · Ref: ${log.booking_reference}` : ''}`);
-        setTxt('email-log-detail-subject', log.subject || '(No Subject)');
-        setTxt('email-log-detail-body', log.body_text || '(Empty body)');
+  window.renderCustomerTravellers = function (list) {
+    const travellers = Array.isArray(list) ? list : [];
+    const countEl = document.getElementById('cust-travellers-count');
+    if (countEl) countEl.textContent = `${travellers.length} saved`;
 
-        const errWrap = document.getElementById('email-log-detail-error-wrap');
-        const errEl = document.getElementById('email-log-detail-error');
-        if (errWrap && errEl) {
-          if (log.error_message) {
-            errEl.textContent = log.error_message;
-            errWrap.style.display = 'block';
-          } else {
-            errWrap.style.display = 'none';
-          }
-        }
-
-        if (typeof openModal === 'function') {
-          openModal('admin-email-log-modal');
-        }
-      };
-
-      window.toggleAdminUserEmailVerification = async function (userId) {
-        if (!userId) return;
-        try {
-          const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/verify-email`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-          });
-          const data = await res.json();
-          if (res.ok && data.success && data.user) {
-            const el = document.getElementById(`user-email-verify-badge-${userId}`);
-            if (el && data.user.email_verified_at) {
-              const span = document.createElement('span');
-              span.id = `user-email-verify-badge-${userId}`;
-              span.className = 'admin-badge badge-success';
-              span.style.cssText = 'font-size:9.5px; padding:1px 6px;';
-              span.title = 'Verified once permanently for this email';
-              span.textContent = '✓ Verified';
-              el.replaceWith(span);
-            }
-            showToast(data.message || 'Verification updated.', 'success');
-          } else {
-            showToast(data.message || 'Could not verify email.', 'warning');
-          }
-        } catch (err) {
-          console.error('toggleAdminUserEmailVerification', err);
-          showToast('Network error updating email verification.', 'warning');
-        }
-      };
-
-      window.sendAccountVerificationEmail = async function () {
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-        try {
-          const res = await fetch('/api/email/verification/send', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': csrfToken,
-            },
-          });
-          const data = await res.json();
-          if (res.ok && data.success && data.already_verified) {
-            if (window.CURRENT_USER) window.CURRENT_USER.email_verified = true;
-            ['cust-email-verify-badge', 'driver-email-verify-badge', 'cab-rider-email-status'].forEach(id => {
-              const b = document.getElementById(id);
-              if (b) {
-                b.className = 'admin-badge badge-success';
-                b.textContent = '✓ Verified (Once)';
-              }
-            });
-            const act = document.getElementById('cust-email-verify-actions');
-            const note = document.getElementById('cust-email-verified-note');
-            const dBtn = document.getElementById('driver-email-verify-btn');
-            if (act) act.style.display = 'none';
-            if (note) note.style.display = 'block';
-            if (dBtn) dBtn.style.display = 'none';
-          }
-          showToast(data.message || (res.ok ? 'Verification email sent!' : 'Could not send verification email.'), res.ok && data.success ? 'success' : 'warning');
-        } catch (err) {
-          console.error('sendAccountVerificationEmail', err);
-          showToast('Network error sending verification link.', 'warning');
-        }
-      };
-
-      window.switchSystemSubTab = function (subId) {
-        const key = subId || 'overview';
-        document.querySelectorAll('.admin-system-tab-btn').forEach(btn => {
-          btn.classList.toggle('active', btn.dataset.tab === key);
-        });
-        document.querySelectorAll('.admin-system-sublink').forEach(link => {
-          const isMatch = link.dataset.systemSub === key;
-          link.classList.toggle('active', isMatch);
-          link.style.background = isMatch ? 'rgba(212, 155, 76, 0.2)' : '';
-          link.style.color = isMatch ? '#fbbf24' : '#cbd5e1';
-        });
-        document.querySelectorAll('.admin-system-tab-panel').forEach(panel => {
-          panel.style.display = (panel.id === `admin-system-panel-${key}`) ? 'block' : 'none';
-        });
-        if (key === 'emails' && typeof window.loadAdminEmailLogs === 'function') {
-          window.loadAdminEmailLogs(1);
-        }
-      };
-
-      window.openAdminInvoiceTemplateEditor = function () {
-        if (typeof switchTab === 'function') switchTab('admin');
-        if (typeof switchAdminSection === 'function') switchAdminSection('system');
-        if (typeof window.switchSystemSubTab === 'function') window.switchSystemSubTab('invoice');
-      };
-
-      window.selectInvoiceTemplateStyle = function (style) {
-        document.querySelectorAll('#inv-style-picker-grid .inv-style-card').forEach(card => {
-          const isSel = card.dataset.styleOption === style;
-          card.classList.toggle('selected', isSel);
-          const radio = card.querySelector('input[type="radio"]');
-          if (radio) radio.checked = isSel;
-        });
-      };
-
-      window.previewInvoiceTemplate = function () {
-        const form = collectInvoiceTemplateForm();
-        const terms = form.invoice_terms.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-        const taxable = 3400;
-        const cgst = Number((taxable * (form.invoice_cgst_pct / 100)).toFixed(2));
-        const sgst = Number((taxable * (form.invoice_sgst_pct / 100)).toFixed(2));
-        const toll = 250;
-        const total = Math.round(taxable + cgst + sgst + toll);
-
-        applyInvoiceTemplateToDom({
-          template: {
-            style: form.invoice_template_style,
-            accent_color: form.invoice_accent_color,
-            title: form.invoice_title,
-            brand_name: form.invoice_brand_name,
-            place_of_supply: form.invoice_place_of_supply,
-            cgst_pct: form.invoice_cgst_pct,
-            sgst_pct: form.invoice_sgst_pct,
-            show_stamp: form.invoice_show_stamp,
-            show_seal: form.invoice_show_seal,
-            show_otp: form.invoice_show_otp,
-            seal_url: form.invoice_seal_url,
-            signature_url: form.invoice_signature_url,
-            terms,
-            signatory_name: form.invoice_signatory_name,
-            signatory_label: form.invoice_signatory_label,
-          },
-          company: {
-            brand_name: form.invoice_brand_name,
-            name: form.invoice_company_legal,
-            address: form.invoice_company_address,
-            gstin: form.invoice_gstin,
-            hsn_sac: form.invoice_sac_code,
-            support_phone: form.invoice_support_phone,
-            support_email: form.invoice_support_email,
-          },
-        });
-
-        document.getElementById('inv-doc-number').textContent = `${form.invoice_prefix}-2026-ICW-SAMPLE`;
-        document.getElementById('inv-doc-date').textContent = 'Sample Preview';
-        document.getElementById('inv-booking-ref').textContent = 'ICW-SAMPLE';
-        document.getElementById('inv-customer-name').textContent = 'Aarav Sen (Sample)';
-        document.getElementById('inv-customer-phone').textContent = '+91 98765 43210';
-        document.getElementById('inv-customer-email').textContent = 'rider@example.com';
-        document.getElementById('inv-pickup-address').textContent = 'Salt Lake Sector V, Kolkata';
-        document.getElementById('inv-drop-address').textContent = 'New Digha Sea Beach';
-        document.getElementById('inv-service-type').textContent = 'CAB (ONEWAY)';
-        document.getElementById('inv-route').textContent = 'Kolkata → Digha';
-        document.getElementById('inv-travel-date').textContent = 'Tomorrow, 08:00 AM';
-        document.getElementById('inv-driver-name').textContent = 'Rajesh Kumar (Ph: +91 98220 11920)';
-        document.getElementById('inv-vehicle-details').textContent = 'Toyota Innova (MH12AB1234)';
-        document.getElementById('inv-row-base').textContent = '₹3400.00';
-        document.getElementById('inv-row-toll').textContent = '₹250.00';
-        document.getElementById('inv-addon-row').style.display = 'none';
-        document.getElementById('inv-discount-row').style.display = 'none';
-        document.getElementById('inv-subtotal').textContent = `₹${taxable.toFixed(2)}`;
-        document.getElementById('inv-cgst').textContent = `₹${cgst.toFixed(2)}`;
-        document.getElementById('inv-sgst').textContent = `₹${sgst.toFixed(2)}`;
-        document.getElementById('inv-grand-total').textContent = `₹${total.toLocaleString('en-IN')}.00`;
-        document.getElementById('inv-amount-in-words').textContent = `(${numberToWordsINR(total)})`;
-        document.getElementById('inv-paid-stamp-text').textContent = 'PAID IN FULL';
-        document.getElementById('inv-payment-mode-text').textContent = 'Online Escrow (Prepaid)';
-        document.getElementById('inv-txn-ref').textContent = 'TXN-SAMPLE01';
-        document.getElementById('inv-start-otp').textContent = '4829';
-
-        const modal = document.getElementById('admin-invoice-modal');
-        if (modal) modal.classList.add('active');
-      };
-
-      window.renderAdminInvoiceAssetPreview = function (assetType) {
-        const isSig = assetType === 'signature';
-        const urlEl = document.getElementById(isSig ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
-        const preview = document.getElementById(isSig ? 'admin-inv-signature-preview' : 'admin-inv-seal-preview');
-        const badge = document.getElementById(isSig ? 'admin-inv-signature-badge' : 'admin-inv-seal-badge');
-        const url = urlEl?.value?.trim() || '';
-        const isSafe = /^(\/(?!\/)|https?:\/\/)/i.test(url);
-
-        if (badge) {
-          if (isSig) {
-            badge.textContent = isSafe ? 'UPLOADED' : 'NOT SET';
-            badge.className = `admin-badge ${isSafe ? 'badge-success' : 'badge-gold'}`;
-          } else {
-            badge.textContent = isSafe ? 'CUSTOM SEAL' : 'DEFAULT SEAL';
-            badge.className = `admin-badge ${isSafe ? 'badge-gold' : 'badge-success'}`;
-          }
-        }
-
-        if (!preview) return;
-        if (isSafe) {
-          const img = document.createElement('img');
-          img.src = url;
-          img.alt = isSig ? 'Authorised Signature Preview' : 'Company Seal Stamp Preview';
-          img.style.cssText = isSig
-            ? 'max-width:100%; max-height:100%; object-fit:contain;'
-            : 'width:100%; height:100%; object-fit:contain;';
-          preview.replaceChildren(img);
-          return;
-        }
-
-        if (isSig) {
-          const span = document.createElement('span');
-          span.style.cssText = 'font-size:11px; color:#64748b; text-align:center;';
-          span.textContent = 'No Signature';
-          preview.replaceChildren(span);
-        } else {
-          const icon = document.createElement('span');
-          icon.className = 'material-symbols-outlined';
-          icon.style.cssText = 'color:var(--primary); font-size:28px;';
-          icon.textContent = 'verified_user';
-          preview.replaceChildren(icon);
-        }
-      };
-
-      window.uploadAdminInvoiceAsset = async function (assetType, inputEl) {
-        const file = inputEl?.files?.[0];
-        if (!file) return;
-
-        const formData = new FormData();
-        formData.append('asset_type', assetType);
-        formData.append('asset_image', file);
-
-        try {
-          const res = await fetch('/api/admin/settings/invoice-asset', {
-            method: 'POST',
-            headers: {
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: formData,
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const urlEl = document.getElementById(assetType === 'signature' ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
-            if (urlEl) urlEl.value = data.asset_url || '';
-            window.renderAdminInvoiceAssetPreview(assetType);
-            showToast(data.message || 'Image uploaded successfully!', 'success');
-          } else {
-            showToast(data.message || 'Failed to upload image.', 'danger');
-          }
-        } catch (err) {
-          console.error('uploadAdminInvoiceAsset', err);
-          showToast('Network error while uploading image.', 'danger');
-        } finally {
-          inputEl.value = '';
-        }
-      };
-
-      window.clearAdminInvoiceAsset = async function (assetType) {
-        try {
-          const res = await fetch('/api/admin/settings/invoice-asset', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify({ asset_type: assetType, remove: true }),
-          });
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            const urlEl = document.getElementById(assetType === 'signature' ? 'setting-inv-signature-url' : 'setting-inv-seal-url');
-            if (urlEl) urlEl.value = '';
-            window.renderAdminInvoiceAssetPreview(assetType);
-            showToast(data.message || 'Cleared.', 'success');
-          } else {
-            showToast(data.message || 'Could not remove image.', 'danger');
-          }
-        } catch (err) {
-          console.error('clearAdminInvoiceAsset', err);
-          showToast('Network error while removing image.', 'danger');
-        }
-      };
-
-      window.saveAdminInvoiceTemplate = async function (e) {
-        if (e) e.preventDefault();
-        const payload = collectInvoiceTemplateForm();
-
-        try {
-          const res = await fetch('/api/admin/settings/invoice-template', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'X-CSRF-TOKEN': getAdminCsrfToken(),
-            },
-            body: JSON.stringify(payload),
-          });
-
-          const data = await res.json();
-          if (res.ok && data.success) {
-            window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
-            showToast(data.message || 'Invoice template settings saved!', 'success');
-          } else {
-            showToast(data.message || 'Failed to save invoice template settings.', 'danger');
-          }
-        } catch (err) {
-          console.error('saveAdminInvoiceTemplate', err);
-          showToast('Network error while saving invoice template.', 'danger');
-        }
-      };
-
-      // ==========================================
-      // CUSTOMER PROFILE, PHONE & SAVED TRAVELLERS
-      // ==========================================
-      (function () {
-        const custEsc = (v) => String(v === null || v === undefined ? '' : v)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-
-        window.formatIndianPhone = function (raw) {
-          const trimmed = String(raw || '').trim();
-          if (!trimmed) return '';
-          const digits = trimmed.replace(/\D/g, '');
-          if (digits.length === 10) {
-            return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
-          }
-          if (digits.length === 11 && digits.startsWith('0')) {
-            const core = digits.slice(1);
-            return `+91 ${core.slice(0, 5)} ${core.slice(5)}`;
-          }
-          if (digits.length === 12 && digits.startsWith('91')) {
-            const core = digits.slice(2);
-            return `+91 ${core.slice(0, 5)} ${core.slice(5)}`;
-          }
-          return trimmed;
-        };
-
-        document.addEventListener('focusout', function (ev) {
-          const el = ev.target;
-          if (!el || el.tagName !== 'INPUT') return;
-          if (el.type === 'tel' || el.dataset.indianPhone === '1') {
-            const formatted = window.formatIndianPhone(el.value);
-            if (formatted && formatted !== el.value) {
-              el.value = formatted;
-            }
-          }
-        });
-
-        window.selectCustomerAvatar = function (avatar, btn) {
-          const input = document.getElementById('cust-profile-avatar');
-          if (input) input.value = avatar;
-          document.querySelectorAll('.cust-avatar-opt').forEach(el => {
-            el.classList.toggle('btn-primary', el === btn);
-          });
-        };
-
-        window.loadCustomerProfile = async function () {
-          try {
-            const res = await fetch('/api/customer/profile', { headers: { 'Accept': 'application/json' } });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (!data.success) return;
-            if (data.profile) {
-              const p = data.profile;
-              const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
-              setVal('cust-profile-name', p.name);
-              setVal('cust-profile-phone', p.phone);
-              setVal('cust-profile-email', p.email);
-              setVal('cust-profile-avatar', p.avatar || '👤');
-            }
-            if (Array.isArray(data.travellers)) {
-              window.renderCustomerTravellers(data.travellers);
-            }
-          } catch (err) {
-            console.error('loadCustomerProfile', err);
-          }
-        };
-
-        window.saveCustomerProfile = async function (e) {
-          if (e && e.preventDefault) e.preventDefault();
-          const name = document.getElementById('cust-profile-name')?.value.trim() || '';
-          const phoneEl = document.getElementById('cust-profile-phone');
-          const phone = window.formatIndianPhone(phoneEl?.value || '');
-          if (phoneEl && phone) phoneEl.value = phone;
-          const email = document.getElementById('cust-profile-email')?.value.trim() || '';
-          const avatar = document.getElementById('cust-profile-avatar')?.value.trim() || '';
-          const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-
-          if (!name || phone.length < 8) {
-            showToast('Please enter your full name and a valid phone number.', 'warning');
-            return;
-          }
-
-          try {
-            const res = await fetch('/api/customer/profile', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': csrfToken,
-              },
-              body: JSON.stringify({
-                name,
-                phone,
-                email: email || undefined,
-                avatar: avatar || undefined,
-              }),
-            });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              showToast(data.message || 'Profile updated!', 'success');
-              if (data.profile) {
-                if (window.CURRENT_USER) {
-                  window.CURRENT_USER.name = data.profile.name;
-                  window.CURRENT_USER.phone = data.profile.phone;
-                  window.CURRENT_USER.email = data.profile.email;
-                  window.CURRENT_USER.avatar = data.profile.avatar;
-                }
-                document.querySelectorAll('.user-meta-name, .dropdown-user-name').forEach(el => {
-                  el.textContent = data.profile.name;
-                });
-                const riderName = document.getElementById('cab-rider-name');
-                const riderPhone = document.getElementById('cab-rider-phone');
-                const riderEmail = document.getElementById('cab-rider-email');
-                if (riderName && !riderName.value.trim()) riderName.value = data.profile.name || '';
-                if (riderPhone && !riderPhone.value.trim()) riderPhone.value = data.profile.phone || '';
-                if (riderEmail && !riderEmail.value.trim() && data.profile.email) riderEmail.value = data.profile.email;
-
-                const badge = document.getElementById('cust-email-verify-badge');
-                const actions = document.getElementById('cust-email-verify-actions');
-                const verifiedNote = document.getElementById('cust-email-verified-note');
-                const isVerified = Boolean(data.profile.email_verified);
-                if (window.CURRENT_USER) {
-                  window.CURRENT_USER.email_verified = isVerified;
-                }
-                if (badge) {
-                  badge.className = `admin-badge ${isVerified ? 'badge-success' : 'badge-warning'}`;
-                  badge.textContent = isVerified ? '✓ Verified (Once)' : '⚠ Unverified (No emails sent)';
-                }
-                if (actions) {
-                  actions.style.display = isVerified ? 'none' : 'flex';
-                }
-                if (verifiedNote) {
-                  verifiedNote.style.display = isVerified ? 'block' : 'none';
-                }
-                syncCabRiderProfileEmail();
-              }
-            } else {
-              showToast(data.message || 'Could not update profile.', 'warning');
-            }
-          } catch (err) {
-            console.error('saveCustomerProfile', err);
-            showToast('Network error while saving profile.', 'warning');
-          }
-        };
-
-        window.renderCustomerTravellers = function (list) {
-          const travellers = Array.isArray(list) ? list : [];
-          const countEl = document.getElementById('cust-travellers-count');
-          if (countEl) countEl.textContent = `${travellers.length} saved`;
-
-          const container = document.getElementById('customer-travellers-list');
-          if (container) {
-            if (travellers.length === 0) {
-              container.innerHTML = '<div style="text-align:center; padding:18px; color:#64748b; font-size:12.5px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:10px;">No saved travellers yet. Add your frequent co-travellers above for 1-click booking!</div>';
-            } else {
-              container.innerHTML = travellers.map(tr => {
-                const payload = custEsc(JSON.stringify({
-                  id: tr.id,
-                  name: tr.name,
-                  phone: tr.phone,
-                  email: tr.email,
-                  age: tr.age,
-                  gender: tr.gender,
-                  relation: tr.relation,
-                  is_default: Boolean(tr.is_default),
-                }));
-                const metaParts = [
-                  tr.age ? `${tr.age} yrs` : null,
-                  tr.gender || null,
-                ].filter(Boolean);
-                return `
+    const container = document.getElementById('customer-travellers-list');
+    if (container) {
+      if (travellers.length === 0) {
+        container.innerHTML = '<div style="text-align:center; padding:18px; color:#64748b; font-size:12.5px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:10px;">No saved travellers yet. Add your frequent co-travellers above for 1-click booking!</div>';
+      } else {
+        container.innerHTML = travellers.map(tr => {
+          const payload = custEsc(JSON.stringify({
+            id: tr.id,
+            name: tr.name,
+            phone: tr.phone,
+            email: tr.email,
+            age: tr.age,
+            gender: tr.gender,
+            relation: tr.relation,
+            is_default: Boolean(tr.is_default),
+          }));
+          const metaParts = [
+            tr.age ? `${tr.age} yrs` : null,
+            tr.gender || null,
+          ].filter(Boolean);
+          return `
             <div class="customer-traveller-item" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <div>
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -19875,253 +20410,253 @@ window.approveDriverVehicle = async function (id) {
                 <button type="button" class="btn btn-xs btn-outline" style="color:#ef4444; border-color:#fca5a5;" onclick="deleteCustomerTraveller(${Number(tr.id)})">Remove</button>
               </div>
             </div>`;
-              }).join('');
-            }
-          }
+        }).join('');
+      }
+    }
 
-          const bar = document.getElementById('cab-saved-travellers-bar');
-          const chips = document.getElementById('cab-saved-travellers-chips');
-          if (bar && chips) {
-            const isCust = window.CURRENT_USER && window.CURRENT_USER.role === 'customer';
-            bar.style.display = (isCust || travellers.length > 0) ? 'flex' : 'none';
-            chips.innerHTML = travellers.map(tr => {
-              const payload = custEsc(JSON.stringify({ name: tr.name, phone: tr.phone, email: tr.email }));
-              return `<button type="button" class="btn btn-xs btn-outline" style="min-height:30px; font-size:11.5px;" onclick='useTravellerForBooking(${payload})'><span>${custEsc(tr.name)}</span>${tr.relation ? ` <span style="color:#64748b;">(${custEsc(tr.relation)})</span>` : ''}</button>`;
-            }).join('');
-          }
-        };
+    const bar = document.getElementById('cab-saved-travellers-bar');
+    const chips = document.getElementById('cab-saved-travellers-chips');
+    if (bar && chips) {
+      const isCust = window.CURRENT_USER && window.CURRENT_USER.role === 'customer';
+      bar.style.display = (isCust || travellers.length > 0) ? 'flex' : 'none';
+      chips.innerHTML = travellers.map(tr => {
+        const payload = custEsc(JSON.stringify({ name: tr.name, phone: tr.phone, email: tr.email }));
+        return `<button type="button" class="btn btn-xs btn-outline" style="min-height:30px; font-size:11.5px;" onclick='useTravellerForBooking(${payload})'><span>${custEsc(tr.name)}</span>${tr.relation ? ` <span style="color:#64748b;">(${custEsc(tr.relation)})</span>` : ''}</button>`;
+      }).join('');
+    }
+  };
 
-        window.resetCustomerTravellerForm = function () {
-          const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-          setVal('traveller-edit-id', '');
-          setVal('traveller-name', '');
-          setVal('traveller-phone', '');
-          setVal('traveller-email', '');
-          setVal('traveller-age', '');
-          setVal('traveller-gender', '');
-          setVal('traveller-relation', 'Self');
-          const chk = document.getElementById('traveller-default');
-          if (chk) chk.checked = false;
-          const leg = document.getElementById('traveller-form-legend');
-          if (leg) leg.textContent = 'Add New Traveller';
-          const lbl = document.getElementById('traveller-save-label');
-          if (lbl) lbl.textContent = 'Add Traveller';
-          const cancelBtn = document.getElementById('traveller-cancel-btn');
-          if (cancelBtn) cancelBtn.style.display = 'none';
-        };
+  window.resetCustomerTravellerForm = function () {
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+    setVal('traveller-edit-id', '');
+    setVal('traveller-name', '');
+    setVal('traveller-phone', '');
+    setVal('traveller-email', '');
+    setVal('traveller-age', '');
+    setVal('traveller-gender', '');
+    setVal('traveller-relation', 'Self');
+    const chk = document.getElementById('traveller-default');
+    if (chk) chk.checked = false;
+    const leg = document.getElementById('traveller-form-legend');
+    if (leg) leg.textContent = 'Add New Traveller';
+    const lbl = document.getElementById('traveller-save-label');
+    if (lbl) lbl.textContent = 'Add Traveller';
+    const cancelBtn = document.getElementById('traveller-cancel-btn');
+    if (cancelBtn) cancelBtn.style.display = 'none';
+  };
 
-        window.editCustomerTraveller = function (tr) {
-          if (!tr) return;
-          const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
-          setVal('traveller-edit-id', String(tr.id || ''));
-          setVal('traveller-name', tr.name || '');
-          setVal('traveller-phone', tr.phone || '');
-          setVal('traveller-email', tr.email || '');
-          setVal('traveller-age', tr.age ?? '');
-          setVal('traveller-gender', tr.gender || '');
-          setVal('traveller-relation', tr.relation || 'Self');
-          const chk = document.getElementById('traveller-default');
-          if (chk) chk.checked = Boolean(tr.is_default);
-          const leg = document.getElementById('traveller-form-legend');
-          if (leg) leg.textContent = `Edit Traveller: ${tr.name || ''}`;
-          const lbl = document.getElementById('traveller-save-label');
-          if (lbl) lbl.textContent = 'Update Traveller';
-          const cancelBtn = document.getElementById('traveller-cancel-btn');
-          if (cancelBtn) cancelBtn.style.display = 'inline-flex';
-          document.getElementById('traveller-name')?.focus();
-        };
+  window.editCustomerTraveller = function (tr) {
+    if (!tr) return;
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+    setVal('traveller-edit-id', String(tr.id || ''));
+    setVal('traveller-name', tr.name || '');
+    setVal('traveller-phone', tr.phone || '');
+    setVal('traveller-email', tr.email || '');
+    setVal('traveller-age', tr.age ?? '');
+    setVal('traveller-gender', tr.gender || '');
+    setVal('traveller-relation', tr.relation || 'Self');
+    const chk = document.getElementById('traveller-default');
+    if (chk) chk.checked = Boolean(tr.is_default);
+    const leg = document.getElementById('traveller-form-legend');
+    if (leg) leg.textContent = `Edit Traveller: ${tr.name || ''}`;
+    const lbl = document.getElementById('traveller-save-label');
+    if (lbl) lbl.textContent = 'Update Traveller';
+    const cancelBtn = document.getElementById('traveller-cancel-btn');
+    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+    document.getElementById('traveller-name')?.focus();
+  };
 
-        window.saveCustomerTraveller = async function (e) {
-          if (e && e.preventDefault) e.preventDefault();
-          const editId = document.getElementById('traveller-edit-id')?.value.trim() || '';
-          const name = document.getElementById('traveller-name')?.value.trim() || '';
-          const phoneEl = document.getElementById('traveller-phone');
-          const phone = window.formatIndianPhone(phoneEl?.value || '');
-          if (phoneEl && phone) phoneEl.value = phone;
-          const email = document.getElementById('traveller-email')?.value.trim() || '';
-          const ageRaw = document.getElementById('traveller-age')?.value.trim() || '';
-          const gender = document.getElementById('traveller-gender')?.value || '';
-          const relation = document.getElementById('traveller-relation')?.value || 'Self';
-          const isDefault = Boolean(document.getElementById('traveller-default')?.checked);
-          const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  window.saveCustomerTraveller = async function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const editId = document.getElementById('traveller-edit-id')?.value.trim() || '';
+    const name = document.getElementById('traveller-name')?.value.trim() || '';
+    const phoneEl = document.getElementById('traveller-phone');
+    const phone = window.formatIndianPhone(phoneEl?.value || '');
+    if (phoneEl && phone) phoneEl.value = phone;
+    const email = document.getElementById('traveller-email')?.value.trim() || '';
+    const ageRaw = document.getElementById('traveller-age')?.value.trim() || '';
+    const gender = document.getElementById('traveller-gender')?.value || '';
+    const relation = document.getElementById('traveller-relation')?.value || 'Self';
+    const isDefault = Boolean(document.getElementById('traveller-default')?.checked);
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-          if (!name || phone.length < 8) {
-            showToast('Enter traveller name and a valid phone number.', 'warning');
-            return;
-          }
+    if (!name || phone.length < 8) {
+      showToast('Enter traveller name and a valid phone number.', 'warning');
+      return;
+    }
 
-          const url = editId ? `/api/customer/travellers/${encodeURIComponent(editId)}` : '/api/customer/travellers';
-          const method = editId ? 'PUT' : 'POST';
+    const url = editId ? `/api/customer/travellers/${encodeURIComponent(editId)}` : '/api/customer/travellers';
+    const method = editId ? 'PUT' : 'POST';
 
-          try {
-            const res = await fetch(url, {
-              method,
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': csrfToken,
-              },
-              body: JSON.stringify({
-                name,
-                phone,
-                email: email || undefined,
-                age: ageRaw ? Number(ageRaw) : undefined,
-                gender: gender || undefined,
-                relation,
-                is_default: isDefault,
-              }),
-            });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              showToast(data.message || 'Traveller saved!', 'success');
-              window.resetCustomerTravellerForm();
-              if (Array.isArray(data.travellers)) {
-                window.renderCustomerTravellers(data.travellers);
-              }
-            } else {
-              showToast(data.message || 'Could not save traveller.', 'warning');
-            }
-          } catch (err) {
-            console.error('saveCustomerTraveller', err);
-            showToast('Network error while saving traveller.', 'warning');
-          }
-        };
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken,
+        },
+        body: JSON.stringify({
+          name,
+          phone,
+          email: email || undefined,
+          age: ageRaw ? Number(ageRaw) : undefined,
+          gender: gender || undefined,
+          relation,
+          is_default: isDefault,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Traveller saved!', 'success');
+        window.resetCustomerTravellerForm();
+        if (Array.isArray(data.travellers)) {
+          window.renderCustomerTravellers(data.travellers);
+        }
+      } else {
+        showToast(data.message || 'Could not save traveller.', 'warning');
+      }
+    } catch (err) {
+      console.error('saveCustomerTraveller', err);
+      showToast('Network error while saving traveller.', 'warning');
+    }
+  };
 
-        window.deleteCustomerTraveller = async function (id) {
-          if (!id) return;
-          if (!window.confirm('Remove this saved traveller? This action cannot be undone.')) return;
-          const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-          try {
-            const res = await fetch(`/api/customer/travellers/${encodeURIComponent(id)}`, {
-              method: 'DELETE',
-              headers: {
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': csrfToken,
-              },
-            });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              showToast(data.message || 'Traveller removed.', 'success');
-              if (Array.isArray(data.travellers)) {
-                window.renderCustomerTravellers(data.travellers);
-              }
-            } else {
-              showToast(data.message || 'Could not delete traveller.', 'warning');
-            }
-          } catch (err) {
-            console.error('deleteCustomerTraveller', err);
-            showToast('Network error while deleting traveller.', 'warning');
-          }
-        };
+  window.deleteCustomerTraveller = async function (id) {
+    if (!id) return;
+    if (!window.confirm('Remove this saved traveller? This action cannot be undone.')) return;
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    try {
+      const res = await fetch(`/api/customer/travellers/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: {
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': csrfToken,
+        },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Traveller removed.', 'success');
+        if (Array.isArray(data.travellers)) {
+          window.renderCustomerTravellers(data.travellers);
+        }
+      } else {
+        showToast(data.message || 'Could not delete traveller.', 'warning');
+      }
+    } catch (err) {
+      console.error('deleteCustomerTraveller', err);
+      showToast('Network error while deleting traveller.', 'warning');
+    }
+  };
 
-        window.useTravellerForBooking = function (tr) {
-          if (!tr) return;
-          const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
-          setVal('cab-rider-name', tr.name);
-          setVal('cab-rider-phone', window.formatIndianPhone(tr.phone));
-          setVal('cab-rider-email', tr.email);
-          if (typeof window.switchTab === 'function') {
-            window.switchTab('cabs');
-          }
-          showToast(`Autofilled passenger details for ${tr.name}.`, 'success');
-        };
+  window.useTravellerForBooking = function (tr) {
+    if (!tr) return;
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+    setVal('cab-rider-name', tr.name);
+    setVal('cab-rider-phone', window.formatIndianPhone(tr.phone));
+    setVal('cab-rider-email', tr.email);
+    if (typeof window.switchTab === 'function') {
+      window.switchTab('cabs');
+    }
+    showToast(`Autofilled passenger details for ${tr.name}.`, 'success');
+  };
 
-        window.useMyProfileForBooking = function () {
-          const user = window.CURRENT_USER;
-          if (!user) {
-            showToast('Please sign in first to load your profile details.', 'warning');
-            return;
-          }
-          const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
-          setVal('cab-rider-name', user.name || '');
-          setVal('cab-rider-phone', window.formatIndianPhone(user.phone || ''));
-          setVal('cab-rider-email', user.email || '');
-          showToast('Loaded your saved profile details into the booking form.', 'success');
-        };
+  window.useMyProfileForBooking = function () {
+    const user = window.CURRENT_USER;
+    if (!user) {
+      showToast('Please sign in first to load your profile details.', 'warning');
+      return;
+    }
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+    setVal('cab-rider-name', user.name || '');
+    setVal('cab-rider-phone', window.formatIndianPhone(user.phone || ''));
+    setVal('cab-rider-email', user.email || '');
+    showToast('Loaded your saved profile details into the booking form.', 'success');
+  };
 
-        window.saveCheckoutRiderToProfileAndList = async function () {
-          const name = document.getElementById('cab-rider-name')?.value?.trim() || '';
-          const phoneEl = document.getElementById('cab-rider-phone');
-          const phone = window.formatIndianPhone(phoneEl?.value || '');
-          const email = document.getElementById('cab-rider-email')?.value?.trim() || '';
-          const saveProfile = Boolean(document.getElementById('cab-save-to-profile')?.checked);
-          const savePassenger = Boolean(document.getElementById('cab-save-to-passengers')?.checked);
+  window.saveCheckoutRiderToProfileAndList = async function () {
+    const name = document.getElementById('cab-rider-name')?.value?.trim() || '';
+    const phoneEl = document.getElementById('cab-rider-phone');
+    const phone = window.formatIndianPhone(phoneEl?.value || '');
+    const email = document.getElementById('cab-rider-email')?.value?.trim() || '';
+    const saveProfile = Boolean(document.getElementById('cab-save-to-profile')?.checked);
+    const savePassenger = Boolean(document.getElementById('cab-save-to-passengers')?.checked);
 
-          if (!name || !phone) {
-            showToast('Please enter passenger name and mobile number before saving.', 'warning');
-            return;
-          }
-          if (phoneEl && phone) phoneEl.value = phone;
+    if (!name || !phone) {
+      showToast('Please enter passenger name and mobile number before saving.', 'warning');
+      return;
+    }
+    if (phoneEl && phone) phoneEl.value = phone;
 
-          if (!window.CURRENT_USER) {
-            showToast('Sign in to save your details to Profile & Passenger List.', 'warning');
-            return;
-          }
-          if (!saveProfile && !savePassenger) {
-            showToast('Select at least Profile or Passenger List checkbox to save.', 'warning');
-            return;
-          }
+    if (!window.CURRENT_USER) {
+      showToast('Sign in to save your details to Profile & Passenger List.', 'warning');
+      return;
+    }
+    if (!saveProfile && !savePassenger) {
+      showToast('Select at least Profile or Passenger List checkbox to save.', 'warning');
+      return;
+    }
 
-          const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
-          const savedTargets = [];
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const savedTargets = [];
 
-          try {
-            if (saveProfile) {
-              const profileRes = await fetch('/api/customer/profile', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
-                body: JSON.stringify({
-                  name,
-                  phone,
-                  email: email || (window.CURRENT_USER?.email || '')
-                })
-              });
-              const profileData = await profileRes.json();
-              if (profileRes.ok && profileData.success && profileData.user) {
-                window.CURRENT_USER.name = profileData.user.name;
-                window.CURRENT_USER.phone = profileData.user.phone;
-                window.CURRENT_USER.email = profileData.user.email;
-                window.CURRENT_USER.email_verified = Boolean(profileData.user.email_verified);
-                syncCabRiderProfileEmail();
-                if (document.getElementById('profile-name')) document.getElementById('profile-name').value = profileData.user.name || '';
-                if (document.getElementById('profile-phone')) document.getElementById('profile-phone').value = profileData.user.phone || '';
-                if (document.getElementById('profile-email')) document.getElementById('profile-email').value = profileData.user.email || '';
-                savedTargets.push('Profile');
-              } else {
-                showToast(profileData.message || 'Could not update profile.', 'warning');
-              }
-            }
+    try {
+      if (saveProfile) {
+        const profileRes = await fetch('/api/customer/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify({
+            name,
+            phone,
+            email: email || (window.CURRENT_USER?.email || '')
+          })
+        });
+        const profileData = await profileRes.json();
+        if (profileRes.ok && profileData.success && profileData.user) {
+          window.CURRENT_USER.name = profileData.user.name;
+          window.CURRENT_USER.phone = profileData.user.phone;
+          window.CURRENT_USER.email = profileData.user.email;
+          window.CURRENT_USER.email_verified = Boolean(profileData.user.email_verified);
+          syncCabRiderProfileEmail();
+          if (document.getElementById('profile-name')) document.getElementById('profile-name').value = profileData.user.name || '';
+          if (document.getElementById('profile-phone')) document.getElementById('profile-phone').value = profileData.user.phone || '';
+          if (document.getElementById('profile-email')) document.getElementById('profile-email').value = profileData.user.email || '';
+          savedTargets.push('Profile');
+        } else {
+          showToast(profileData.message || 'Could not update profile.', 'warning');
+        }
+      }
 
-            if (savePassenger) {
-              const existingList = Array.isArray(window.__customerTravellersCache) ? window.__customerTravellersCache : [];
-              const norm = String(phone).replace(/\D/g, '').slice(-10);
-              const existing = existingList.find(t => String(t.phone || '').replace(/\D/g, '').slice(-10) === norm);
-              const url = existing ? `/api/customer/travellers/${existing.id}` : '/api/customer/travellers';
-              const method = existing ? 'PUT' : 'POST';
+      if (savePassenger) {
+        const existingList = Array.isArray(window.__customerTravellersCache) ? window.__customerTravellersCache : [];
+        const norm = String(phone).replace(/\D/g, '').slice(-10);
+        const existing = existingList.find(t => String(t.phone || '').replace(/\D/g, '').slice(-10) === norm);
+        const url = existing ? `/api/customer/travellers/${existing.id}` : '/api/customer/travellers';
+        const method = existing ? 'PUT' : 'POST';
 
-              const trRes = await fetch(url, {
-                method,
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
-                body: JSON.stringify({ name, phone, email: email || null, relation: existing?.relation || 'Saved' })
-              });
-              const trData = await trRes.json();
-              if (trRes.ok && trData.success && Array.isArray(trData.travellers)) {
-                window.renderCustomerTravellers(trData.travellers);
-                savedTargets.push('Passenger List');
-              } else {
-                showToast(trData.message || 'Could not save passenger.', 'warning');
-              }
-            }
+        const trRes = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify({ name, phone, email: email || null, relation: existing?.relation || 'Saved' })
+        });
+        const trData = await trRes.json();
+        if (trRes.ok && trData.success && Array.isArray(trData.travellers)) {
+          window.renderCustomerTravellers(trData.travellers);
+          savedTargets.push('Passenger List');
+        } else {
+          showToast(trData.message || 'Could not save passenger.', 'warning');
+        }
+      }
 
-            if (savedTargets.length > 0) {
-              showToast(`Saved rider details to ${savedTargets.join(' & ')}.`, 'success');
-            }
-          } catch (err) {
-            console.error('saveCheckoutRiderToProfileAndList', err);
-            showToast('Network error while saving rider details.', 'warning');
-          }
-        };
-      })();
+      if (savedTargets.length > 0) {
+        showToast(`Saved rider details to ${savedTargets.join(' & ')}.`, 'success');
+      }
+    } catch (err) {
+      console.error('saveCheckoutRiderToProfileAndList', err);
+      showToast('Network error while saving rider details.', 'warning');
+    }
+  };
+})();
 
 (function initBookingEnhancements() {
   function pad2(n) {
@@ -20344,6 +20879,10 @@ window.approveDriverVehicle = async function (id) {
   };
 
   window.updateLocalPrimaryStop = function (val) {
+    const firstEl = document.getElementById('rental-local-first-stop');
+    if (firstEl && firstEl.dataset) {
+      delete firstEl.dataset.autoSynced;
+    }
     const stops = getStopsStore('local');
     const clean = String(val || '').trim();
     if (!clean && stops.length <= 1) {
@@ -20357,7 +20896,9 @@ window.approveDriverVehicle = async function (id) {
   window.addLocalTripStop = function () {
     const stops = getStopsStore('local');
     if (stops.length === 0) {
-      const primary = document.getElementById('rental-local-first-stop')?.value || '';
+      const firstEl = document.getElementById('rental-local-first-stop');
+      const primary = firstEl?.value || '';
+      if (firstEl && firstEl.dataset) delete firstEl.dataset.autoSynced;
       stops.push({ label: primary, lat: null, lng: null });
     }
     if (stops.length >= 6) {

@@ -267,7 +267,7 @@ class AlternateLoginTest extends TestCase
         $response->assertSee('id="btn-auth-clerk"', false);
         $response->assertSee('id="btn-signup-firebase-google"', false);
         $response->assertSee('id="btn-signup-clerk"', false);
-        $response->assertSee('Firebase ID / Google', false);
+        $response->assertSee('Google', false);
         $response->assertSee('Clerk Auth', false);
 
         // Assert Alternate Auth modal dialog

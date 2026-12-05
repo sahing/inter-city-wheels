@@ -4,7 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\EmailLog;
+use App\Models\MapApiLog;
 use App\Models\PlatformSetting;
+use App\Services\LocationSearchCacheService;
+use App\Services\Maps\ApiKeyPoolManager;
+use App\Services\Maps\MapGateway;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -978,6 +982,487 @@ class PlatformSettingAdminController extends Controller
             'sent' => EmailLog::where('status', EmailLog::STATUS_SENT)->count(),
             'failed' => EmailLog::where('status', EmailLog::STATUS_FAILED)->count(),
             'skipped' => EmailLog::where('status', EmailLog::STATUS_SKIPPED)->count(),
+        ];
+    }
+
+    /**
+     * Save modular Map API providers (Mapbox, OpenStreetMap, Google Maps) and DB cache settings.
+     */
+    public function updateMapSettings(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'map_primary_provider' => 'required|string|in:osm,mapbox,google',
+            'map_fallback_provider' => 'required|string|in:none,osm,mapbox,google',
+            'map_provider_routing_mode' => 'nullable|string|in:priority_fallback,time_window,round_robin,random_shuffle',
+            'map_db_cache_enabled' => 'nullable|boolean',
+            'map_route_ttl_days' => 'required|integer|min:0|max:3650',
+            'map_place_ttl_days' => 'required|integer|min:0|max:3650',
+            'map_log_cache_hits' => 'nullable|boolean',
+            'map_key_rotation_mode' => 'nullable|string|in:time_window,round_robin,random_shuffle,least_used',
+            'map_key_rotation_interval_minutes' => 'nullable|integer|min:1|max:10080',
+            'map_key_cooldown_minutes' => 'nullable|integer|min:0|max:1440',
+            'osm_enabled' => 'nullable|boolean',
+            'mapbox_enabled' => 'nullable|boolean',
+            'mapbox_profile' => 'nullable|string|in:driving,driving-traffic',
+            'mapbox_access_token' => 'nullable|string|max:500',
+            'clear_mapbox_access_token' => 'nullable|boolean',
+            'google_maps_enabled' => 'nullable|boolean',
+            'google_maps_api_key' => 'nullable|string|max:500',
+            'clear_google_maps_api_key' => 'nullable|boolean',
+        ]);
+
+        PlatformSetting::set('map_primary_provider', $validated['map_primary_provider']);
+        PlatformSetting::set('map_fallback_provider', $validated['map_fallback_provider']);
+        if (! empty($validated['map_provider_routing_mode'])) {
+            PlatformSetting::set('map_provider_routing_mode', $validated['map_provider_routing_mode']);
+        }
+        PlatformSetting::set('map_db_cache_enabled', $request->boolean('map_db_cache_enabled', true) ? '1' : '0');
+        PlatformSetting::set('map_route_ttl_days', (string) $validated['map_route_ttl_days']);
+        PlatformSetting::set('map_place_ttl_days', (string) $validated['map_place_ttl_days']);
+        PlatformSetting::set('map_log_cache_hits', $request->boolean('map_log_cache_hits', true) ? '1' : '0');
+        if (! empty($validated['map_key_rotation_mode'])) {
+            PlatformSetting::set('map_key_rotation_mode', $validated['map_key_rotation_mode']);
+        }
+        if (isset($validated['map_key_rotation_interval_minutes'])) {
+            PlatformSetting::set('map_key_rotation_interval_minutes', (string) $validated['map_key_rotation_interval_minutes']);
+        }
+        if (isset($validated['map_key_cooldown_minutes'])) {
+            PlatformSetting::set('map_key_cooldown_minutes', (string) $validated['map_key_cooldown_minutes']);
+        }
+
+        PlatformSetting::set('osm_enabled', $request->boolean('osm_enabled', true) ? '1' : '0');
+        PlatformSetting::set('mapbox_enabled', $request->boolean('mapbox_enabled', false) ? '1' : '0');
+        PlatformSetting::set('mapbox_profile', (string) ($validated['mapbox_profile'] ?? 'driving'));
+        PlatformSetting::set('google_maps_enabled', $request->boolean('google_maps_enabled', false) ? '1' : '0');
+
+        $poolMgr = new ApiKeyPoolManager;
+
+        if ($request->boolean('clear_mapbox_access_token')) {
+            PlatformSetting::set('mapbox_access_token', '');
+        } elseif (! empty($validated['mapbox_access_token'])) {
+            $tok = trim((string) $validated['mapbox_access_token']);
+            PlatformSetting::set('mapbox_access_token', $tok);
+            $poolMgr->addKeys('mapbox', [$tok]);
+        }
+
+        if ($request->boolean('clear_google_maps_api_key')) {
+            PlatformSetting::set('google_maps_api_key', '');
+        } elseif (! empty($validated['google_maps_api_key'])) {
+            $gkey = trim((string) $validated['google_maps_api_key']);
+            PlatformSetting::set('google_maps_api_key', $gkey);
+            $poolMgr->addKeys('google', [$gkey]);
+        }
+
+        (new LocationSearchCacheService)->clearRecentFailures();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Map provider & cache settings saved successfully!',
+            'map_settings' => PlatformSetting::mapSettings(),
+        ]);
+    }
+
+    /**
+     * Add one or multiple API keys (array / newline-separated) to a provider's rotation pool.
+     */
+    public function addMapProviderKeys(Request $request, ApiKeyPoolManager $poolMgr)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'provider' => 'required|string|in:mapbox,google',
+            'label' => 'nullable|string|max:80',
+            'key' => 'nullable|string|max:500',
+            'bulk_keys' => 'nullable|string|max:10000',
+            'keys' => 'nullable|array|max:50',
+        ]);
+
+        $items = [];
+        if (! empty($validated['keys']) && is_array($validated['keys'])) {
+            foreach ($validated['keys'] as $idx => $entry) {
+                if (is_array($entry) && ! empty($entry['key'])) {
+                    $items[] = [
+                        'label' => $entry['label'] ?? ($validated['label'] ?? null),
+                        'key' => (string) $entry['key'],
+                        'is_active' => (bool) ($entry['is_active'] ?? true),
+                    ];
+                } elseif (is_string($entry) && trim($entry) !== '') {
+                    $items[] = [
+                        'label' => $validated['label'] ? $validated['label'].' #'.($idx + 1) : null,
+                        'key' => trim($entry),
+                    ];
+                }
+            }
+        }
+        if (! empty($validated['key'])) {
+            $items[] = [
+                'label' => $validated['label'] ?? null,
+                'key' => trim((string) $validated['key']),
+            ];
+        }
+        if (! empty($validated['bulk_keys'])) {
+            $lines = preg_split('/[\r\n,;]+/', (string) $validated['bulk_keys']) ?: [];
+            foreach ($lines as $idx => $line) {
+                $clean = trim($line);
+                if ($clean !== '') {
+                    $items[] = [
+                        'label' => ! empty($validated['label']) ? $validated['label'].' #'.($idx + 1) : null,
+                        'key' => $clean,
+                    ];
+                }
+            }
+        }
+
+        if ($items === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Provide at least one API key to add to the pool.',
+            ], 422);
+        }
+
+        $pool = $poolMgr->addKeys($validated['provider'], $items);
+        (new LocationSearchCacheService)->clearRecentFailures();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Added '.count($items).' key(s) to '.strtoupper($validated['provider']).' rotation pool.',
+            'pool' => $pool,
+            'map_settings' => PlatformSetting::mapSettings(),
+        ]);
+    }
+
+    public function toggleMapProviderKey(string $provider, string $keyId, ApiKeyPoolManager $poolMgr)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+        if (! in_array($provider, ApiKeyPoolManager::VALID_PROVIDERS, true)) {
+            return response()->json(['success' => false, 'message' => 'Unknown provider.'], 422);
+        }
+
+        $updated = $poolMgr->toggleKey($provider, $keyId);
+        if ($updated === null) {
+            return response()->json(['success' => false, 'message' => 'Key not found in pool.'], 404);
+        }
+        (new LocationSearchCacheService)->clearRecentFailures();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Key '.($updated['is_active'] ? 'activated' : 'paused').'.',
+            'key' => $updated,
+            'pool' => $poolMgr->safePoolSummary($provider),
+            'map_settings' => PlatformSetting::mapSettings(),
+        ]);
+    }
+
+    public function resetMapProviderKeyCooldown(string $provider, string $keyId, ApiKeyPoolManager $poolMgr)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+        if (! in_array($provider, ApiKeyPoolManager::VALID_PROVIDERS, true)) {
+            return response()->json(['success' => false, 'message' => 'Unknown provider.'], 422);
+        }
+
+        $updated = $poolMgr->resetCooldown($provider, $keyId);
+        if ($updated === null) {
+            return response()->json(['success' => false, 'message' => 'Key not found in pool.'], 404);
+        }
+        (new LocationSearchCacheService)->clearRecentFailures();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Key cooldown cleared.',
+            'key' => $updated,
+            'pool' => $poolMgr->safePoolSummary($provider),
+            'map_settings' => PlatformSetting::mapSettings(),
+        ]);
+    }
+
+    public function deleteMapProviderKey(string $provider, string $keyId, ApiKeyPoolManager $poolMgr)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+        if (! in_array($provider, ApiKeyPoolManager::VALID_PROVIDERS, true)) {
+            return response()->json(['success' => false, 'message' => 'Unknown provider.'], 422);
+        }
+
+        $removed = $poolMgr->removeKey($provider, $keyId);
+        if (! $removed) {
+            return response()->json(['success' => false, 'message' => 'Key not found in pool.'], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Key removed from rotation pool.',
+            'pool' => $poolMgr->safePoolSummary($provider),
+            'map_settings' => PlatformSetting::mapSettings(),
+        ]);
+    }
+
+    /**
+     * Probe a specific map provider (or the active chain) with a sample route/geocode check.
+     */
+    public function testMapProvider(Request $request, MapGateway $gateway)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'provider' => 'nullable|string|in:auto,osm,mapbox,google',
+            'from_lat' => 'nullable|numeric|between:-90,90',
+            'from_lng' => 'nullable|numeric|between:-180,180',
+            'to_lat' => 'nullable|numeric|between:-90,90',
+            'to_lng' => 'nullable|numeric|between:-180,180',
+        ]);
+
+        $fromLat = (float) ($validated['from_lat'] ?? 22.5726); // Kolkata
+        $fromLng = (float) ($validated['from_lng'] ?? 88.3639);
+        $toLat = (float) ($validated['to_lat'] ?? 24.1750);     // Murshidabad
+        $toLng = (float) ($validated['to_lng'] ?? 88.2800);
+
+        $target = (string) ($validated['provider'] ?? 'auto');
+        if ($target !== 'auto') {
+            $provider = $gateway->providers()[$target] ?? null;
+            if (! $provider || ! $provider->routingEnabled()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => strtoupper($target).' provider is disabled or missing credentials.',
+                ], 422);
+            }
+
+            $res = $provider->route($fromLat, $fromLng, $toLat, $toLng);
+            (new \App\Services\Maps\MapApiLogger)->record([
+                'provider' => $provider->key(),
+                'engine' => $res['engine'] ?? $provider->routeEngine(),
+                'operation' => 'route',
+                'status' => ($res['ok'] ?? false) && ! empty($res['route']) ? MapApiLog::STATUS_SUCCESS : MapApiLog::STATUS_FAILED,
+                'is_billable' => true,
+                'cache_hit' => false,
+                'query_summary' => 'Admin Test Probe (Kolkata → Murshidabad)',
+                'endpoint' => $res['endpoint'] ?? null,
+                'http_status' => $res['http_status'] ?? null,
+                'latency_ms' => $res['latency_ms'] ?? null,
+                'distance_km' => $res['route']['distance_km'] ?? null,
+                'duration_min' => $res['route']['duration_min'] ?? null,
+                'error_message' => $res['error'] ?? null,
+                'meta' => array_filter([
+                    'admin_probe' => true,
+                    'key_id' => $res['key_id'] ?? null,
+                    'key_label' => $res['key_label'] ?? null,
+                ], static fn ($v) => $v !== null),
+            ]);
+
+            if (! ($res['ok'] ?? false) || empty($res['route'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $provider->label().' probe failed: '.($res['error'] ?? 'No route returned'),
+                    'probe' => $res,
+                ], 422);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => $provider->label().' responded in '.($res['latency_ms'] ?? 0).' ms ('.$res['route']['distance_km'].' km).',
+                'probe' => $res,
+            ]);
+        }
+
+        $route = $gateway->route($fromLat, $fromLng, $toLat, $toLng, 'Kolkata', 'Murshidabad');
+        if ($route === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No configured map provider or cached route could measure the test route.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => (! empty($route['cached']) ? 'Served from DB Cache' : 'Measured via '.strtoupper((string) $route['engine'])).' — '.$route['distance_km'].' km ('.$gateway->formatDuration((int) $route['duration_min']).').',
+            'route' => $route,
+        ]);
+    }
+
+    /**
+     * List Map API & DB Cache analytics logs for Admin.
+     */
+    public function mapApiLogs(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        if (! Schema::hasTable('map_api_logs')) {
+            return response()->json([
+                'success' => true,
+                'logs' => [],
+                'stats' => $this->mapApiLogStats(),
+                'pagination' => ['current_page' => 1, 'last_page' => 1, 'total' => 0],
+            ]);
+        }
+
+        $query = MapApiLog::query()->orderByDesc('id');
+
+        $provider = strtolower(trim((string) $request->query('provider', 'all')));
+        if ($provider !== '' && $provider !== 'all') {
+            $query->where('provider', $provider);
+        }
+
+        $operation = strtolower(trim((string) $request->query('operation', 'all')));
+        if ($operation !== '' && $operation !== 'all') {
+            $query->where('operation', $operation);
+        }
+
+        $status = strtolower(trim((string) $request->query('status', 'all')));
+        if ($status !== '' && $status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $search = trim((string) $request->query('q', ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search): void {
+                $sub->where('query_summary', 'like', "%{$search}%")
+                    ->orWhere('engine', 'like', "%{$search}%")
+                    ->orWhere('endpoint', 'like', "%{$search}%")
+                    ->orWhere('error_message', 'like', "%{$search}%");
+            });
+        }
+
+        $perPage = max(10, min(100, (int) $request->query('per_page', 25)));
+        $paginator = $query->paginate($perPage);
+
+        $logs = $paginator->getCollection()->map(static function (MapApiLog $log): array {
+            return [
+                'id' => $log->id,
+                'provider' => $log->provider,
+                'engine' => $log->engine,
+                'operation' => $log->operation,
+                'status' => $log->status,
+                'is_billable' => (bool) $log->is_billable,
+                'cache_hit' => (bool) $log->cache_hit,
+                'query_summary' => $log->query_summary,
+                'endpoint' => $log->endpoint,
+                'http_status' => $log->http_status,
+                'latency_ms' => $log->latency_ms,
+                'distance_km' => $log->distance_km,
+                'duration_min' => $log->duration_min,
+                'error_message' => $log->error_message,
+                'meta' => $log->meta,
+                'created_at' => $log->created_at?->toIso8601String(),
+                'created_at_human' => $log->created_at?->format('d M Y, h:i:s A'),
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'logs' => $logs,
+            'stats' => $this->mapApiLogStats(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * Clear Map API audit logs (all or filtered by provider/status).
+     */
+    public function clearMapApiLogs(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        if (! Schema::hasTable('map_api_logs')) {
+            return response()->json([
+                'success' => true,
+                'deleted' => 0,
+                'stats' => $this->mapApiLogStats(),
+            ]);
+        }
+
+        $provider = strtolower(trim((string) $request->input('provider', 'all')));
+        $status = strtolower(trim((string) $request->input('status', 'all')));
+
+        $query = MapApiLog::query();
+        if ($provider !== '' && $provider !== 'all') {
+            $query->where('provider', $provider);
+        }
+        if ($status !== '' && $status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $deleted = $query->delete();
+
+        return response()->json([
+            'success' => true,
+            'deleted' => $deleted,
+            'message' => $deleted > 0 ? "Cleared {$deleted} map API log entries." : 'No matching map API log entries to clear.',
+            'stats' => $this->mapApiLogStats(),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function mapApiLogStats(): array
+    {
+        if (! Schema::hasTable('map_api_logs')) {
+            return [
+                'total' => 0,
+                'cache_hits' => 0,
+                'billable_calls' => 0,
+                'failed' => 0,
+                'cache_hit_rate' => 0,
+                'avg_latency_ms' => 0,
+                'by_provider' => [],
+            ];
+        }
+
+        $total = MapApiLog::count();
+        $cacheHits = MapApiLog::where('cache_hit', true)->count();
+        $billable = MapApiLog::where('is_billable', true)->count();
+        $failed = MapApiLog::where('status', MapApiLog::STATUS_FAILED)->count();
+        $avgLatency = (int) round((float) (MapApiLog::where('is_billable', true)->whereNotNull('latency_ms')->avg('latency_ms') ?? 0));
+        $byProvider = MapApiLog::query()
+            ->where('is_billable', true)
+            ->selectRaw('provider, COUNT(*) as calls')
+            ->groupBy('provider')
+            ->pluck('calls', 'provider')
+            ->all();
+
+        return [
+            'total' => $total,
+            'cache_hits' => $cacheHits,
+            'billable_calls' => $billable,
+            'failed' => $failed,
+            'cache_hit_rate' => $total > 0 ? (int) round(($cacheHits / $total) * 100) : 0,
+            'avg_latency_ms' => $avgLatency,
+            'by_provider' => $byProvider,
         ];
     }
 }

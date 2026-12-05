@@ -34,6 +34,26 @@ class LocalPackage extends Model
     }
 
     /**
+     * Primary city configured on this package when scoped to specific city/cities.
+     */
+    public function defaultCityName(): ?string
+    {
+        if ($this->isAllCities()) {
+            return null;
+        }
+
+        $rawCities = preg_split('/[,\/|;]+/', (string) $this->city) ?: [];
+        foreach ($rawCities as $token) {
+            $clean = trim((string) $token);
+            if ($clean !== '') {
+                return $clean;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether this package is eligible for the given city input.
      */
     public function matchesCity(?string $city): bool

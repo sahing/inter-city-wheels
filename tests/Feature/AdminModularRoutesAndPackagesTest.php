@@ -335,15 +335,17 @@ class AdminModularRoutesAndPackagesTest extends TestCase
         $this->assertNotContains('CART_HORSE_TEST_2H_20KM', $kolCodes);
         $this->assertContains('8_80', $kolCodes);
 
-        // 2. Initial Blade view filters dropdown options by initial city
+        // 2. Initial Blade view filters dropdown options by initial city and defaults local drop location to the city
         $mshPage = $this->get('/?type=local&pickup=Murshidabad');
         $mshPage->assertOk();
         $mshPage->assertSee('value="CART_HORSE_TEST_2H_20KM"', false);
         $mshPage->assertSee('2 HOURS (20 KM)', false);
+        $this->assertMatchesRegularExpression('/id="rental-local-first-stop"[^>]*value="Murshidabad"/', $mshPage->getContent());
 
         $kolPage = $this->get('/?type=local&pickup=Kolkata');
         $kolPage->assertOk();
         $kolPage->assertDontSee('value="CART_HORSE_TEST_2H_20KM"', false);
+        $this->assertMatchesRegularExpression('/id="rental-local-first-stop"[^>]*value="Kolkata"/', $kolPage->getContent());
 
         // 3. Quote calculation resolves 20 km / 2 hrs and exact configured fare + overrun rates for Murshidabad, and rejects mismatched city
         $quoteMsh = $this->getJson('/api/routes/calculate?trip_type=local&from=Murshidabad&to=Murshidabad&local_package=CART_HORSE_TEST_2H_20KM&fleet=horse')
@@ -356,6 +358,20 @@ class AdminModularRoutesAndPackagesTest extends TestCase
         $this->assertEquals(12.0, (float) $quoteMsh->json('quote.extra_km_rate'));
         $this->assertEquals(20.0, (float) $quoteMsh->json('quote.extra_hour_rate'));
 
+        // Calling quote with only local_package (omitting from & to) defaults both pickup/drop city to Murshidabad and uses package km (20)
+        $quotePkgOnly = $this->getJson('/api/routes/calculate?trip_type=local&local_package=CART_HORSE_TEST_2H_20KM&fleet=horse')
+            ->assertOk();
+        $this->assertSame('Murshidabad', $quotePkgOnly->json('route.from_city'));
+        $this->assertSame('Murshidabad', $quotePkgOnly->json('route.to_city'));
+        $this->assertSame(20, (int) $quotePkgOnly->json('route.distance_km'));
+        $this->assertEquals(100.0, (float) $quotePkgOnly->json('quote.total_amount'));
+
+        // Calling quote with from=Murshidabad and omitting `to` defaults `to_city` to Murshidabad (not Digha)
+        $quoteNoTo = $this->getJson('/api/routes/calculate?trip_type=local&from=Murshidabad&local_package=CART_HORSE_TEST_2H_20KM&fleet=horse')
+            ->assertOk();
+        $this->assertSame('Murshidabad', $quoteNoTo->json('route.to_city'));
+        $this->assertSame(20, (int) $quoteNoTo->json('route.distance_km'));
+
         // Extra KM overrun uses package's configured extra_km_rate (₹12/km): 25 km - 20 km = 5 km * ₹12 = ₹60 => ₹160 total
         $quoteMshOverrun = $this->getJson('/api/routes/calculate?trip_type=local&from=Murshidabad&to=Murshidabad&local_package=CART_HORSE_TEST_2H_20KM&fleet=horse&actual_km=25')
             ->assertOk();
@@ -366,20 +382,20 @@ class AdminModularRoutesAndPackagesTest extends TestCase
             ->assertOk();
         $this->assertNotSame(20, (int) $quoteKol->json('route.distance_km'));
 
-        // 4. Booking endpoint accepts >20 char package codes and charges exact package fare
+        // 4. Booking endpoint accepts >20 char package codes, defaults drop_location & to_city to package city, and charges exact package fare
         $bookingRes = $this->actingAs($customer)->postJson('/api/bookings', [
             'service_type' => 'cab',
             'trip_type' => 'local',
             'from_city' => 'Murshidabad',
-            'to_city' => 'Murshidabad',
             'pickup_location' => 'Hazarduari Palace, Murshidabad',
-            'drop_location' => 'Hazarduari Palace, Murshidabad',
             'customer_name' => 'Heritage Rider',
             'customer_phone' => '+919876543210',
             'fleet_category' => 'horse',
             'local_package' => 'CART_HORSE_TEST_2H_20KM',
         ]);
         $bookingRes->assertOk();
+        $this->assertSame('Murshidabad', $bookingRes->json('booking.drop_location'));
+        $this->assertSame('Murshidabad → Murshidabad', $bookingRes->json('booking.route_summary'));
         $this->assertSame(20, (int) $bookingRes->json('booking.booked_distance_km'));
         $this->assertEquals(100.0, (float) $bookingRes->json('booking.base_fare'));
         $this->assertEquals(100.0, (float) $bookingRes->json('booking.total_amount'));
@@ -393,11 +409,13 @@ class AdminModularRoutesAndPackagesTest extends TestCase
         );
         $this->assertNotContains('CART_HORSE_TEST_2H_20KM', $afterDeactivateCodes);
 
-        // 6. JS dynamic population & condition helpers are wired
+        // 6. JS dynamic population, default drop city sync & package km distance helpers are wired
         $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
         $this->assertStringContainsString('refreshLocalPackageOptions', $jsContent);
         $this->assertStringContainsString('localPackageMatchesConditions', $jsContent);
         $this->assertStringContainsString('fetchActiveLocalPackages', $jsContent);
         $this->assertStringContainsString('onLocalPackageChange', $jsContent);
+        $this->assertStringContainsString('getLocalPackageDefaultCity', $jsContent);
+        $this->assertStringContainsString('syncLocalDropDefaultFromContext', $jsContent);
     }
 }

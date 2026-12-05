@@ -22,13 +22,14 @@ class RouteCalculationController extends Controller
      */
     public function calculate(Request $request)
     {
-        $from = trim((string) $request->query('from', 'Kolkata'));
-        $to = trim((string) $request->query('to', 'Digha'));
         $tripType = (string) $request->query('trip_type', 'oneway');
 
         if (! in_array($tripType, ['oneway', 'roundtrip', 'local', 'airport'], true)) {
             $tripType = 'oneway';
         }
+
+        $from = trim((string) $request->query('from', $tripType === 'local' ? '' : 'Kolkata'));
+        $to = trim((string) $request->query('to', $tripType === 'local' ? '' : 'Digha'));
 
         $requestId = $request->filled('request_id')
             ? mb_substr(trim((string) $request->query('request_id')), 0, 64)

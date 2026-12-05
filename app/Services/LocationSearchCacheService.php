@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\LocationSearchRequest;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class LocationSearchCacheService
 {
@@ -114,6 +115,18 @@ class LocationSearchCacheService
         }
 
         return hash('sha256', 'location-search|'.mb_strtolower($clean));
+    }
+
+    public function clearRecentFailures(): int
+    {
+        if (! Schema::hasTable('location_search_requests')) {
+            return 0;
+        }
+
+        return LocationSearchRequest::query()
+            ->whereIn('status', ['unresolved', 'pending'])
+            ->whereNotNull('last_geocode_attempt_at')
+            ->update(['last_geocode_attempt_at' => null]);
     }
 
     public function pruneExpiredSearches(): int

@@ -52,7 +52,7 @@ class BookingController extends Controller
         $validated = $request->validate([
             'service_type' => 'required|in:cab,bus',
             'trip_type' => 'nullable|string|in:oneway,roundtrip,local,airport',
-            'from_city' => 'required|string|max:120',
+            'from_city' => 'required_unless:trip_type,local|nullable|string|max:120',
             'to_city' => 'nullable|string|max:120',
             'pickup_location' => 'required|string|max:255',
             'drop_location' => 'nullable|string|max:255',
@@ -99,7 +99,14 @@ class BookingController extends Controller
         ]);
 
         $tripType = $validated['trip_type'] ?? 'oneway';
-        $toCity = $validated['to_city'] ?? ($tripType === 'local' ? ($validated['from_city'].' Local') : 'Destination');
+        $rawFromCity = trim((string) ($validated['from_city'] ?? ''));
+        $rawToCity = trim((string) ($validated['to_city'] ?? ''));
+        if ($tripType !== 'local' && $rawFromCity === '') {
+            throw ValidationException::withMessages([
+                'from_city' => 'The from city field is required.',
+            ]);
+        }
+        $toCity = $rawToCity !== '' ? $rawToCity : ($tripType === 'local' ? $rawFromCity : 'Destination');
 
         $tz = (string) config('app.timezone', 'UTC');
         $parsedDeparture = null;
@@ -133,8 +140,10 @@ class BookingController extends Controller
             }
         }
 
-        $dropLocation = $validated['drop_location']
-            ?? ($tripType === 'local' ? 'Local City Sightseeing & Transit' : 'Drop Address');
+        $rawDropLocation = trim((string) ($validated['drop_location'] ?? ''));
+        $dropLocation = $rawDropLocation !== ''
+            ? $rawDropLocation
+            : ($tripType === 'local' ? ($toCity !== '' ? $toCity : 'Local City Sightseeing & Transit') : 'Drop Address');
 
         $fleet = $this->fares->normalizeFleet((string) ($validated['fleet_category'] ?? 'suv'));
 
@@ -158,7 +167,7 @@ class BookingController extends Controller
         // inventing a distance for a city it cannot ground.
         try {
             $trip = $this->fares->resolveTrip([
-                'from_city' => $validated['from_city'],
+                'from_city' => $rawFromCity,
                 'to_city' => $toCity,
                 'trip_type' => $tripType,
                 'local_package' => $validated['local_package'] ?? null,
@@ -176,6 +185,22 @@ class BookingController extends Controller
                 'code' => 'distance_unresolvable',
                 'message' => $e->getMessage(),
             ] + $e->toArray(), 422);
+        }
+
+        $effectiveFromCity = $rawFromCity !== '' ? $rawFromCity : trim((string) ($trip['from_city'] ?? ''));
+        if ($effectiveFromCity === '') {
+            throw ValidationException::withMessages([
+                'from_city' => 'The from city field is required.',
+            ]);
+        }
+        if ($tripType === 'local') {
+            $resolvedLocalDrop = trim((string) ($trip['to_city'] ?? '')) ?: $effectiveFromCity;
+            if ($rawToCity === '') {
+                $toCity = $resolvedLocalDrop;
+            }
+            if ($rawDropLocation === '') {
+                $dropLocation = $resolvedLocalDrop;
+            }
         }
 
         $isBus = $validated['service_type'] === 'bus';
@@ -273,6 +298,7 @@ class BookingController extends Controller
                 $validated,
                 $trip,
                 $tripType,
+                $effectiveFromCity,
                 $toCity,
                 $dropLocation,
                 $fleet,
@@ -374,8 +400,8 @@ class BookingController extends Controller
 
                 $localStops = is_array($trip['local_stops'] ?? null) ? $trip['local_stops'] : [];
                 $routeSummary = ($tripType === 'local' && count($localStops) > 0)
-                    ? "{$validated['from_city']} Local (".count($localStops).' stop'.(count($localStops) > 1 ? 's' : '').')'
-                    : "{$validated['from_city']} → {$toCity}";
+                    ? "{$effectiveFromCity} Local (".count($localStops).' stop'.(count($localStops) > 1 ? 's' : '').')'
+                    : "{$effectiveFromCity} → {$toCity}";
 
                 $booking = $this->workflow->create([
                     'booking_reference' => $this->references->generate(),

@@ -140,7 +140,7 @@ class UserRegistrationAndOtpLoginTest extends TestCase
         $this->get('/login')->assertOk()->assertSee('Customer Sign In');
         $this->get('/driver')
             ->assertOk()
-            ->assertSee('Driver Partner Portal')
+            ->assertSee('Driver Partner')
             ->assertSee('/driver/register', false)
             ->assertSee('name="vehicle_model"', false)
             ->assertSee('name="vehicle_plate"', false)

@@ -253,13 +253,15 @@ class RegionalLocationService
             }
         }
 
-        // 3. Durable GeoPlaceCache (previously discovered OpenStreetMap cities)
+            // 3. Durable GeoPlaceCache (previously discovered Map API cities)
         if (strlen($cleanQ) >= 2) {
             $cachedPlaces = app(GeoCacheService::class)->searchPlaces($cleanQ, 5);
             foreach ($cachedPlaces as $cp) {
                 $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($cp['name']));
                 if (! isset($seenKeys[$lookupKey])) {
                     $seenKeys[$lookupKey] = true;
+                    $providerObj = app(\App\Services\Maps\MapGateway::class)->providerForEngine($cp['source_provider'] ?? 'osm');
+                    $badge = $providerObj ? $providerObj->badgeLabel() : 'OpenStreetMap';
                     $results[] = [
                         'name' => $cp['name'],
                         'state' => $cp['state'] ?? 'India',
@@ -267,7 +269,7 @@ class RegionalLocationService
                         'longitude' => (float) $cp['lng'],
                         'airport_code' => null,
                         'is_registered' => false,
-                        'badge' => 'OpenStreetMap',
+                        'badge' => $badge,
                         'type' => 'geocoded',
                         'cached' => true,
                         'beyond_region' => (bool) ($cp['is_beyond_region'] ?? ! self::isWithinServiceRegion((float) $cp['lat'], (float) $cp['lng'], $cp['name'])),
@@ -443,26 +445,27 @@ class RegionalLocationService
     }
 
     /**
-     * OpenStreetMap (Nominatim) place lookup, via OsmGeoService so that the
-     * timeout, identifying User-Agent, one-request-per-second throttle and
-     * caching all live in one place.
+     * Place lookup via the modular MapGateway (DB cache first, then configured
+     * provider chain such as Mapbox / OpenStreetMap / Google Maps).
      *
-     * Returns no results when OSM is disabled or unreachable: the curated
-     * catalogue and the registered locations remain the offline answer.
+     * Returns no results when external providers are disabled or unreachable:
+     * the curated catalogue and the registered locations remain the offline answer.
      */
     protected static function geocodeNominatim(string $query): array
     {
-        $service = app(OsmGeoService::class);
+        $gateway = app(\App\Services\Maps\MapGateway::class);
 
-        if (! $service->enabled()) {
+        if (! $gateway->geocodingEnabled()) {
             return [];
         }
 
         $items = [];
 
-        foreach ($service->search($query, 3) as $place) {
+        foreach ($gateway->search($query, 3) as $place) {
             $lat = (float) $place['latitude'];
             $lng = (float) $place['longitude'];
+            $providerObj = $gateway->providerForEngine($place['source'] ?? null);
+            $badge = (string) ($place['badge'] ?? ($providerObj ? $providerObj->badgeLabel() : 'OpenStreetMap'));
 
             $items[] = [
                 'name' => $place['name'],
@@ -471,7 +474,7 @@ class RegionalLocationService
                 'longitude' => $lng,
                 'airport_code' => null,
                 'is_registered' => false,
-                'badge' => 'OpenStreetMap',
+                'badge' => $badge,
                 'type' => 'geocoded',
                 'cached' => (bool) ($place['cached'] ?? false),
                 'beyond_region' => ! self::isWithinServiceRegion($lat, $lng, (string) $place['name']),

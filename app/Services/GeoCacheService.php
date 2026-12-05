@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\GeoPlaceCache;
 use App\Models\GeoRouteCache;
+use App\Models\PlatformSetting;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Durable memory for OpenStreetMap answers.
@@ -23,9 +25,16 @@ class GeoCacheService
     /** null = not probed yet, false = unusable for the rest of this request. */
     private ?bool $available = null;
 
+    private ?bool $hasSourceProviderColumn = null;
+
     public function enabled(): bool
     {
-        return (bool) config('services.osm.db_cache', true) && $this->available !== false;
+        $dbSetting = PlatformSetting::safeGet('map_db_cache_enabled');
+        $dbEnabled = ($dbSetting !== null && $dbSetting !== '')
+            ? ($dbSetting === '1')
+            : (bool) config('services.osm.db_cache', true);
+
+        return $dbEnabled && $this->available !== false;
     }
 
     /**
@@ -85,7 +94,10 @@ class GeoCacheService
             return;
         }
 
-        $ttlDays = (int) config('services.osm.route_ttl_days', 30);
+        $ttlRaw = PlatformSetting::safeGet('map_route_ttl_days');
+        $ttlDays = ($ttlRaw !== null && $ttlRaw !== '' && is_numeric($ttlRaw))
+            ? max(0, (int) $ttlRaw)
+            : (int) config('services.osm.route_ttl_days', 30);
 
         $values = [
             'from_name' => self::trimmed($fromName),
@@ -152,6 +164,7 @@ class GeoCacheService
             'name' => (string) $row->name,
             'state' => $row->state,
             'display_name' => $row->display_name,
+            'source_provider' => $row->source_provider ?? null,
             'cached' => true,
         ];
     }
@@ -169,7 +182,10 @@ class GeoCacheService
             return;
         }
 
-        $ttlDays = (int) config('services.osm.place_ttl_days', 90);
+        $ttlRaw = PlatformSetting::safeGet('map_place_ttl_days');
+        $ttlDays = ($ttlRaw !== null && $ttlRaw !== '' && is_numeric($ttlRaw))
+            ? max(0, (int) $ttlRaw)
+            : (int) config('services.osm.place_ttl_days', 90);
         $key = self::placeKey($query);
 
         $values = [
@@ -187,6 +203,9 @@ class GeoCacheService
 
         if (array_key_exists('is_beyond_region', $place)) {
             $values['is_beyond_region'] = (bool) $place['is_beyond_region'];
+        }
+        if (! empty($place['source_provider']) && $this->supportsSourceProviderColumn()) {
+            $values['source_provider'] = mb_substr((string) $place['source_provider'], 0, 32);
         }
 
         try {
@@ -227,6 +246,7 @@ class GeoCacheService
 
         try {
             $rows = GeoPlaceCache::query()
+                ->whereRaw("LOWER(query) NOT LIKE 'reverse:%'")
                 ->where(function ($q) use ($lower) {
                     $q->whereRaw('LOWER(name) LIKE ?', ["%{$lower}%"])
                         ->orWhereRaw('LOWER(query) LIKE ?', ["%{$lower}%"]);
@@ -269,6 +289,7 @@ class GeoCacheService
                 'name' => (string) $row->name,
                 'state' => $row->state,
                 'display_name' => $row->display_name,
+                'source_provider' => $row->source_provider ?? null,
                 'is_beyond_region' => (bool) ($row->is_beyond_region ?? false),
                 'approval_status' => (string) ($row->approval_status ?? 'cached'),
                 'cached' => true,
@@ -299,6 +320,7 @@ class GeoCacheService
 
         try {
             $row = GeoPlaceCache::query()
+                ->whereRaw("LOWER(query) NOT LIKE 'reverse:%'")
                 ->where(function ($q) use ($lower) {
                     $q->whereRaw('LOWER(name) = ?', [$lower])
                         ->orWhereRaw('LOWER(query) = ?', [$lower]);
@@ -327,6 +349,7 @@ class GeoCacheService
             'name' => (string) $row->name,
             'state' => $row->state,
             'display_name' => $row->display_name,
+            'source_provider' => $row->source_provider ?? null,
             'cached' => true,
         ];
     }
@@ -452,6 +475,22 @@ class GeoCacheService
         $this->available = false;
 
         Log::warning('Geo cache unavailable, continuing to the map API: '.$e->getMessage());
+    }
+
+    private function supportsSourceProviderColumn(): bool
+    {
+        if ($this->hasSourceProviderColumn !== null) {
+            return $this->hasSourceProviderColumn;
+        }
+
+        try {
+            $this->hasSourceProviderColumn = Schema::hasTable('geo_place_cache')
+                && Schema::hasColumn('geo_place_cache', 'source_provider');
+        } catch (\Throwable) {
+            $this->hasSourceProviderColumn = false;
+        }
+
+        return $this->hasSourceProviderColumn;
     }
 
     private static function trimmed(?string $value): ?string

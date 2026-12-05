@@ -2,13 +2,19 @@
 
 namespace App\Services;
 
+use App\Services\Maps\MapGateway;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class LocationDetectionService
 {
-    public function __construct(private readonly OsmGeoService $osm) {}
+    private readonly MapGateway $maps;
+
+    public function __construct(?OsmGeoService $osm = null, ?MapGateway $maps = null)
+    {
+        $this->maps = $maps ?? new MapGateway;
+    }
 
     /**
      * Resolve an initial pickup location from browser GPS coordinates.
@@ -24,7 +30,7 @@ class LocationDetectionService
         $lat = round($lat, 6);
         $lng = round($lng, 6);
 
-        $reversed = $this->osm->reverse($lat, $lng);
+        $reversed = $this->maps->reverse($lat, $lng);
         if ($reversed !== null && trim($reversed['name']) !== '') {
             $name = trim($reversed['name']);
             $state = isset($reversed['state']) && trim((string) $reversed['state']) !== ''
