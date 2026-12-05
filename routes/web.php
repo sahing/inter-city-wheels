@@ -122,6 +122,9 @@ Route::prefix('api')->group(function () {
     })->name('api.csrf.token');
 
     Route::get('/routes/calculate', [RouteCalculationController::class, 'calculate'])->name('api.routes.calculate');
+    Route::get('/maps/tiles/{z}/{x}/{y}', [RouteCalculationController::class, 'tile'])
+        ->whereNumber(['z', 'x', 'y'])
+        ->name('api.maps.tile');
     Route::get('/locations/search', [LocationSearchController::class, 'search'])->name('api.locations.search');
     Route::post('/locations/requests', [LocationSearchController::class, 'requestLocation'])
         ->middleware('throttle:6,1')
@@ -442,6 +445,8 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/settings/maps/test', [PlatformSettingAdminController::class, 'testMapProvider'])->name('api.admin.settings.mapsTest');
     Route::get('/admin/settings/maps/logs', [PlatformSettingAdminController::class, 'mapApiLogs'])->name('api.admin.settings.mapLogs');
     Route::delete('/admin/settings/maps/logs', [PlatformSettingAdminController::class, 'clearMapApiLogs'])->name('api.admin.settings.mapLogsClear');
+    Route::post('/admin/settings/promo-cards', [PlatformSettingAdminController::class, 'updatePromoCards'])->name('api.admin.settings.promoCards');
+    Route::post('/admin/settings/promo-cards/upload-image', [PlatformSettingAdminController::class, 'uploadPromoCardImage'])->name('api.admin.settings.promoCardImage');
     Route::post('/admin/users/{id}/verify-email', [UserAdminController::class, 'toggleEmailVerification'])->name('api.admin.users.verifyEmail');
 
     // Driver Bidding Marketplace

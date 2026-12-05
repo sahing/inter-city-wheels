@@ -176,7 +176,8 @@ class OsmMapProvider implements MapProviderInterface
         $endpoint = rtrim($baseUrl, '/').$path;
 
         $res = $this->request($baseUrl, $path, [
-            'overview' => 'false',
+            'overview' => 'simplified',
+            'geometries' => 'geojson',
             'alternatives' => 'false',
             'steps' => 'false',
         ]);
@@ -219,14 +220,17 @@ class OsmMapProvider implements MapProviderInterface
             ];
         }
 
+        $geometry = \App\Services\Maps\MapGateway::extractGeoJsonLatLng($route['geometry'] ?? null);
+
         return [
             'ok' => true,
-            'route' => [
+            'route' => array_filter([
                 'distance_km' => max(1, (int) round(((float) $route['distance']) / 1000)),
                 'duration_min' => max(1, (int) round(((float) $route['duration']) / 60)),
                 'engine' => 'osrm',
                 'profile' => 'driving',
-            ],
+                'geometry' => $geometry,
+            ], static fn ($v) => $v !== null),
             'engine' => 'osrm',
             'endpoint' => $endpoint,
             'http_status' => $res['http_status'],

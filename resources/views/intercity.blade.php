@@ -210,7 +210,7 @@
                             </span>
                             <span id="rental-route-lock-reqid" style="font-size:10.5px; font-weight:700; background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:999px;"></span>
                         </div>
-                        <button type="button" id="btn-change-route-location" class="btn btn-sm btn-outline-primary" onclick="unlockCabRouteForEdit('pickup')" style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700;">
+                        <button type="button" id="btn-change-route-location" class="btn btn-sm btn-change-route-dark" onclick="unlockCabRouteForEdit('pickup')" style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700;">
                             <span class="material-symbols-outlined" style="font-size:15px;">edit_location_alt</span>
                             <span>Change Pickup / Destination Location</span>
                         </button>
@@ -231,9 +231,23 @@
                                 <span class="material-symbols-outlined" style="font-size:14px;">wifi</span>
                                 <span>Use Network</span>
                             </button>
+                            <button
+                                type="button"
+                                class="rental-geo-pill rental-map-toggle-pill"
+                                id="btn-toggle-booking-map"
+                                aria-expanded="false"
+                                aria-pressed="false"
+                                aria-controls="booking-map-locator-panel"
+                                onclick="toggleBookingMapView()"
+                            >
+                                <span class="material-symbols-outlined" id="booking-map-toggle-icon" style="font-size:15px;">visibility</span>
+                                <span id="booking-map-toggle-label">Show Map View</span>
+                            </button>
                         </div>
                         <span id="rental-geo-status" class="rental-geo-status" aria-live="polite"></span>
                     </div>
+
+                    <div id="rental-forms-stage">
 
                     <!-- Hidden legacy inputs for backward compatibility -->
                     <select id="cab-from-city" style="display:none;">
@@ -580,6 +594,50 @@
                             </div>
                         </div>
                     </div>
+                    </div>
+
+                    <!-- Interactive Booking Map Locator View (Toggled via Eye Button) -->
+                    <section id="booking-map-locator-panel" class="booking-map-locator-panel" aria-label="Interactive pickup and drop map locator" style="display:none;">
+                        <div class="booking-map-toolbar">
+                            <div class="booking-map-pin-switch" role="group" aria-label="Select which pin moves on map click">
+                                <button type="button" id="booking-map-mode-pickup" class="booking-map-pin-chip active" aria-pressed="true" onclick="setBookingMapPinMode('pickup')">
+                                    <span class="booking-map-pin-dot pickup" aria-hidden="true"></span>
+                                    <span class="booking-map-pin-text">
+                                        <span class="booking-map-pin-kicker">PICKUP PIN</span>
+                                        <strong id="booking-map-pickup-label">Click map or search city</strong>
+                                        <small id="booking-map-pickup-coords">Awaiting coordinates</small>
+                                    </span>
+                                </button>
+                                <button type="button" class="booking-map-action-btn" title="Swap Pickup and Drop" aria-label="Swap pickup and drop locations" onclick="swapRentalCities()">
+                                    <span class="material-symbols-outlined" style="font-size:18px;">swap_horiz</span>
+                                </button>
+                                <button type="button" id="booking-map-mode-drop" class="booking-map-pin-chip" aria-pressed="false" onclick="setBookingMapPinMode('drop')">
+                                    <span class="booking-map-pin-dot drop" aria-hidden="true"></span>
+                                    <span class="booking-map-pin-text">
+                                        <span class="booking-map-pin-kicker">DROP PIN</span>
+                                        <strong id="booking-map-drop-label">Click map or search city</strong>
+                                        <small id="booking-map-drop-coords">Awaiting coordinates</small>
+                                    </span>
+                                </button>
+                            </div>
+                            <div class="booking-map-actions">
+                                <button type="button" class="rental-geo-pill" id="btn-booking-map-recenter" onclick="centerBookingMap()">
+                                    <span class="material-symbols-outlined" style="font-size:14px;">center_focus_strong</span>
+                                    <span>Center</span>
+                                </button>
+                                <button type="button" class="rental-geo-pill active" id="btn-booking-map-back-form" onclick="toggleBookingMapView(false)">
+                                    <span class="material-symbols-outlined" style="font-size:14px;">visibility_off</span>
+                                    <span>Form View</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="booking-map-canvas-wrap">
+                            <div id="booking-map-canvas" class="booking-map-canvas" role="region" aria-label="Pickup and drop verification map"></div>
+                            <div id="booking-map-live-status" class="booking-map-live-status" aria-live="polite">
+                                Click anywhere on the map or drag markers to verify exact pickup &amp; drop locations.
+                            </div>
+                        </div>
+                    </section>
 
                     <!-- Hidden Date & Time inputs for test backward compatibility -->
                     <input type="hidden" id="cab-pickup-date" value="{{ date('Y-m-d', strtotime('+1 day')) }}">
@@ -664,46 +722,65 @@
             </div>
 
             <!-- ======================================================== -->
-            <!-- 2. PROMOTIONAL BANNER SECTION                            -->
+            <!-- 2. PROMOTIONAL BANNER SECTION (Admin Managed)            -->
             <!-- ======================================================== -->
-            <div class="rental-promo-section">
-                <div class="rental-promo-grid">
-                    @php
-                        $promoPaySettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
-                        $promoAdvPct = $promoPaySettings['payment_advance_pct'] ?? '20';
-                        $promoPartPayOn = ($promoPaySettings['payment_show_part_pay'] ?? '1') === '1';
-                        $promoCashOn = ($promoPaySettings['payment_show_cash'] ?? '1') === '1';
-                    @endphp
-                    <!-- Card 1 -->
-                    <div class="rental-promo-card card-zero-cost" onclick="exploreCabs()">
-                        <span class="rental-promo-badge">PROMO ASSURED</span>
-                        <h3 class="rental-promo-title">Book Now</h3>
-                        <p class="rental-promo-sub" id="promo-advance-copy">
-                            @if($promoPartPayOn && $promoCashOn)
-                                Pay {{ $promoAdvPct }}% advance or pay later to driver.
-                            @elseif($promoPartPayOn)
-                                Pay just {{ $promoAdvPct }}% advance to lock your ride.
-                            @elseif($promoCashOn)
-                                 Pay directly to driver on pickup.
-                            @else
-                                Instant online booking confirmation with transparent pricing.
-                            @endif
-                        </p>
-                    </div>
-
-                    <!-- Card 2 -->
-                    <div class="rental-promo-card card-chardham" onclick="exploreCabs()">
-                        <span class="rental-promo-badge">POPULAR CIRCUITS</span>
-                        <h3 class="rental-promo-title">EXCLUSIVE OUTSTATION OFFERS</h3>
-                        <p class="rental-promo-sub">Discover special pilgrimage, weekend getaways & custom tours.</p>
-                    </div>
-
-                    <!-- Card 3 -->
-                    <div class="rental-promo-card card-free-cancel" onclick="exploreCabs()">
-                        <span class="rental-promo-badge">PEACE OF MIND</span>
-                        <h3 class="rental-promo-title">Free Cancellations</h3>
-                        <p class="rental-promo-sub">Zero cancellation fee up to 1 hour before driver alloted.</p>
-                    </div>
+            @php
+                $promoPaySettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                $promoAdvPct = $promoPaySettings['payment_advance_pct'] ?? '20';
+                $promoPartPayOn = ($promoPaySettings['payment_show_part_pay'] ?? '1') === '1';
+                $promoCashOn = ($promoPaySettings['payment_show_cash'] ?? '1') === '1';
+                $dynamicAdvanceText = ($promoPartPayOn && $promoCashOn)
+                    ? "Pay {$promoAdvPct}% advance or pay later to driver."
+                    : ($promoPartPayOn
+                        ? "Pay just {$promoAdvPct}% advance to lock your ride."
+                        : ($promoCashOn
+                            ? 'Pay directly to driver on pickup.'
+                            : 'Instant online booking confirmation with transparent pricing.'));
+                $promoCardsSectionOn = ($promoPaySettings['promo_cards_enabled'] ?? '1') === '1';
+                $allPromoCards = is_array($promoPaySettings['promo_cards'] ?? null)
+                    ? $promoPaySettings['promo_cards']
+                    : \App\Models\PlatformSetting::promoCardsDefaults();
+                $visiblePromoCards = array_values(array_filter($allPromoCards, static fn ($c) => ! empty($c['is_active'])));
+                $promoThemeClassMap = [
+                    'amber' => 'card-zero-cost',
+                    'emerald' => 'card-chardham',
+                    'sky' => 'card-free-cancel',
+                    'violet' => 'promo-theme-violet',
+                    'crimson' => 'promo-theme-crimson',
+                ];
+            @endphp
+            <div class="rental-promo-section" id="rental-promo-section" style="display:{{ ($promoCardsSectionOn && count($visiblePromoCards) > 0) ? 'block' : 'none' }};">
+                <div class="rental-promo-grid" id="rental-promo-grid">
+                    @foreach($visiblePromoCards as $pIdx => $pCard)
+                        @php
+                            $themeKey = $pCard['theme'] ?? 'amber';
+                            $themeClass = $promoThemeClassMap[$themeKey] ?? 'card-zero-cost';
+                            $rawSub = (string) ($pCard['subtitle'] ?? '');
+                            $isDynamicCopy = str_contains($rawSub, '{dynamic_advance}');
+                            $resolvedSub = $isDynamicCopy
+                                ? str_replace('{dynamic_advance}', $dynamicAdvanceText, $rawSub)
+                                : $rawSub;
+                            $imgUrl = trim((string) ($pCard['image_url'] ?? ''));
+                            $cardBgStyle = $imgUrl !== ''
+                                ? "background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.80) 100%), url('" . e($imgUrl) . "'); background-size: cover; background-position: center;"
+                                : '';
+                            $actType = $pCard['action_type'] ?? 'explore';
+                            $actVal = (string) ($pCard['action_value'] ?? '');
+                            $onClickExpr = match ($actType) {
+                                'tab_oneway' => "switchRentalTab('oneway'); document.getElementById('cab-step-1')?.scrollIntoView({behavior:'smooth'});",
+                                'tab_roundtrip' => "switchRentalTab('roundtrip'); document.getElementById('cab-step-1')?.scrollIntoView({behavior:'smooth'});",
+                                'tab_local' => "switchRentalTab('local'); document.getElementById('cab-step-1')?.scrollIntoView({behavior:'smooth'});",
+                                'tab_airport' => "switchRentalTab('airport'); document.getElementById('cab-step-1')?.scrollIntoView({behavior:'smooth'});",
+                                'url' => ($actVal !== '' ? "window.location.href='" . e($actVal) . "'" : 'exploreCabs()'),
+                                default => 'exploreCabs()',
+                            };
+                        @endphp
+                        <div class="rental-promo-card {{ $themeClass }}" onclick="{{ $onClickExpr }}" @if($cardBgStyle !== '') style="{{ $cardBgStyle }}" @endif>
+                            <span class="rental-promo-badge">{{ $pCard['badge'] }}</span>
+                            <h3 class="rental-promo-title">{{ $pCard['title'] }}</h3>
+                            <p class="rental-promo-sub" @if($isDynamicCopy || $pIdx === 0) id="promo-advance-copy" @endif>{{ $resolvedSub }}</p>
+                        </div>
+                    @endforeach
                 </div>
             </div>
 
@@ -3740,6 +3817,30 @@
                                         <a href="javascript:void(0)" class="admin-system-sublink" data-system-sub="maps" onclick="switchAdminSection('system'); switchSystemSubTab('maps');" style="display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:6px; font-size:11.5px; font-weight:600; color:#cbd5e1; text-decoration:none;">
                                             <span class="material-symbols-outlined" style="font-size:14px;">map</span>
                                             <span>Maps &amp; API Logs</span>
+                                        </a>
+                                    </li>
+                                </ul>
+                            </li>
+
+                            <!-- 8. PAGE MANAGEMENT (After Settings) -->
+                            @php
+                                $adminPromoSettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                                $adminPromoCardsList = is_array($adminPromoSettings['promo_cards'] ?? null)
+                                    ? $adminPromoSettings['promo_cards']
+                                    : \App\Models\PlatformSetting::promoCardsDefaults();
+                            @endphp
+                            <li class="admin-nav-item admin-nav-group" data-nav-group="page-management">
+                                <a href="javascript:void(0)" class="admin-nav-link admin-nav-parent" data-section="page-management" onclick="toggleAdminNavGroup('page-management'); switchAdminSection('page-management');">
+                                    <span class="material-symbols-outlined admin-nav-icon">web</span>
+                                    <span class="admin-nav-text">Page Management</span>
+                                    <span class="material-symbols-outlined admin-nav-chevron" id="admin-chevron-page-management" style="font-size:17px; margin-left:auto; transition:transform 0.2s;">expand_more</span>
+                                </a>
+                                <ul id="admin-subnav-page-management" class="admin-nav-sublist" style="list-style:none; padding:4px 0 6px 26px; margin:0; display:none; flex-direction:column; gap:2px;">
+                                    <li>
+                                        <a href="javascript:void(0)" class="admin-nav-link admin-nav-sublink" data-section="page-management" onclick="switchAdminSection('page-management')" style="padding:6px 10px; font-size:12px;">
+                                            <span class="material-symbols-outlined admin-nav-icon" style="font-size:16px;">view_carousel</span>
+                                            <span class="admin-nav-text">Promo Banner Cards</span>
+                                            <span class="admin-nav-badge badge-gold" id="admin-badge-promo-cards-count">{{ count($adminPromoCardsList) }} Cards</span>
                                         </a>
                                     </li>
                                 </ul>
@@ -7688,6 +7789,64 @@ $isChecked = ($emailCfg['email_enabled_'.$slug] ?? $evMeta['default_enabled']) =
                                 </div>
                             </div>
                         </div>
+
+                        <!-- ======================================================== -->
+                        <!-- 8. PAGE MANAGEMENT: PROMO BANNER CARDS (Admin)           -->
+                        <!-- ======================================================== -->
+                        @php
+                            $pmSettings = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
+                            $pmPromoEnabled = ($pmSettings['promo_cards_enabled'] ?? '1') === '1';
+                            $pmPromoCards = is_array($pmSettings['promo_cards'] ?? null)
+                                ? $pmSettings['promo_cards']
+                                : \App\Models\PlatformSetting::promoCardsDefaults();
+                        @endphp
+                        <div class="admin-section" id="admin-sec-page-management">
+                            <div class="card" id="admin-promo-cards-card">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title" style="display:flex; align-items:center; gap:8px;">
+                                            <span class="material-symbols-outlined" style="color:#d97706; font-size:21px;">view_carousel</span>
+                                            <span>Page Management &mdash; Homepage Promotional Cards</span>
+                                        </h3>
+                                        <p class="card-subtitle">Manage the promotional banner cards displayed right beneath the main booking search form. Edit badges, titles, offer copy, color themes, click actions, or add/reorder cards.</p>
+                                    </div>
+                                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="addAdminPromoCard()">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">add_card</span>
+                                            <span>Add Promo Card</span>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="resetAdminPromoCardsDefault()">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">restart_alt</span>
+                                            <span>Reset Defaults</span>
+                                        </button>
+                                        <button type="button" id="save-admin-promo-cards-btn" class="btn btn-sm btn-primary" onclick="saveAdminPromoCards()">
+                                            <span class="material-symbols-outlined" style="font-size:16px;">save</span>
+                                            <span>Save Promo Cards</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div style="padding:14px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                                    <label style="display:flex; align-items:center; gap:9px; cursor:pointer; font-size:13px; font-weight:700; color:#0f172a; margin:0;">
+                                        <input type="checkbox" id="setting-promo-cards-enabled" {{ $pmPromoEnabled ? 'checked' : '' }} style="width:16px; height:16px;">
+                                        <span>Show Promotional Banner Cards Section on Customer Homepage</span>
+                                    </label>
+                                    <span style="font-size:11.5px; color:#64748b;">
+                                        Tip: Use <code>{dynamic_advance}</code> in subtitle to automatically reflect your live payment advance &amp; cash settings.
+                                    </span>
+                                </div>
+
+                                <div id="admin-promo-cards-list" style="padding:18px 20px; display:flex; flex-direction:column; gap:16px;">
+                                    {{-- Hydrated cleanly from window.ADMIN_PROMO_CARDS_STATE by renderAdminPromoCardsEditor() and seeded via JSON below --}}
+                                </div>
+                            </div>
+                        </div>
+                        <script>
+                            window.ADMIN_PROMO_CARDS_STATE = @json([
+                                'promo_cards_enabled' => $pmPromoEnabled,
+                                'cards' => array_values($pmPromoCards),
+                            ]);
+                        </script>
                         <!-- ======================================================== -->
                         <!-- 5. SERVICE LOCATIONS SETUP (Admin)                       -->
                         <!-- ======================================================== -->
@@ -9543,6 +9702,37 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                         <span>Payment Attempts History</span>
                     </div>
                     <div id="view-booking-attempts-list" style="display:flex; flex-direction:column; gap:6px; font-size:11.5px;"></div>
+                </div>
+
+                <!-- Manual Booking Email Resend Controls -->
+                <div id="view-booking-resend-email-box" style="margin-top:10px; padding:10px 12px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px;">
+                    <div style="font-size:11px; font-weight:800; color:#1e40af; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px; display:flex; align-items:center; gap:5px;">
+                        <span class="material-symbols-outlined" style="font-size:14px; color:#2563eb;">forward_to_inbox</span>
+                        <span>Resend Notification Email</span>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <select id="view-booking-resend-event" class="form-control" style="font-size:12px; height:32px; flex:1 1 180px;">
+                            <option value="auto" selected>Auto (Match Current Booking Stage)</option>
+                            <option value="booking.created">Booking Created / Confirmed</option>
+                            <option value="booking.driver_assigned">Driver Assigned / Allotted</option>
+                            <option value="booking.driver_unassigned">Driver Unassigned / Changed</option>
+                            <option value="booking.status_updated">Booking Status Updated</option>
+                            <option value="trip.started">Trip Started (OTP Verified)</option>
+                            <option value="trip.completed">Trip Completed &amp; Fare Receipt</option>
+                            <option value="booking.payment_verified">UPI Payment Verified</option>
+                            <option value="booking.payment_driver_collect">Collect Payment by Driver</option>
+                            <option value="booking.cancelled">Booking Cancelled</option>
+                        </select>
+                        <select id="view-booking-resend-target" class="form-control" style="font-size:12px; height:32px; width:150px;">
+                            <option value="all" selected>All Configured</option>
+                            <option value="customer">Customer Only</option>
+                            <option value="driver">Driver Only</option>
+                        </select>
+                        <button type="button" id="view-booking-resend-btn" class="btn btn-xs btn-primary" onclick="resendBookingNotificationEmail()" style="height:32px; padding:0 12px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">send</span>
+                            <span>Resend Email</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -11726,7 +11916,11 @@ $routeCitySuggestions = collect($serviceLocations ?? [])->pluck('name')
                 <pre id="email-log-detail-body" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; font-size:12px; color:#1e293b; white-space:pre-wrap; word-break:break-word; max-height:240px; overflow-y:auto; margin:0; font-family:inherit;"></pre>
             </div>
 
-            <div style="display:flex; justify-content:flex-end;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="email-log-detail-resend-btn" class="btn btn-primary btn-sm" onclick="resendCurrentAdminEmailLog()">
+                    <span class="material-symbols-outlined" style="font-size:15px;">forward_to_inbox</span>
+                    <span>Resend Email</span>
+                </button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-email-log-modal')">Close</button>
             </div>
         </div>

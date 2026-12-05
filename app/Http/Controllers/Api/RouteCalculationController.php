@@ -89,6 +89,7 @@ class RouteCalculationController extends Controller
                 'from_lng' => $request->filled('from_lng') ? (float) $request->query('from_lng') : null,
                 'to_lat' => $request->filled('to_lat') ? (float) $request->query('to_lat') : null,
                 'to_lng' => $request->filled('to_lng') ? (float) $request->query('to_lng') : null,
+                'include_geometry' => $request->boolean('include_geometry'),
             ]);
         } catch (DistanceUnresolvable $e) {
             return response()->json([
@@ -164,6 +165,31 @@ class RouteCalculationController extends Controller
                 ? ['lat' => (float) $request->query('to_lat'), 'lng' => (float) $request->query('to_lng')]
                 : \App\Services\RegionalLocationService::resolveCoordinatesStrict((string) $trip['to_city']));
 
+        $routeEngine = $trip['engine'] ?? null;
+        $geometry = is_array($trip['geometry'] ?? null) ? $trip['geometry'] : null;
+        if (
+            $geometry === null
+            && $request->boolean('include_geometry')
+            && isset($fromCoords['lat'], $fromCoords['lng'], $toCoords['lat'], $toCoords['lng'])
+            && ((float) $fromCoords['lat'] !== (float) $toCoords['lat'] || (float) $fromCoords['lng'] !== (float) $toCoords['lng'])
+        ) {
+            $roadPreview = app(\App\Services\Maps\MapGateway::class)->route(
+                (float) $fromCoords['lat'],
+                (float) $fromCoords['lng'],
+                (float) $toCoords['lat'],
+                (float) $toCoords['lng'],
+                (string) $trip['from_city'],
+                (string) $trip['to_city'],
+                true
+            );
+            if (is_array($roadPreview['geometry'] ?? null)) {
+                $geometry = $roadPreview['geometry'];
+            }
+            if ($routeEngine === null && ! empty($roadPreview['engine'])) {
+                $routeEngine = (string) $roadPreview['engine'];
+            }
+        }
+
         $payload = [
             'success' => true,
             'request_id' => $requestId,
@@ -184,6 +210,8 @@ class RouteCalculationController extends Controller
                 'additional_amount_label' => $routeAdditionalLabel,
                 'roundtrip_discount_pct' => $trip['roundtrip_discount_pct'],
                 'distance_source' => $trip['source'],
+                'route_engine' => $routeEngine,
+                'geometry' => $geometry,
                 'cached' => (bool) ($trip['cached'] ?? false),
                 'beyond_region' => (bool) ($trip['beyond_region'] ?? false),
                 'availability_guaranteed' => (bool) ($trip['availability_guaranteed'] ?? true),
@@ -207,5 +235,33 @@ class RouteCalculationController extends Controller
         }
 
         return response()->json($payload);
+    }
+
+    /**
+     * Serve raster map tiles matching the currently selected Map provider (Mapbox Streets or OpenStreetMap)
+     * without leaking Mapbox tokens into HTML/JS.
+     */
+    public function tile(int $z, int $x, int $y)
+    {
+        if ($z < 0 || $z > 20 || $x < 0 || $y < 0) {
+            abort(404);
+        }
+
+        $activeProvider = \App\Models\PlatformSetting::mapSettings()['map_active_provider'] ?? 'osm';
+        if ($activeProvider === 'mapbox') {
+            $mbTile = (new \App\Services\Maps\Providers\MapboxMapProvider)->fetchRasterTile($z, $x, $y);
+            if ($mbTile !== null && $mbTile['ok']) {
+                return response($mbTile['body'], 200, [
+                    'Content-Type' => $mbTile['content_type'],
+                    'Cache-Control' => 'public, max-age=86400',
+                    'X-Map-Tile-Provider' => 'mapbox',
+                ]);
+            }
+        }
+
+        return redirect()->away(sprintf('https://tile.openstreetmap.org/%d/%d/%d.png', $z, $x, $y), 302, [
+            'Cache-Control' => 'public, max-age=3600',
+            'X-Map-Tile-Provider' => 'osm',
+        ]);
     }
 }

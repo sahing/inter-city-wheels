@@ -944,6 +944,41 @@ h4,
   color: #0b0f19;
 }
 
+.btn-outline-primary {
+  background: #ffffff;
+  border: 1.5px solid #0284c7;
+  color: #0369a1;
+}
+
+.btn-outline-primary:hover {
+  background: #e0f2fe;
+  border-color: #0369a1;
+  color: #0c4a6e;
+}
+
+.btn-change-route-dark,
+#btn-change-route-location {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: #ffffff;
+  border: 1px solid #0f172a;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+  padding: 0 14px;
+  border-radius: 8px;
+}
+
+.btn-change-route-dark:hover,
+#btn-change-route-location:hover {
+  background: linear-gradient(135deg, #020617 0%, #0f172a 100%);
+  color: #fbbf24;
+  border-color: var(--gold);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.38);
+  transform: translateY(-1px);
+}
+
+#btn-change-route-location .material-symbols-outlined {
+  color: #fbbf24;
+}
+
 .btn-sm {
   height: 34px;
   padding: 0 12px;
@@ -8194,6 +8229,179 @@ dialog.driver-auction-sheet-dialog::backdrop {
   font-size: 10.5px;
 }
 
+.rental-map-toggle-pill {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.rental-map-toggle-pill:hover:not(:disabled),
+.rental-map-toggle-pill.active,
+.rental-geo-pill.active {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.rental-map-toggle-pill:focus-visible,
+.booking-map-pin-chip:focus-visible,
+.booking-map-action-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.booking-map-locator-panel {
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.booking-map-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.booking-map-pin-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 420px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.booking-map-pin-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 190px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.booking-map-pin-chip:hover {
+  border-color: #60a5fa;
+}
+
+.booking-map-pin-chip.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.booking-map-pin-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.booking-map-pin-dot.pickup {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+}
+
+.booking-map-pin-dot.drop {
+  background: #d97706;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2);
+}
+
+.booking-map-pin-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.booking-map-pin-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.booking-map-pin-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.booking-map-pin-text small {
+  font-size: 10.5px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.booking-map-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.booking-map-action-btn:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.booking-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.booking-map-canvas-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  background: #e2e8f0;
+}
+
+.booking-map-canvas {
+  width: 100%;
+  height: 320px;
+  z-index: 1;
+}
+
+.booking-map-live-status {
+  padding: 7px 12px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+@media (max-width: 640px) {
+  .booking-map-canvas {
+    height: 250px;
+  }
+}
+
 .rental-geo-status {
   font-size: 11.5px;
   font-weight: 600;
@@ -8473,8 +8681,14 @@ dialog.driver-auction-sheet-dialog::backdrop {
 
 .rental-promo-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 20px;
+}
+
+@media (max-width: 768px) {
+  .admin-promo-editor-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .rental-promo-card {
@@ -8517,6 +8731,18 @@ dialog.driver-auction-sheet-dialog::backdrop {
   border: 1.5px solid rgba(56, 189, 248, 0.4);
 }
 
+.rental-promo-card.promo-theme-violet {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.90) 0%, rgba(76, 29, 149, 0.94) 100%),
+    url('https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=600&q=80') center/cover;
+  border: 1.5px solid rgba(167, 139, 250, 0.45);
+}
+
+.rental-promo-card.promo-theme-crimson {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.90) 0%, rgba(136, 19, 55, 0.94) 100%),
+    url('https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=600&q=80') center/cover;
+  border: 1.5px solid rgba(251, 113, 133, 0.45);
+}
+
 .rental-promo-badge {
   display: inline-block;
   padding: 3px 10px;
@@ -8551,6 +8777,14 @@ dialog.driver-auction-sheet-dialog::backdrop {
 
 .card-free-cancel .rental-promo-title {
   color: #38bdf8;
+}
+
+.promo-theme-violet .rental-promo-title {
+  color: #c4b5fd;
+}
+
+.promo-theme-crimson .rental-promo-title {
+  color: #fda4af;
 }
 
 .rental-promo-sub {
@@ -8926,13 +9160,15 @@ dialog.driver-auction-sheet-dialog::backdrop {
 }
 
 .alternate-auth-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  align-items: stretch;
   gap: 8px;
 }
 
 .btn-alternate-auth {
   display: flex;
+  flex: 1 1 0;
+  min-width: 0;
   align-items: center;
   justify-content: center;
   gap: 8px;

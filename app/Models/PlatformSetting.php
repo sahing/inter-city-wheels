@@ -837,6 +837,24 @@ class PlatformSetting extends Model
             : ($googlePool[0]['masked'] ?? '');
         $resolved['google_key_pool'] = $googlePool;
 
+        $mapboxActive = $resolved['mapbox_enabled'] === '1' && $resolved['mapbox_token_configured'] === '1';
+        $googleActive = $resolved['google_maps_enabled'] === '1' && $resolved['google_maps_key_configured'] === '1';
+        $osmActive = $resolved['osm_enabled'] === '1';
+        $primaryChoice = $resolved['map_primary_provider'];
+        $activeProvider = 'osm';
+        if ($primaryChoice === 'mapbox' && $mapboxActive) {
+            $activeProvider = 'mapbox';
+        } elseif ($primaryChoice === 'google' && $googleActive) {
+            $activeProvider = 'google';
+        } elseif ($primaryChoice === 'osm' && $osmActive) {
+            $activeProvider = 'osm';
+        } elseif ($mapboxActive) {
+            $activeProvider = 'mapbox';
+        } elseif ($googleActive) {
+            $activeProvider = 'google';
+        }
+        $resolved['map_active_provider'] = $activeProvider;
+
         return $resolved;
     }
 
@@ -898,6 +916,104 @@ class PlatformSetting extends Model
     }
 
     /**
+     * Default promotional banner cards shown below the booking search card.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function promoCardsDefaults(): array
+    {
+        return [
+            [
+                'id' => 'promo_1',
+                'badge' => 'PROMO ASSURED',
+                'title' => 'Book Now',
+                'subtitle' => '{dynamic_advance}',
+                'theme' => 'amber',
+                'image_url' => '',
+                'action_type' => 'explore',
+                'action_value' => '',
+                'is_active' => true,
+            ],
+            [
+                'id' => 'promo_2',
+                'badge' => 'POPULAR CIRCUITS',
+                'title' => 'EXCLUSIVE OUTSTATION OFFERS',
+                'subtitle' => 'Discover special pilgrimage, weekend getaways & custom tours.',
+                'theme' => 'emerald',
+                'image_url' => '',
+                'action_type' => 'explore',
+                'action_value' => '',
+                'is_active' => true,
+            ],
+            [
+                'id' => 'promo_3',
+                'badge' => 'PEACE OF MIND',
+                'title' => 'Free Cancellations',
+                'subtitle' => 'Zero cancellation fee up to 1 hour before driver alloted.',
+                'theme' => 'sky',
+                'image_url' => '',
+                'action_type' => 'explore',
+                'action_value' => '',
+                'is_active' => true,
+            ],
+        ];
+    }
+
+    /**
+     * Load configured homepage promotional banner cards with defaults.
+     *
+     * @return array{promo_cards_enabled: string, promo_cards: list<array<string, mixed>>}
+     */
+    public static function promoCardsSettings(): array
+    {
+        $enabled = (static::safeGet('promo_cards_enabled', '1') ?? '1') === '1' ? '1' : '0';
+        $rawJson = static::safeGet('promo_cards_json', '') ?? '';
+        $decoded = $rawJson !== '' ? json_decode($rawJson, true) : null;
+        $cards = [];
+
+        if (is_array($decoded) && $decoded !== []) {
+            foreach ($decoded as $idx => $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $badge = trim((string) ($item['badge'] ?? ''));
+                $title = trim((string) ($item['title'] ?? ''));
+                if ($badge === '' && $title === '') {
+                    continue;
+                }
+                $theme = strtolower(trim((string) ($item['theme'] ?? 'amber')));
+                if (! in_array($theme, ['amber', 'emerald', 'sky', 'violet', 'crimson'], true)) {
+                    $theme = 'amber';
+                }
+                $actionType = strtolower(trim((string) ($item['action_type'] ?? 'explore')));
+                if (! in_array($actionType, ['explore', 'tab_oneway', 'tab_roundtrip', 'tab_local', 'tab_airport', 'url'], true)) {
+                    $actionType = 'explore';
+                }
+                $cards[] = [
+                    'id' => trim((string) ($item['id'] ?? '')) ?: ('promo_'.($idx + 1)),
+                    'badge' => $badge !== '' ? $badge : 'OFFER',
+                    'title' => $title !== '' ? $title : 'Special Offer',
+                    'subtitle' => trim((string) ($item['subtitle'] ?? '')),
+                    'theme' => $theme,
+                    'image_url' => trim((string) ($item['image_url'] ?? '')),
+                    'action_type' => $actionType,
+                    'action_value' => trim((string) ($item['action_value'] ?? '')),
+                    'is_active' => (bool) ($item['is_active'] ?? true),
+                ];
+            }
+        }
+
+        if ($cards === []) {
+            $cards = static::promoCardsDefaults();
+        }
+
+        return [
+            'promo_cards_enabled' => $enabled,
+            'promo_cards' => $cards,
+        ];
+    }
+
+    /**
      * Load all platform settings exposed to the admin & customer UI.
      *
      * @return array<string, mixed>
@@ -918,6 +1034,6 @@ class PlatformSetting extends Model
             'clerk_login_enabled' => static::get('clerk_login_enabled', '0') ?? '0',
             'clerk_publishable_key' => static::get('clerk_publishable_key', '') ?? (config('services.clerk.publishable_key') ?? ''),
             'clerk_secret_configured' => $clerkSecretSet,
-        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings(), static::referralSettings(), static::mapSettings());
+        ], static::pricingSettings(), static::paymentSettings(), static::invoiceSettings(), static::legalSettings(), static::emailSettings(), static::referralSettings(), static::mapSettings(), static::promoCardsSettings());
     }
 }

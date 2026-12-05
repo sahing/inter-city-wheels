@@ -18,6 +18,7 @@ class GeoRouteCache extends Model
         'from_lng' => 'float',
         'to_lat' => 'float',
         'to_lng' => 'float',
+        'route_geometry' => 'array',
         'hits' => 'integer',
         'resolved_at' => 'datetime',
         'expires_at' => 'datetime',

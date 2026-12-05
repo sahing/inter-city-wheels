@@ -179,7 +179,8 @@ class MapboxMapProvider implements MapProviderInterface
         $endpoint = rtrim($baseUrl, '/').$path;
 
         $res = $this->executeWithKeyRotation($baseUrl, $path, [
-            'overview' => 'false',
+            'overview' => 'full',
+            'geometries' => 'geojson',
             'alternatives' => 'false',
             'steps' => 'false',
         ]);
@@ -228,14 +229,17 @@ class MapboxMapProvider implements MapProviderInterface
             ];
         }
 
+        $geometry = \App\Services\Maps\MapGateway::extractGeoJsonLatLng($route['geometry'] ?? null);
+
         return [
             'ok' => true,
-            'route' => [
+            'route' => array_filter([
                 'distance_km' => max(1, (int) round(((float) $route['distance']) / 1000)),
                 'duration_min' => max(1, (int) round(((float) $route['duration']) / 60)),
                 'engine' => 'mapbox',
                 'profile' => $profile,
-            ],
+                'geometry' => $geometry,
+            ], static fn ($v) => $v !== null),
             'engine' => 'mapbox_directions',
             'endpoint' => $endpoint,
             'http_status' => $res['http_status'],
@@ -301,6 +305,50 @@ class MapboxMapProvider implements MapProviderInterface
             'key_id' => null,
             'key_label' => null,
         ];
+    }
+
+    /**
+     * Proxy a 256px Mapbox Streets raster tile using a pooled access token without exposing tokens in HTML.
+     *
+     * @return array{ok: bool, body: string, content_type: string}|null
+     */
+    public function fetchRasterTile(int $z, int $x, int $y): ?array
+    {
+        if (! $this->routingEnabled() && ! $this->geocodingEnabled()) {
+            return null;
+        }
+
+        $candidates = $this->keyPool->candidateKeys('mapbox');
+        if ($candidates === []) {
+            return null;
+        }
+
+        $baseUrl = rtrim($this->baseUrl(), '/');
+        $path = sprintf('/styles/v1/mapbox/streets-v12/tiles/256/%d/%d/%d', $z, $x, $y);
+        $timeout = max(2.0, min(8.0, $this->timeout()));
+
+        foreach ($candidates as $cand) {
+            $token = trim((string) ($cand['key'] ?? ''));
+            if ($token === '') {
+                continue;
+            }
+            try {
+                $response = Http::timeout($timeout)->get($baseUrl.$path, [
+                    'access_token' => $token,
+                ]);
+                if ($response->successful() && $response->body() !== '') {
+                    return [
+                        'ok' => true,
+                        'body' => $response->body(),
+                        'content_type' => $response->header('Content-Type') ?: 'image/png',
+                    ];
+                }
+            } catch (\Throwable $e) {
+                Log::debug('Mapbox tile proxy warning: '.$e->getMessage());
+            }
+        }
+
+        return null;
     }
 
     /**

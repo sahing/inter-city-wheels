@@ -501,6 +501,7 @@ class BookingTest extends TestCase
         $page->assertStatus(200);
         $page->assertSee('id="rental-route-lock-banner"', false);
         $page->assertSee('id="btn-change-route-location"', false);
+        $page->assertSee('btn-change-route-dark', false);
         $page->assertSee('id="btn-step2-change-location"', false);
         $page->assertSee('id="btn-step3-change-location"', false);
         $page->assertSee('Change Pickup / Destination Location');

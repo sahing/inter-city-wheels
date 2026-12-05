@@ -520,6 +520,7 @@ class MapGateway
         float $toLng,
         ?string $fromName = null,
         ?string $toName = null,
+        bool $requireGeometry = false,
     ): ?array {
         if (! $this->validCoordinates($fromLat, $fromLng) || ! $this->validCoordinates($toLat, $toLng)) {
             return null;
@@ -534,24 +535,37 @@ class MapGateway
             ? trim($fromName).' → '.trim($toName)
             : sprintf('%.4f,%.4f → %.4f,%.4f', $fromLat, $fromLng, $toLat, $toLng);
 
-        $cacheKey = 'maps:route:'.md5($fromLat.','.$fromLng.'|'.$toLat.','.$toLng);
+        $chain = $this->configuredChain();
+        $activeKey = '';
+        foreach ($chain as $provKey) {
+            if ($this->providers[$provKey]->routingEnabled()) {
+                $activeKey = $provKey;
+                break;
+            }
+        }
+        $cacheKey = 'maps:route:'.md5($fromLat.','.$fromLng.'|'.$toLat.','.$toLng.'|'.$activeKey);
+        $fallbackCached = null;
 
         try {
             $httpCached = Cache::get($cacheKey);
             if (is_array($httpCached) && isset($httpCached['distance_km'])) {
-                $this->logger->record([
-                    'provider' => 'db_cache',
-                    'engine' => (string) ($httpCached['engine'] ?? 'http_cache'),
-                    'operation' => 'route',
-                    'status' => MapApiLog::STATUS_CACHE_HIT,
-                    'is_billable' => false,
-                    'cache_hit' => true,
-                    'query_summary' => $routeSummary,
-                    'distance_km' => (int) $httpCached['distance_km'],
-                    'duration_min' => (int) ($httpCached['duration_min'] ?? 0),
-                ]);
+                $hasGeom = ! empty($httpCached['geometry']) && is_array($httpCached['geometry']);
+                if (! $requireGeometry || $hasGeom) {
+                    $this->logger->record([
+                        'provider' => 'db_cache',
+                        'engine' => (string) ($httpCached['engine'] ?? 'http_cache'),
+                        'operation' => 'route',
+                        'status' => MapApiLog::STATUS_CACHE_HIT,
+                        'is_billable' => false,
+                        'cache_hit' => true,
+                        'query_summary' => $routeSummary,
+                        'distance_km' => (int) $httpCached['distance_km'],
+                        'duration_min' => (int) ($httpCached['duration_min'] ?? 0),
+                    ]);
 
-                return $httpCached;
+                    return $httpCached;
+                }
+                $fallbackCached = $httpCached;
             }
         } catch (\Throwable $e) {
             Log::warning('MapGateway route cache read failed: '.$e->getMessage());
@@ -560,29 +574,33 @@ class MapGateway
         if ($this->dbCacheEnabled()) {
             $stored = $this->geoCache->route($fromLat, $fromLng, $toLat, $toLng);
             if ($stored !== null) {
-                $this->logger->record([
-                    'provider' => 'db_cache',
-                    'engine' => (string) ($stored['engine'] ?? 'geo_route_cache'),
-                    'operation' => 'route',
-                    'status' => MapApiLog::STATUS_CACHE_HIT,
-                    'is_billable' => false,
-                    'cache_hit' => true,
-                    'query_summary' => $routeSummary,
-                    'distance_km' => (int) $stored['distance_km'],
-                    'duration_min' => (int) $stored['duration_min'],
-                ]);
+                $hasGeom = ! empty($stored['geometry']) && is_array($stored['geometry']);
+                if (! $requireGeometry || $hasGeom) {
+                    $this->logger->record([
+                        'provider' => 'db_cache',
+                        'engine' => (string) ($stored['engine'] ?? 'geo_route_cache'),
+                        'operation' => 'route',
+                        'status' => MapApiLog::STATUS_CACHE_HIT,
+                        'is_billable' => false,
+                        'cache_hit' => true,
+                        'query_summary' => $routeSummary,
+                        'distance_km' => (int) $stored['distance_km'],
+                        'duration_min' => (int) $stored['duration_min'],
+                    ]);
 
-                try {
-                    Cache::put($cacheKey, $stored, max(0, (int) config('services.osm.route_cache_ttl', 43200)));
-                } catch (\Throwable) {
+                    try {
+                        Cache::put($cacheKey, $stored, max(0, (int) config('services.osm.route_cache_ttl', 43200)));
+                    } catch (\Throwable) {
+                    }
+
+                    return $stored;
                 }
-
-                return $stored;
+                $fallbackCached = $fallbackCached ?? $stored;
             }
         }
 
         // DB cache miss: try configured API providers in priority order.
-        foreach ($this->configuredChain() as $idx => $providerKey) {
+        foreach ($chain as $idx => $providerKey) {
             $provider = $this->providers[$providerKey];
             if (! $provider->routingEnabled()) {
                 continue;
@@ -641,7 +659,77 @@ class MapGateway
             }
         }
 
-        return null;
+        return $fallbackCached;
+    }
+
+    /**
+     * Convert a GeoJSON LineString geometry into Leaflet [[lat, lng], ...] coordinates.
+     *
+     * @return list<array{0: float, 1: float}>|null
+     */
+    public static function extractGeoJsonLatLng(mixed $geometry): ?array
+    {
+        $raw = is_array($geometry) ? ($geometry['coordinates'] ?? null) : null;
+        if (! is_array($raw) || count($raw) < 2) {
+            return null;
+        }
+
+        $points = [];
+        foreach ($raw as $coord) {
+            if (is_array($coord) && count($coord) >= 2 && is_numeric($coord[0]) && is_numeric($coord[1])) {
+                $points[] = [round((float) $coord[1], 5), round((float) $coord[0], 5)];
+            }
+        }
+
+        return count($points) >= 2 ? $points : null;
+    }
+
+    /**
+     * Decode a Google encoded polyline string into Leaflet [[lat, lng], ...] coordinates.
+     *
+     * @return list<array{0: float, 1: float}>|null
+     */
+    public static function decodePolyline(string $encoded): ?array
+    {
+        $len = strlen($encoded);
+        if ($len === 0) {
+            return null;
+        }
+
+        $points = [];
+        $index = 0;
+        $lat = 0;
+        $lng = 0;
+
+        while ($index < $len) {
+            $result = 0;
+            $shift = 0;
+            do {
+                if ($index >= $len) {
+                    break 2;
+                }
+                $b = ord($encoded[$index++]) - 63;
+                $result |= ($b & 0x1F) << $shift;
+                $shift += 5;
+            } while ($b >= 0x20);
+            $lat += (($result & 1) !== 0) ? ~($result >> 1) : ($result >> 1);
+
+            $result = 0;
+            $shift = 0;
+            do {
+                if ($index >= $len) {
+                    break 2;
+                }
+                $b = ord($encoded[$index++]) - 63;
+                $result |= ($b & 0x1F) << $shift;
+                $shift += 5;
+            } while ($b >= 0x20);
+            $lng += (($result & 1) !== 0) ? ~($result >> 1) : ($result >> 1);
+
+            $points[] = [round($lat / 1e5, 5), round($lng / 1e5, 5)];
+        }
+
+        return count($points) >= 2 ? $points : null;
     }
 
     public function formatDuration(int $minutes): string

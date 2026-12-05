@@ -1062,10 +1062,19 @@ class PlatformSettingAdminController extends Controller
 
         (new LocationSearchCacheService)->clearRecentFailures();
 
+        $mapCfg = PlatformSetting::mapSettings();
+        $activeProvider = $mapCfg['map_active_provider'] ?? 'osm';
+        $activeEngine = $activeProvider === 'osm' ? 'osrm' : $activeProvider;
+        if (Schema::hasTable('geo_route_cache') && ($mapCfg['map_provider_routing_mode'] ?? 'priority_fallback') === 'priority_fallback') {
+            \App\Models\GeoRouteCache::query()
+                ->where('engine', '!=', $activeEngine)
+                ->update(['expires_at' => now()->subSecond()]);
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Map provider & cache settings saved successfully!',
-            'map_settings' => PlatformSetting::mapSettings(),
+            'map_settings' => $mapCfg,
         ]);
     }
 
@@ -1464,5 +1473,105 @@ class PlatformSettingAdminController extends Controller
             'avg_latency_ms' => $avgLatency,
             'by_provider' => $byProvider,
         ];
+    }
+
+    /**
+     * Persist homepage promotional banner cards configuration.
+     */
+    public function updatePromoCards(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'promo_cards_enabled' => 'nullable|boolean',
+            'cards' => 'required|array|min:1|max:12',
+            'cards.*.id' => 'nullable|string|max:60',
+            'cards.*.badge' => 'required|string|max:40',
+            'cards.*.title' => 'required|string|max:90',
+            'cards.*.subtitle' => 'nullable|string|max:240',
+            'cards.*.theme' => 'nullable|string|in:amber,emerald,sky,violet,crimson',
+            'cards.*.image_url' => 'nullable|string|max:500',
+            'cards.*.action_type' => 'nullable|string|in:explore,tab_oneway,tab_roundtrip,tab_local,tab_airport,url',
+            'cards.*.action_value' => 'nullable|string|max:300',
+            'cards.*.is_active' => 'nullable|boolean',
+        ]);
+
+        $sanitizeSafeRef = static function (?string $raw): string {
+            $val = trim((string) ($raw ?? ''));
+            if ($val === '') {
+                return '';
+            }
+            if (preg_match('#^(https?://|/)#i', $val) === 1) {
+                return $val;
+            }
+
+            return '';
+        };
+
+        $normalizedCards = [];
+        foreach ($validated['cards'] as $idx => $card) {
+            $actionType = (string) ($card['action_type'] ?? 'explore');
+            $actionValue = $actionType === 'url' ? $sanitizeSafeRef($card['action_value'] ?? '') : '';
+
+            $normalizedCards[] = [
+                'id' => trim((string) ($card['id'] ?? '')) ?: ('promo_'.($idx + 1)),
+                'badge' => trim((string) $card['badge']),
+                'title' => trim((string) $card['title']),
+                'subtitle' => trim((string) ($card['subtitle'] ?? '')),
+                'theme' => (string) ($card['theme'] ?? 'amber'),
+                'image_url' => $sanitizeSafeRef($card['image_url'] ?? ''),
+                'action_type' => $actionType,
+                'action_value' => $actionValue,
+                'is_active' => (bool) ($card['is_active'] ?? true),
+            ];
+        }
+
+        PlatformSetting::set('promo_cards_enabled', $request->boolean('promo_cards_enabled', true) ? '1' : '0');
+        PlatformSetting::set('promo_cards_json', json_encode($normalizedCards, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Promotional banner cards saved successfully!',
+            'promo_cards_settings' => PlatformSetting::promoCardsSettings(),
+            'settings' => PlatformSetting::allAdminSettings(),
+        ]);
+    }
+
+    /**
+     * Upload a background image for a promotional banner card.
+     */
+    public function uploadPromoCardImage(Request $request)
+    {
+        if (! auth()->check() || auth()->user()->role !== 'admin') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized. Admin role required.',
+            ], 403);
+        }
+
+        $request->validate([
+            'image' => 'required|image|mimes:png,jpg,jpeg,webp|max:2048',
+        ]);
+
+        $file = $request->file('image');
+        $dir = public_path('uploads/promo-cards');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        $filename = 'promo-'.time().'-'.substr(bin2hex(random_bytes(4)), 0, 8).'.'.$ext;
+        $file->move($dir, $filename);
+
+        return response()->json([
+            'success' => true,
+            'image_url' => '/uploads/promo-cards/'.$filename,
+            'message' => 'Promo card image uploaded successfully!',
+        ]);
     }
 }

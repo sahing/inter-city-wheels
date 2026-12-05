@@ -239,6 +239,8 @@ class FareCalculatorService
             'base_toll' => (float) $metrics['base_toll'],
             'roundtrip_discount_pct' => 0.0,
             'source' => $metrics['source'],
+            'engine' => $metrics['engine'] ?? null,
+            'geometry' => $metrics['geometry'] ?? null,
             'cached' => (bool) ($metrics['cached'] ?? false),
             'local_package' => null,
             'route' => null,
@@ -1232,7 +1234,8 @@ class FareCalculatorService
             default => 'location_dataset',
         };
 
-        $driving = $this->maps->route($fromLat, $fromLng, $toLat, $toLng, $from, $to);
+        $requireGeometry = ! empty($input['include_geometry']);
+        $driving = $this->maps->route($fromLat, $fromLng, $toLat, $toLng, $from, $to, $requireGeometry);
 
         if ($driving !== null) {
             $routeSuffix = $this->maps->routeSourceSuffixFor($driving['engine'] ?? null);
@@ -1243,6 +1246,7 @@ class FareCalculatorService
                 'base_toll' => (float) round($driving['distance_km'] * 0.92),
                 'source' => $source.'+'.$routeSuffix,
                 'engine' => (string) ($driving['engine'] ?? 'osrm'),
+                'geometry' => is_array($driving['geometry'] ?? null) ? $driving['geometry'] : null,
                 'cached' => (bool) ($driving['cached'] ?? false),
                 'from_lat' => (float) $fromLat,
                 'from_lng' => (float) $fromLng,

@@ -832,11 +832,14 @@ function readRawRouteSnapshot() {
     const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
     const pkgCity = typeof window.getLocalPackageDefaultCity === 'function' ? window.getLocalPackageDefaultCity(pkgObj) : '';
     const fMeta = snapValCoords('rental-local-city');
-    const firstStopVal = (document.getElementById('rental-local-first-stop')?.value || '').trim();
+    const firstStopMeta = snapValCoords('rental-local-first-stop');
+    const firstStopVal = firstStopMeta.value;
     from = fMeta.value || pkgCity;
     to = firstStopVal || pkgCity || from;
     fromLat = fMeta.lat;
     fromLng = fMeta.lng;
+    toLat = firstStopMeta.lat;
+    toLng = firstStopMeta.lng;
   } else if (tripType === 'roundtrip') {
     const fMeta = snapValCoords('rental-rt-from');
     const tMeta = snapValCoords('rental-rt-to');
@@ -996,6 +999,14 @@ function applyCabRouteLockUi() {
   if (banner) {
     banner.style.display = locked ? 'flex' : 'none';
   }
+  const changeRouteBtn = document.getElementById('btn-change-route-location');
+  if (changeRouteBtn) {
+    changeRouteBtn.disabled = false;
+    changeRouteBtn.classList.remove('btn-outline-primary');
+    changeRouteBtn.classList.add('btn-change-route-dark');
+    changeRouteBtn.style.opacity = '1';
+    changeRouteBtn.style.pointerEvents = 'auto';
+  }
   const summaryEl = document.getElementById('rental-route-lock-summary');
   const reqIdEl = document.getElementById('rental-route-lock-reqid');
   if (locked && state.cab.lockedRoute) {
@@ -1007,6 +1018,9 @@ function applyCabRouteLockUi() {
     if (reqIdEl) {
       reqIdEl.textContent = state.cab.locationRequestToken ? `Ref ${state.cab.locationRequestToken}` : '';
     }
+  }
+  if (typeof window.syncBookingMapPreview === 'function') {
+    window.syncBookingMapPreview({ fitBounds: false });
   }
 }
 
@@ -1495,11 +1509,11 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
       <div class="city-picker-detect-row">
         <button type="button" class="city-picker-detect-btn" onmousedown="event.preventDefault(); detectInitialLocation('${inputId}', 'gps', event)">
           <span class="material-symbols-outlined" style="font-size:15px; color:#20A9D2;">my_location</span>
-          <span>Use GPS Location</span>
+          <span>GPS Location</span>
         </button>
         <button type="button" class="city-picker-detect-btn" onmousedown="event.preventDefault(); detectInitialLocation('${inputId}', 'network', event)">
           <span class="material-symbols-outlined" style="font-size:15px; color:#0284c7;">wifi</span>
-          <span>Detect via Network</span>
+          <span>Network</span>
         </button>
       </div>
     `;
@@ -2809,8 +2823,8 @@ function cabQuoteParams() {
   params.set('trip_type', tripType);
   params.set('location_request_id', String(state.cab.locationRequestId));
 
-  // When both ends came from a suggestion (or are frozen on routeLock) we know their exact coordinates
-  if (tripType === 'oneway' || tripType === 'roundtrip') {
+  // When endpoints came from a suggestion, map pin, or routeLock, attach exact coordinates
+  if (tripType === 'oneway' || tripType === 'roundtrip' || tripType === 'airport') {
     if (snap.fromLat != null && snap.fromLng != null && Number.isFinite(Number(snap.fromLat)) && Number.isFinite(Number(snap.fromLng))) {
       params.set('from_lat', String(snap.fromLat));
       params.set('from_lng', String(snap.fromLng));
@@ -2823,6 +2837,7 @@ function cabQuoteParams() {
 
   params.set('fleet', state.cab.selectedFleet || 'suv');
   params.set('include_tolls', state.cab.includeTolls ? '1' : '0');
+  if (bookingMapViewOpen) params.set('include_geometry', '1');
   if (state.cab.petFriendly) params.set('pet_friendly', '1');
   if (state.cab.nightAllowance) params.set('night_allowance', '1');
   if (state.cab.luggageCarrier) params.set('luggage_carrier', '1');
@@ -3731,6 +3746,7 @@ function updateRouteRecapTexts() {
   const recapRouteMini = document.getElementById('recap-route-mini');
   if (recapRouteMini) recapRouteMini.textContent = routeLabel;
   if (typeof syncBeyondRegionNoticeUi === 'function') syncBeyondRegionNoticeUi();
+  if (typeof window.syncBookingMapPreview === 'function') window.syncBookingMapPreview();
 }
 
 function syncBeyondRegionNoticeUi() {
@@ -4498,6 +4514,411 @@ function updateMapRoute(fromKey, toKey) {
   ]);
   mapInstance.fitBounds(bounds, { padding: [40, 40] });
 }
+
+// ==========================================
+// Booking-Time Interactive Map Locator & Form View Toggle
+// ==========================================
+let bookingLocatorMap = null;
+let bookingLocatorPickupMarker = null;
+let bookingLocatorDropMarker = null;
+let bookingLocatorLine = null;
+let bookingMapViewOpen = false;
+let bookingMapPinMode = 'pickup';
+let bookingMapGeocodeSeq = 0;
+let bookingMapLastBoundsKey = '';
+
+function getBookingMapInputIds(tripType) {
+  if (tripType === 'roundtrip') {
+    return { pickupId: 'rental-rt-from', dropId: 'rental-rt-to' };
+  }
+  if (tripType === 'local') {
+    return { pickupId: 'rental-local-city', dropId: 'rental-local-first-stop' };
+  }
+  if (tripType === 'airport') {
+    const dir = document.querySelector('input[name="airport_direction"]:checked')?.value || 'pickup';
+    return dir === 'drop'
+      ? { pickupId: 'rental-airport-address', dropId: null }
+      : { pickupId: null, dropId: 'rental-airport-address' };
+  }
+  return { pickupId: 'rental-from-city', dropId: 'rental-to-city' };
+}
+
+function setBookingMapStatus(text) {
+  const el = document.getElementById('booking-map-live-status');
+  if (el) el.textContent = text;
+}
+
+function resolveCoordsForDisplay(textVal, explicitLat, explicitLng, quoteFallbackLat, quoteFallbackLng) {
+  if (explicitLat != null && explicitLng != null && Number.isFinite(Number(explicitLat)) && Number.isFinite(Number(explicitLng))) {
+    return { lat: Number(explicitLat), lng: Number(explicitLng), resolved: true };
+  }
+  if (quoteFallbackLat != null && quoteFallbackLng != null && Number.isFinite(Number(quoteFallbackLat)) && Number.isFinite(Number(quoteFallbackLng))) {
+    return { lat: Number(quoteFallbackLat), lng: Number(quoteFallbackLng), resolved: true };
+  }
+  const cleanKey = String(textVal || '').split(',')[0].trim().toLowerCase();
+  const slugKey = cleanKey.replace(/[^a-z0-9]/g, '');
+  const hit = CITY_DATABASE[cleanKey] || CITY_DATABASE[slugKey];
+  if (hit && Number.isFinite(Number(hit.lat)) && Number.isFinite(Number(hit.lng))) {
+    return { lat: Number(hit.lat), lng: Number(hit.lng), resolved: false };
+  }
+  return null;
+}
+
+function buildBookingLocatorIcon(kind, title) {
+  const isPickup = kind === 'pickup';
+  const bg = isPickup ? '#16a34a' : '#d97706';
+  const glyph = isPickup ? 'PICKUP' : 'DROP';
+  const safeTitle = escapeLocationHtml(String(title || (isPickup ? 'Pickup' : 'Drop')).split(',')[0].slice(0, 20));
+  return L.divIcon({
+    className: `booking-locator-pin ${kind}`,
+    html: `<div style="display:inline-flex;align-items:center;gap:5px;background:${bg};color:#fff;font-weight:800;font-size:11px;padding:4px 9px;border-radius:999px;border:2px solid #fff;box-shadow:0 3px 10px rgba(15,23,42,.35);white-space:nowrap;"><span>${glyph}</span><span style="opacity:.95;font-weight:600;">${safeTitle}</span></div>`,
+    iconSize: [110, 28],
+    iconAnchor: [24, 14]
+  });
+}
+
+let bookingLocatorTileLayer = null;
+
+function createLocatorTileLayer() {
+  const provider = String(window.PLATFORM_SETTINGS?.map_active_provider || 'osm').toLowerCase();
+  if (provider === 'mapbox') {
+    return L.tileLayer('/api/maps/tiles/{z}/{x}/{y}?p=mapbox', {
+      maxZoom: 19,
+      attribution: '&copy; Mapbox &copy; OpenStreetMap'
+    });
+  }
+  return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  });
+}
+
+window.refreshBookingLocatorTileLayer = function () {
+  if (!bookingLocatorMap || typeof L === 'undefined') return;
+  if (bookingLocatorTileLayer) {
+    bookingLocatorMap.removeLayer(bookingLocatorTileLayer);
+    bookingLocatorTileLayer = null;
+  }
+  bookingLocatorTileLayer = createLocatorTileLayer().addTo(bookingLocatorMap);
+};
+
+function initBookingLocatorMap() {
+  const el = document.getElementById('booking-map-canvas');
+  if (!el) return null;
+  if (typeof L === 'undefined') {
+    setBookingMapStatus('Map tiles unavailable offline — enter or choose a city in Form View and route KM is calculated below.');
+    return null;
+  }
+  if (bookingLocatorMap) return bookingLocatorMap;
+
+  bookingLocatorMap = L.map('booking-map-canvas', {
+    zoomControl: true,
+    attributionControl: true
+  }).setView([23.35, 88.25], 7);
+
+  bookingLocatorTileLayer = createLocatorTileLayer().addTo(bookingLocatorMap);
+
+  bookingLocatorMap.on('click', (ev) => {
+    if (!ev || !ev.latlng) return;
+    handleBookingMapSelect(bookingMapPinMode, ev.latlng.lat, ev.latlng.lng, { source: 'click' });
+  });
+
+  return bookingLocatorMap;
+}
+
+async function handleBookingMapSelect(role, rawLat, rawLng, options = {}) {
+  if (isCabRouteLocked()) {
+    notifyCabRouteLocked();
+    window.syncBookingMapPreview({ fitBounds: false });
+    return;
+  }
+
+  const tripType = state.cab.tripType || 'oneway';
+  const ids = getBookingMapInputIds(tripType);
+  const targetRole = role === 'drop' ? 'drop' : 'pickup';
+  const inputId = targetRole === 'pickup' ? ids.pickupId : ids.dropId;
+
+  if (!inputId) {
+    showToast('Switch to the city/address pin or unlock route to set this airport terminal manually in Form View.', 'info');
+    window.syncBookingMapPreview({ fitBounds: false });
+    return;
+  }
+
+  const input = document.getElementById(inputId);
+  if (!input) return;
+
+  const lat = Number(Number(rawLat).toFixed(6));
+  const lng = Number(Number(rawLng).toFixed(6));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+  input.dataset.lat = String(lat);
+  input.dataset.lng = String(lng);
+  if (inputId === 'rental-local-first-stop' && input.dataset) {
+    delete input.dataset.autoSynced;
+  }
+
+  const fallbackLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  if (!input.value.trim()) {
+    input.value = fallbackLabel;
+  }
+
+  // Flip map click mode from pickup -> drop cleanly after picking initial pickup point
+  const otherId = targetRole === 'pickup' ? ids.dropId : null;
+  const otherEl = otherId ? document.getElementById(otherId) : null;
+  if (options.source === 'click' && targetRole === 'pickup' && otherEl && (!otherEl.value.trim() || !otherEl.dataset?.lat)) {
+    window.setBookingMapPinMode('drop');
+  }
+
+  window.syncBookingMapPreview({ fitBounds: false });
+  setBookingMapStatus(`Pinning ${targetRole === 'pickup' ? 'Pickup' : 'Drop'} (${lat.toFixed(4)}, ${lng.toFixed(4)}) and calculating route KM...`);
+
+  const seq = ++bookingMapGeocodeSeq;
+  try {
+    const res = await fetch(`/api/locations/detect?mode=gps&lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`, {
+      headers: { 'Accept': 'application/json' }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (seq !== bookingMapGeocodeSeq) return;
+
+    let displayVal = fallbackLabel;
+    let shortName = fallbackLabel;
+    let stateName = '';
+    if (res.ok && data && data.success && data.location && data.location.name) {
+      shortName = String(data.location.name).trim();
+      stateName = String(data.location.state || '').trim();
+      displayVal = stateName ? `${shortName}, ${stateName}` : shortName;
+      const slug = shortName.toLowerCase().replace(/[^a-z0-9]/g, '');
+      CITY_DATABASE[shortName.toLowerCase()] = { name: shortName, state: stateName, lat, lng };
+      if (slug) CITY_DATABASE[slug] = { name: shortName, state: stateName, lat, lng };
+      if (typeof rememberClientLocations === 'function') {
+        rememberClientLocations([{ ...data.location, latitude: lat, longitude: lng }]);
+      }
+    }
+
+    if (!isCabRouteLocked()) {
+      input.value = displayVal;
+      input.dataset.lat = String(lat);
+      input.dataset.lng = String(lng);
+      if (inputId === 'rental-from-city' && typeof syncRentalFromCity === 'function') {
+        syncRentalFromCity(displayVal);
+      } else if (inputId === 'rental-to-city' && typeof syncRentalToCity === 'function') {
+        syncRentalToCity(displayVal);
+      } else {
+        updateRentalRouteStats();
+      }
+      if (typeof updateLocalPrimaryStop === 'function' && inputId === 'rental-local-first-stop') {
+        updateLocalPrimaryStop(displayVal);
+      }
+      setBookingMapStatus(
+        `${targetRole === 'pickup' ? 'Pickup' : 'Drop'} verified: ${displayVal} (${lat.toFixed(4)}, ${lng.toFixed(4)}). Route KM updated below.`
+      );
+    }
+  } catch (err) {
+    console.warn('Map pin reverse geocode warning:', err);
+    if (!isCabRouteLocked()) {
+      updateRentalRouteStats();
+    }
+    setBookingMapStatus(`${targetRole === 'pickup' ? 'Pickup' : 'Drop'} coordinates set (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
+  }
+}
+
+window.setBookingMapPinMode = function (mode) {
+  bookingMapPinMode = mode === 'drop' ? 'drop' : 'pickup';
+  const pBtn = document.getElementById('booking-map-mode-pickup');
+  const dBtn = document.getElementById('booking-map-mode-drop');
+  if (pBtn) {
+    pBtn.classList.toggle('active', bookingMapPinMode === 'pickup');
+    pBtn.setAttribute('aria-pressed', bookingMapPinMode === 'pickup' ? 'true' : 'false');
+  }
+  if (dBtn) {
+    dBtn.classList.toggle('active', bookingMapPinMode === 'drop');
+    dBtn.setAttribute('aria-pressed', bookingMapPinMode === 'drop' ? 'true' : 'false');
+  }
+  setBookingMapStatus(
+    bookingMapPinMode === 'pickup'
+      ? 'Pickup Pin active — click on the map or drag the green PICKUP marker.'
+      : 'Drop Pin active — click on the map or drag the amber DROP marker.'
+  );
+};
+
+window.toggleBookingMapView = function (forceOpen) {
+  const stage = document.getElementById('rental-forms-stage');
+  const panel = document.getElementById('booking-map-locator-panel');
+  const btn = document.getElementById('btn-toggle-booking-map');
+  const icon = document.getElementById('booking-map-toggle-icon');
+  const label = document.getElementById('booking-map-toggle-label');
+  if (!stage || !panel) return;
+
+  const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !bookingMapViewOpen;
+  bookingMapViewOpen = nextOpen;
+
+  if (typeof closeAllCityDropdowns === 'function') closeAllCityDropdowns();
+
+  stage.style.display = nextOpen ? 'none' : 'block';
+  panel.style.display = nextOpen ? 'block' : 'none';
+
+  if (btn) {
+    btn.classList.toggle('active', nextOpen);
+    btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', nextOpen ? 'true' : 'false');
+  }
+  if (icon) icon.textContent = nextOpen ? 'visibility_off' : 'visibility';
+  if (label) label.textContent = nextOpen ? 'Show Form View' : 'Show Map View';
+
+  if (nextOpen) {
+    initBookingLocatorMap();
+    requestAnimationFrame(() => {
+      if (bookingLocatorMap) bookingLocatorMap.invalidateSize();
+      window.syncBookingMapPreview({ fitBounds: true });
+      const curGeom = state.cab.serverQuote && state.cab.serverQuote.route && state.cab.serverQuote.route.geometry;
+      if ((!Array.isArray(curGeom) || curGeom.length < 2) && typeof refreshCabQuote === 'function') {
+        refreshCabQuote();
+      }
+    });
+  }
+};
+
+window.centerBookingMap = function () {
+  window.syncBookingMapPreview({ fitBounds: true, forceZoom: true });
+};
+
+window.syncBookingMapPreview = function (options = {}) {
+  const snap = typeof getEffectiveRouteSnapshot === 'function' ? getEffectiveRouteSnapshot() : null;
+  if (!snap) return;
+
+  const route = state.cab.serverQuote && state.cab.serverQuote.route;
+  const fromCoords = resolveCoordsForDisplay(snap.fromText, snap.fromLat, snap.fromLng, route?.from_lat, route?.from_lng);
+  const toCoords = resolveCoordsForDisplay(snap.toText, snap.toLat, snap.toLng, route?.to_lat, route?.to_lng);
+
+  const pLbl = document.getElementById('booking-map-pickup-label');
+  const pCrd = document.getElementById('booking-map-pickup-coords');
+  const dLbl = document.getElementById('booking-map-drop-label');
+  const dCrd = document.getElementById('booking-map-drop-coords');
+
+  if (pLbl) pLbl.textContent = snap.fromText || 'Click map or search city';
+  if (pCrd) pCrd.textContent = fromCoords ? `${fromCoords.lat.toFixed(4)}, ${fromCoords.lng.toFixed(4)}` : 'Awaiting coordinates';
+  if (dLbl) dLbl.textContent = snap.toText || 'Click map or search city';
+  if (dCrd) dCrd.textContent = toCoords ? `${toCoords.lat.toFixed(4)}, ${toCoords.lng.toFixed(4)}` : 'Awaiting coordinates';
+
+  if (!bookingMapViewOpen || !bookingLocatorMap || typeof L === 'undefined') return;
+
+  const locked = isCabRouteLocked();
+
+  if (fromCoords) {
+    const icon = buildBookingLocatorIcon('pickup', snap.fromText || 'Pickup');
+    if (bookingLocatorPickupMarker) {
+      bookingLocatorPickupMarker.setLatLng([fromCoords.lat, fromCoords.lng]);
+      bookingLocatorPickupMarker.setIcon(icon);
+      if (bookingLocatorPickupMarker.dragging) {
+        locked ? bookingLocatorPickupMarker.dragging.disable() : bookingLocatorPickupMarker.dragging.enable();
+      }
+    } else {
+      bookingLocatorPickupMarker = L.marker([fromCoords.lat, fromCoords.lng], {
+        icon,
+        draggable: !locked
+      }).addTo(bookingLocatorMap);
+      bookingLocatorPickupMarker.on('dragend', (ev) => {
+        const ll = ev.target.getLatLng();
+        handleBookingMapSelect('pickup', ll.lat, ll.lng, { source: 'drag' });
+      });
+    }
+  } else if (bookingLocatorPickupMarker) {
+    bookingLocatorMap.removeLayer(bookingLocatorPickupMarker);
+    bookingLocatorPickupMarker = null;
+  }
+
+  if (toCoords) {
+    const icon = buildBookingLocatorIcon('drop', snap.toText || 'Drop');
+    if (bookingLocatorDropMarker) {
+      bookingLocatorDropMarker.setLatLng([toCoords.lat, toCoords.lng]);
+      bookingLocatorDropMarker.setIcon(icon);
+      if (bookingLocatorDropMarker.dragging) {
+        locked ? bookingLocatorDropMarker.dragging.disable() : bookingLocatorDropMarker.dragging.enable();
+      }
+    } else {
+      bookingLocatorDropMarker = L.marker([toCoords.lat, toCoords.lng], {
+        icon,
+        draggable: !locked
+      }).addTo(bookingLocatorMap);
+      bookingLocatorDropMarker.on('dragend', (ev) => {
+        const ll = ev.target.getLatLng();
+        handleBookingMapSelect('drop', ll.lat, ll.lng, { source: 'drag' });
+      });
+    }
+  } else if (bookingLocatorDropMarker) {
+    bookingLocatorMap.removeLayer(bookingLocatorDropMarker);
+    bookingLocatorDropMarker = null;
+  }
+
+  if (bookingLocatorLine) {
+    bookingLocatorMap.removeLayer(bookingLocatorLine);
+    bookingLocatorLine = null;
+  }
+
+  const roadGeometry = Array.isArray(route?.geometry) && route.geometry.length >= 2
+    ? route.geometry.filter(pt => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])))
+      .map(pt => [Number(pt[0]), Number(pt[1])])
+    : null;
+
+  if (roadGeometry && roadGeometry.length >= 2) {
+    bookingLocatorLine = L.polyline(roadGeometry, {
+      color: '#1d4ed8',
+      weight: 5,
+      opacity: 0.9,
+      lineJoin: 'round',
+      lineCap: 'round'
+    }).addTo(bookingLocatorMap);
+  } else if (fromCoords && toCoords) {
+    bookingLocatorLine = L.polyline([
+      [fromCoords.lat, fromCoords.lng],
+      [toCoords.lat, toCoords.lng]
+    ], {
+      color: '#64748b',
+      weight: 3.5,
+      opacity: 0.7,
+      dashArray: '8, 8'
+    }).addTo(bookingLocatorMap);
+  }
+
+  const distVal = Number(route?.distance_km ?? state.cab.distance ?? 0);
+  const timeVal = route?.estimated_time || state.cab.travelTime || '';
+  const rawEngine = String(route?.route_engine || route?.distance_source || window.PLATFORM_SETTINGS?.map_active_provider || '').toLowerCase();
+  const providerLabel = rawEngine.includes('mapbox')
+    ? 'Mapbox'
+    : (rawEngine.includes('google') ? 'Google Maps' : (rawEngine.includes('osrm') || rawEngine.includes('osm') ? 'OpenStreetMap' : 'Route API'));
+  if (fromCoords && toCoords) {
+    if (roadGeometry && roadGeometry.length >= 2 && distVal > 0) {
+      setBookingMapStatus(`Driving Road Route: ${distVal} km${timeVal ? ` (${timeVal})` : ''} via ${providerLabel} — Drag pins or click map to adjust.`);
+    } else if (distVal > 0) {
+      setBookingMapStatus(`Route Distance: ${distVal} km${timeVal ? ` (${timeVal})` : ''} via ${providerLabel} — Fetching road path overlay...`);
+    } else {
+      setBookingMapStatus(`Calculating driving road distance and route path (${providerLabel})...`);
+    }
+  }
+
+  const geomKey = roadGeometry && roadGeometry.length >= 2 ? `|g:${roadGeometry.length}` : '';
+  const boundsKey = [
+    fromCoords ? `${fromCoords.lat.toFixed(3)},${fromCoords.lng.toFixed(3)}` : '',
+    toCoords ? `${toCoords.lat.toFixed(3)},${toCoords.lng.toFixed(3)}` : '',
+    geomKey
+  ].join('|');
+
+  if (options.forceZoom || (options.fitBounds !== false && boundsKey !== bookingMapLastBoundsKey)) {
+    bookingMapLastBoundsKey = boundsKey;
+    if (bookingLocatorLine && roadGeometry && roadGeometry.length >= 2) {
+      bookingLocatorMap.fitBounds(bookingLocatorLine.getBounds(), { padding: [40, 40], maxZoom: 14 });
+    } else if (fromCoords && toCoords) {
+      bookingLocatorMap.fitBounds(
+        L.latLngBounds([[fromCoords.lat, fromCoords.lng], [toCoords.lat, toCoords.lng]]),
+        { padding: [45, 45], maxZoom: 14 }
+      );
+    } else if (fromCoords) {
+      bookingLocatorMap.setView([fromCoords.lat, fromCoords.lng], 13);
+    } else if (toCoords) {
+      bookingLocatorMap.setView([toCoords.lat, toCoords.lng], 13);
+    }
+  }
+};
 
 // ==========================================
 // 2. Schedules & Berth Reservation (From Prototype)
@@ -5897,6 +6318,7 @@ window.switchAdminSection = function (sectionId) {
     'berth-layouts': 'Vehicle Berth & Seat Customizer',
     'vehicles': 'Driver Vehicles & Fleet Approvals',
     'system': 'System & Platform Health',
+    'page-management': 'Page Management — Promotional Cards',
     'coupons': 'Coupons & Promotions'
   };
   const crumbTitle = document.getElementById('admin-crumb-title');
@@ -5917,6 +6339,9 @@ window.switchAdminSection = function (sectionId) {
   }
   if (sectionId === 'locations' && typeof window.refreshLocationSearchRequests === 'function') {
     window.refreshLocationSearchRequests();
+  }
+  if (sectionId === 'page-management' && typeof window.renderAdminPromoCardsEditor === 'function') {
+    window.renderAdminPromoCardsEditor();
   }
 
   // 4. On mobile, automatically close sidebar after choosing item
@@ -7776,7 +8201,11 @@ window.handleAlternateLogin = async function (provider = 'firebase') {
       avatar: role === 'driver' ? '👨🏽‍✈️' : (role === 'admin' ? '🛡️' : '👤')
     });
   } else if (provider === 'clerk') {
-    if (altConfig.clerk && altConfig.clerk.is_configured) {
+    if (!altConfig.clerk || !altConfig.clerk.enabled) {
+      showToast('Clerk authentication is currently disabled.', 'info');
+      return;
+    }
+    if (altConfig.clerk.is_configured) {
       return window.loginWithClerkLive(role);
     }
     const profile = window.getRoleFirebaseProfile(role, email, name);
@@ -19411,8 +19840,9 @@ window.renderAdminEmailLogs = function (logs, stats, pagination) {
                 <div style="font-weight:600; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escEmailLog(log.subject || '')}</div>
                 ${noteHtml}
               </td>
-              <td style="text-align:right;">
+              <td style="text-align:right; white-space:nowrap;">
                 <button type="button" class="btn btn-xs btn-outline" onclick='viewAdminEmailLogDetail(${payloadJson})'>View</button>
+                <button type="button" class="btn btn-xs btn-primary" onclick="resendAdminEmailLog(${Number(log.id)}, this)" style="margin-left:4px;">Resend</button>
               </td>
             </tr>`;
     }).join('');
@@ -19537,6 +19967,18 @@ window.saveAdminMapSettings = async function (e) {
     if (res.ok && data.success) {
       showToast(data.message || 'Map settings saved!', 'success');
       const cfg = data.map_settings || {};
+      if (window.PLATFORM_SETTINGS && cfg.map_active_provider) {
+        window.PLATFORM_SETTINGS.map_active_provider = cfg.map_active_provider;
+      }
+      if (typeof window.refreshBookingLocatorTileLayer === 'function') {
+        window.refreshBookingLocatorTileLayer();
+      }
+      if (state.cab && state.cab.serverQuote && state.cab.serverQuote.route) {
+        state.cab.serverQuote.route.geometry = null;
+      }
+      if (bookingMapViewOpen && typeof refreshCabQuote === 'function') {
+        refreshCabQuote();
+      }
       const cacheBadge = document.getElementById('setting-map-cache-badge');
       if (cacheBadge) {
         const on = cfg.map_db_cache_enabled === '1';
@@ -19739,6 +20181,413 @@ window.deleteAdminMapKey = async function (provider, keyId) {
   }
 };
 
+// ==========================================
+// Admin Page Management: Promo Banner Cards
+// ==========================================
+const PROMO_CARD_DEFAULTS = [
+  {
+    id: 'promo_1',
+    badge: 'PROMO ASSURED',
+    title: 'Book Now',
+    subtitle: '{dynamic_advance}',
+    theme: 'amber',
+    image_url: '',
+    action_type: 'explore',
+    action_value: '',
+    is_active: true,
+  },
+  {
+    id: 'promo_2',
+    badge: 'POPULAR CIRCUITS',
+    title: 'EXCLUSIVE OUTSTATION OFFERS',
+    subtitle: 'Discover special pilgrimage, weekend getaways & custom tours.',
+    theme: 'emerald',
+    image_url: '',
+    action_type: 'explore',
+    action_value: '',
+    is_active: true,
+  },
+  {
+    id: 'promo_3',
+    badge: 'PEACE OF MIND',
+    title: 'Free Cancellations',
+    subtitle: 'Zero cancellation fee up to 1 hour before driver alloted.',
+    theme: 'sky',
+    image_url: '',
+    action_type: 'explore',
+    action_value: '',
+    is_active: true,
+  },
+];
+
+const PROMO_THEME_CLASSES = {
+  amber: 'card-zero-cost',
+  emerald: 'card-chardham',
+  sky: 'card-free-cancel',
+  violet: 'promo-theme-violet',
+  crimson: 'promo-theme-crimson',
+};
+
+function escPromoHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getAdminPromoCardsList() {
+  if (!window.ADMIN_PROMO_CARDS_STATE || !Array.isArray(window.ADMIN_PROMO_CARDS_STATE.cards)) {
+    window.ADMIN_PROMO_CARDS_STATE = {
+      promo_cards_enabled: true,
+      cards: PROMO_CARD_DEFAULTS.map(c => ({ ...c })),
+    };
+  }
+  return window.ADMIN_PROMO_CARDS_STATE.cards;
+}
+
+function resolvePromoDynamicAdvanceText() {
+  const s = window.PLATFORM_SETTINGS || {};
+  const adv = s.payment_advance_pct || '20';
+  const partOn = (s.payment_show_part_pay ?? '1') === '1';
+  const cashOn = (s.payment_show_cash ?? '1') === '1';
+  if (partOn && cashOn) return `Pay ${adv}% advance or pay later to driver.`;
+  if (partOn) return `Pay just ${adv}% advance to lock your ride.`;
+  if (cashOn) return 'Pay directly to driver on pickup.';
+  return 'Instant online booking confirmation with transparent pricing.';
+}
+
+function resolvePromoPreviewSub(sub) {
+  const raw = String(sub ?? '');
+  return raw.includes('{dynamic_advance}')
+    ? raw.replace(/\{dynamic_advance\}/g, resolvePromoDynamicAdvanceText())
+    : raw;
+}
+
+window.renderAdminPromoCardsEditor = function () {
+  const container = document.getElementById('admin-promo-cards-list');
+  if (!container) return;
+
+  const cards = getAdminPromoCardsList();
+  const badgeEl = document.getElementById('admin-badge-promo-cards-count');
+  if (badgeEl) badgeEl.textContent = `${cards.length} Card${cards.length === 1 ? '' : 's'}`;
+
+  container.innerHTML = cards.map((card, idx) => {
+    const themeKey = card.theme || 'amber';
+    const themeClass = PROMO_THEME_CLASSES[themeKey] || 'card-zero-cost';
+    const safeImg = card.image_url ? String(card.image_url).trim() : '';
+    const previewBgStyle = safeImg
+      ? `background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.80) 100%), url('${escPromoHtml(safeImg)}'); background-size: cover; background-position: center;`
+      : '';
+    const resolvedSub = resolvePromoPreviewSub(card.subtitle || '');
+
+    return `
+      <div class="admin-promo-card-editor" data-idx="${idx}" style="border:1px solid #cbd5e1; border-radius:12px; padding:16px; background:${card.is_active ? '#ffffff' : '#f8fafc'};">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:13.5px; color:#0f172a;">Card #${idx + 1}</strong>
+            <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:${card.is_active ? '#15803d' : '#64748b'}; cursor:pointer; margin:0;">
+              <input type="checkbox" ${card.is_active ? 'checked' : ''} onchange="updateAdminPromoCardField(${idx}, 'is_active', this.checked)">
+              <span>${card.is_active ? 'Active' : 'Hidden'}</span>
+            </label>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="btn btn-xs btn-outline" ${idx === 0 ? 'disabled' : ''} onclick="moveAdminPromoCard(${idx}, -1)" title="Move Card Up">↑ Up</button>
+            <button type="button" class="btn btn-xs btn-outline" ${idx >= cards.length - 1 ? 'disabled' : ''} onclick="moveAdminPromoCard(${idx}, 1)" title="Move Card Down">↓ Down</button>
+            <button type="button" class="btn btn-xs btn-outline" style="color:#dc2626; border-color:#fecaca;" ${cards.length <= 1 ? 'disabled' : ''} onclick="removeAdminPromoCard(${idx})">Remove</button>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:minmax(240px, 320px) 1fr; gap:16px; align-items:start;" class="admin-promo-editor-grid">
+          <!-- Live Card Preview -->
+          <div>
+            <div style="font-size:10.5px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:6px;">Live Card Preview</div>
+            <div class="rental-promo-card ${themeClass}" style="min-height:125px; padding:16px 18px; cursor:default; ${previewBgStyle}">
+              <span class="rental-promo-badge">${escPromoHtml(card.badge || 'OFFER')}</span>
+              <h3 class="rental-promo-title" style="font-size:17px;">${escPromoHtml(card.title || 'Special Offer')}</h3>
+              <p class="rental-promo-sub" style="font-size:12px;">${escPromoHtml(resolvedSub)}</p>
+            </div>
+          </div>
+
+          <!-- Fields -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:11px;">Badge Label</label>
+              <input type="text" class="form-control" maxlength="40" value="${escPromoHtml(card.badge || '')}" oninput="updateAdminPromoCardField(${idx}, 'badge', this.value)" style="height:34px; font-size:12px;">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:11px;">Card Heading / Title</label>
+              <input type="text" class="form-control" maxlength="90" value="${escPromoHtml(card.title || '')}" oninput="updateAdminPromoCardField(${idx}, 'title', this.value)" style="height:34px; font-size:12px;">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:11px;">Color Theme</label>
+              <select class="form-control" onchange="updateAdminPromoCardField(${idx}, 'theme', this.value)" style="height:34px; font-size:12px;">
+                <option value="amber" ${themeKey === 'amber' ? 'selected' : ''}>Amber Gold</option>
+                <option value="emerald" ${themeKey === 'emerald' ? 'selected' : ''}>Emerald Green</option>
+                <option value="sky" ${themeKey === 'sky' ? 'selected' : ''}>Sky Blue</option>
+                <option value="violet" ${themeKey === 'violet' ? 'selected' : ''}>Violet Dusk</option>
+                <option value="crimson" ${themeKey === 'crimson' ? 'selected' : ''}>Crimson Sunset</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" style="font-size:11px;">Click Action</label>
+              <select class="form-control" onchange="updateAdminPromoCardField(${idx}, 'action_type', this.value)" style="height:34px; font-size:12px;">
+                <option value="explore" ${card.action_type === 'explore' ? 'selected' : ''}>Explore Cabs (CTA)</option>
+                <option value="tab_oneway" ${card.action_type === 'tab_oneway' ? 'selected' : ''}>Switch to One Way Tab</option>
+                <option value="tab_roundtrip" ${card.action_type === 'tab_roundtrip' ? 'selected' : ''}>Switch to Round Trip Tab</option>
+                <option value="tab_local" ${card.action_type === 'tab_local' ? 'selected' : ''}>Switch to Local Package Tab</option>
+                <option value="tab_airport" ${card.action_type === 'tab_airport' ? 'selected' : ''}>Switch to Airport Transfer Tab</option>
+                <option value="url" ${card.action_type === 'url' ? 'selected' : ''}>Open Custom Link URL</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0; grid-column:1 / -1;">
+              <label class="form-label" style="font-size:11px;">Subtitle / Offer Description</label>
+              <input type="text" class="form-control" maxlength="240" value="${escPromoHtml(card.subtitle || '')}" oninput="updateAdminPromoCardField(${idx}, 'subtitle', this.value)" style="height:34px; font-size:12px;" placeholder="Enter offer copy or {dynamic_advance}">
+            </div>
+            ${card.action_type === 'url' ? `
+              <div class="form-group" style="margin-bottom:0; grid-column:1 / -1;">
+                <label class="form-label" style="font-size:11px;">Target URL (starts with / or https://)</label>
+                <input type="text" class="form-control" maxlength="300" value="${escPromoHtml(card.action_value || '')}" oninput="updateAdminPromoCardField(${idx}, 'action_value', this.value)" style="height:34px; font-size:12px;" placeholder="/offers or https://...">
+              </div>
+            ` : ''}
+            <div class="form-group" style="margin-bottom:0; grid-column:1 / -1;">
+              <label class="form-label" style="font-size:11px;">Custom Background Image URL (Optional — overrides default theme image)</label>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="text" class="form-control" maxlength="500" value="${escPromoHtml(card.image_url || '')}" oninput="updateAdminPromoCardField(${idx}, 'image_url', this.value)" style="height:34px; font-size:12px; flex:1 1 220px;" placeholder="https://... or /uploads/promo-cards/...">
+                <label class="btn btn-xs btn-outline" style="margin:0; cursor:pointer; height:34px; display:inline-flex; align-items:center; gap:5px;">
+                  <span class="material-symbols-outlined" style="font-size:15px;">upload</span>
+                  <span>Upload Image</span>
+                  <input type="file" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="uploadAdminPromoCardImage(${idx}, this)">
+                </label>
+                ${safeImg ? `<button type="button" class="btn btn-xs btn-outline" onclick="updateAdminPromoCardField(${idx}, 'image_url', '', true)">Clear Image</button>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+};
+
+window.updateAdminPromoCardField = function (idx, field, value, forceRender = false) {
+  const cards = getAdminPromoCardsList();
+  if (!cards[idx]) return;
+  cards[idx][field] = value;
+
+  if (forceRender || field === 'theme' || field === 'action_type' || field === 'is_active') {
+    window.renderAdminPromoCardsEditor();
+    return;
+  }
+
+  // Update the live card preview in place to avoid stealing focus while typing
+  const cardWrap = document.querySelector(`.admin-promo-card-editor[data-idx="${idx}"]`);
+  if (!cardWrap) return;
+  const preview = cardWrap.querySelector('.rental-promo-card');
+  if (!preview) return;
+  if (field === 'badge') {
+    const el = preview.querySelector('.rental-promo-badge');
+    if (el) el.textContent = value || 'OFFER';
+  } else if (field === 'title') {
+    const el = preview.querySelector('.rental-promo-title');
+    if (el) el.textContent = value || 'Special Offer';
+  } else if (field === 'subtitle') {
+    const el = preview.querySelector('.rental-promo-sub');
+    if (el) el.textContent = resolvePromoPreviewSub(value);
+  } else if (field === 'image_url') {
+    const img = String(value || '').trim();
+    if (img) {
+      preview.style.backgroundImage = `linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.80) 100%), url('${img}')`;
+      preview.style.backgroundSize = 'cover';
+      preview.style.backgroundPosition = 'center';
+    } else {
+      preview.style.backgroundImage = '';
+    }
+  }
+};
+
+window.addAdminPromoCard = function () {
+  const cards = getAdminPromoCardsList();
+  if (cards.length >= 12) {
+    showToast('Maximum 12 promotional cards allowed.', 'warning');
+    return;
+  }
+  const themes = ['amber', 'emerald', 'sky', 'violet', 'crimson'];
+  cards.push({
+    id: `promo_${Date.now()}`,
+    badge: 'SPECIAL OFFER',
+    title: 'New Outstation Deal',
+    subtitle: 'Transparent fares with verified chauffeurs across West Bengal & beyond.',
+    theme: themes[cards.length % themes.length],
+    image_url: '',
+    action_type: 'explore',
+    action_value: '',
+    is_active: true,
+  });
+  window.renderAdminPromoCardsEditor();
+};
+
+window.moveAdminPromoCard = function (idx, delta) {
+  const cards = getAdminPromoCardsList();
+  const next = idx + delta;
+  if (next < 0 || next >= cards.length) return;
+  const [item] = cards.splice(idx, 1);
+  cards.splice(next, 0, item);
+  window.renderAdminPromoCardsEditor();
+};
+
+window.removeAdminPromoCard = function (idx) {
+  const cards = getAdminPromoCardsList();
+  if (cards.length <= 1) {
+    showToast('Keep at least 1 card or uncheck Show Promotional Banner Cards Section above.', 'info');
+    return;
+  }
+  cards.splice(idx, 1);
+  window.renderAdminPromoCardsEditor();
+};
+
+window.resetAdminPromoCardsDefault = function () {
+  if (!window.confirm('Reset promotional cards to defaults?')) return;
+  window.ADMIN_PROMO_CARDS_STATE = {
+    promo_cards_enabled: true,
+    cards: PROMO_CARD_DEFAULTS.map(c => ({ ...c })),
+  };
+  const chk = document.getElementById('setting-promo-cards-enabled');
+  if (chk) chk.checked = true;
+  window.renderAdminPromoCardsEditor();
+};
+
+window.uploadAdminPromoCardImage = async function (idx, fileInput) {
+  const file = fileInput?.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('image', file);
+  try {
+    const res = await fetch('/api/admin/settings/promo-cards/upload-image', {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: fd,
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.image_url) {
+      showToast(data.message || 'Image uploaded!', 'success');
+      window.updateAdminPromoCardField(idx, 'image_url', data.image_url, true);
+    } else {
+      showToast(data.message || 'Could not upload image.', 'warning');
+    }
+  } catch (err) {
+    console.error('uploadAdminPromoCardImage', err);
+    showToast('Network error uploading promo image.', 'warning');
+  } finally {
+    fileInput.value = '';
+  }
+};
+
+window.renderCustomerPromoCardsSection = function (enabled, cards) {
+  const sec = document.getElementById('rental-promo-section');
+  const grid = document.getElementById('rental-promo-grid');
+  if (!sec || !grid) return;
+
+  const activeCards = (Array.isArray(cards) ? cards : []).filter(c => Boolean(c.is_active));
+  if (!enabled || activeCards.length === 0) {
+    sec.style.display = 'none';
+    return;
+  }
+  sec.style.display = 'block';
+  grid.innerHTML = activeCards.map((c, idx) => {
+    const themeClass = PROMO_THEME_CLASSES[c.theme] || 'card-zero-cost';
+    const subText = resolvePromoPreviewSub(c.subtitle || '');
+    const imgUrl = String(c.image_url || '').trim();
+    const styleAttr = imgUrl
+      ? ` style="background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.80) 100%), url('${escPromoHtml(imgUrl)}'); background-size: cover; background-position: center;"`
+      : '';
+    const isDynamic = String(c.subtitle || '').includes('{dynamic_advance}') || idx === 0;
+    return `
+      <div class="rental-promo-card ${themeClass}" data-action-type="${escPromoHtml(c.action_type || 'explore')}" data-action-value="${escPromoHtml(c.action_value || '')}" onclick="handlePromoCardClick(this)"${styleAttr}>
+        <span class="rental-promo-badge">${escPromoHtml(c.badge || 'OFFER')}</span>
+        <h3 class="rental-promo-title">${escPromoHtml(c.title || 'Special Offer')}</h3>
+        <p class="rental-promo-sub"${isDynamic ? ' id="promo-advance-copy"' : ''}>${escPromoHtml(subText)}</p>
+      </div>
+    `;
+  }).join('');
+};
+
+window.handlePromoCardClick = function (el) {
+  if (!el) return;
+  const act = el.dataset?.actionType || 'explore';
+  const val = el.dataset?.actionValue || '';
+  if (act === 'tab_oneway' || act === 'tab_roundtrip' || act === 'tab_local' || act === 'tab_airport') {
+    const t = act.replace('tab_', '');
+    if (typeof window.switchRentalTab === 'function') window.switchRentalTab(t);
+    document.getElementById('cab-step-1')?.scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  if (act === 'url' && /^(https?:\/\/|\/)/i.test(val)) {
+    window.location.href = val;
+    return;
+  }
+  if (typeof window.exploreCabs === 'function') window.exploreCabs();
+};
+
+window.saveAdminPromoCards = async function () {
+  const btn = document.getElementById('save-admin-promo-cards-btn');
+  const enabled = Boolean(document.getElementById('setting-promo-cards-enabled')?.checked);
+  const cards = getAdminPromoCardsList();
+
+  for (let i = 0; i < cards.length; i++) {
+    if (!String(cards[i].badge || '').trim() || !String(cards[i].title || '').trim()) {
+      showToast(`Card #${i + 1} requires both a Badge Label and Title.`, 'warning');
+      return;
+    }
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/admin/settings/promo-cards', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({
+        promo_cards_enabled: enabled,
+        cards,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Promotional cards saved!', 'success');
+      const saved = data.promo_cards_settings || {};
+      window.ADMIN_PROMO_CARDS_STATE = {
+        promo_cards_enabled: (saved.promo_cards_enabled ?? '1') === '1',
+        cards: Array.isArray(saved.promo_cards) ? saved.promo_cards : cards,
+      };
+      window.renderAdminPromoCardsEditor();
+      window.renderCustomerPromoCardsSection(
+        window.ADMIN_PROMO_CARDS_STATE.promo_cards_enabled,
+        window.ADMIN_PROMO_CARDS_STATE.cards
+      );
+    } else {
+      showToast(data.message || 'Could not save promotional cards.', 'warning');
+    }
+  } catch (err) {
+    console.error('saveAdminPromoCards', err);
+    showToast('Network error saving promotional cards.', 'warning');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (document.getElementById('admin-promo-cards-list')) {
+    window.renderAdminPromoCardsEditor();
+  }
+});
+
 window.testAdminMapProvider = async function () {
   const provider = document.getElementById('admin-map-test-provider-select')?.value || 'auto';
   try {
@@ -19884,6 +20733,7 @@ window.clearAdminMapLogs = async function () {
 
 window.viewAdminEmailLogDetail = function (log) {
   if (!log) return;
+  window.currentEmailLogDetail = log;
   const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt || '—'; };
   const statusUpper = String(log.status || 'sent').toUpperCase();
   setTxt('email-log-detail-status-time', `${statusUpper} · ${log.sent_at_human || log.sent_at || ''}`);
@@ -19904,8 +20754,119 @@ window.viewAdminEmailLogDetail = function (log) {
     }
   }
 
+  const resendBtn = document.getElementById('email-log-detail-resend-btn');
+  if (resendBtn) {
+    resendBtn.disabled = !log.id;
+  }
+
   if (typeof openModal === 'function') {
     openModal('admin-email-log-modal');
+  }
+};
+
+window.resendAdminEmailLog = async function (logId, btnEl) {
+  if (!logId) return;
+  const origHtml = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Sending...';
+  }
+  try {
+    const res = await fetch(`/api/admin/settings/email/logs/${encodeURIComponent(logId)}/resend`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+    });
+    const data = await res.json();
+    showToast(data.message || (res.ok ? 'Email resent!' : 'Could not resend email.'), res.ok && data.success ? 'success' : 'warning');
+    if (typeof window.loadAdminEmailLogs === 'function') {
+      window.loadAdminEmailLogs(1);
+    }
+    if (res.ok && data.success && data.log && window.currentEmailLogDetail && Number(window.currentEmailLogDetail.id) === Number(logId)) {
+      window.currentEmailLogDetail = data.log;
+      const stEl = document.getElementById('email-log-detail-status-time');
+      if (stEl) {
+        stEl.textContent = `${String(data.log.status || 'sent').toUpperCase()} · ${data.log.sent_at_human || data.log.sent_at || ''}`;
+      }
+    }
+  } catch (err) {
+    console.error('resendAdminEmailLog', err);
+    showToast('Network error while resending email log.', 'warning');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml;
+    }
+  }
+};
+
+window.resendCurrentAdminEmailLog = function () {
+  const log = window.currentEmailLogDetail;
+  if (!log || !log.id) return;
+  const btn = document.getElementById('email-log-detail-resend-btn');
+  return window.resendAdminEmailLog(log.id, btn);
+};
+
+window.openCounterModal = function (driverId, driverName, currentBid) {
+  window.activeCounterDriverId = driverId || null;
+  const nameEl = document.getElementById('counter-driver-name');
+  if (nameEl) nameEl.textContent = driverName || 'Driver';
+  const bidEl = document.getElementById('counter-current-bid');
+  if (bidEl) bidEl.textContent = `₹${Number(currentBid || 5200).toLocaleString('en-IN')}`;
+  const inputEl = document.getElementById('counter-target-input');
+  if (inputEl && currentBid) {
+    inputEl.value = String(Math.max(500, Math.round(Number(currentBid) * 0.92)));
+  }
+  if (typeof openModal === 'function') {
+    openModal('counter-modal');
+  } else {
+    document.getElementById('counter-modal')?.classList.add('active');
+  }
+};
+
+window.submitCounterOffer = async function () {
+  const inputEl = document.getElementById('counter-target-input');
+  const amount = Number(inputEl ? inputEl.value : 0);
+  if (!Number.isFinite(amount) || amount < 500) {
+    showToast('Enter a valid counter offer of at least ₹500.', 'warning');
+    if (inputEl) inputEl.focus();
+    return;
+  }
+
+  let driverId = window.activeCounterDriverId;
+  if (!driverId && Array.isArray(window.INITIAL_DRIVERS) && window.INITIAL_DRIVERS.length > 0) {
+    driverId = window.INITIAL_DRIVERS[0].id;
+  }
+  if (!driverId) {
+    showToast('Select a driver before sending a counter offer.', 'warning');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/bids/counter', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({
+        driver_id: driverId,
+        counter_amount: amount,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || `Counter offer ₹${amount.toLocaleString('en-IN')} sent!`, 'success');
+      if (typeof closeModal === 'function') closeModal('counter-modal');
+    } else {
+      showToast(data.message || 'Could not dispatch counter offer.', 'warning');
+    }
+  } catch (err) {
+    console.error('submitCounterOffer', err);
+    showToast('Network error while sending counter offer.', 'warning');
   }
 };
 

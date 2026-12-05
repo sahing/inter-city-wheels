@@ -681,4 +681,63 @@ class ModularMapProvidersAndLogsTest extends TestCase
             ->assertJsonPath('locations.0.state', 'West Bengal')
             ->assertJsonPath('locations.0.badge', 'Mapbox');
     }
+
+    public function test_mapbox_tile_proxy_and_full_road_geometry_when_mapbox_selected(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->postJson('/api/admin/settings/maps', [
+            'map_primary_provider' => 'mapbox',
+            'map_fallback_provider' => 'osm',
+            'map_provider_routing_mode' => 'priority_fallback',
+            'map_route_ttl_days' => 30,
+            'map_place_ttl_days' => 90,
+            'osm_enabled' => false,
+            'mapbox_enabled' => true,
+            'mapbox_access_token' => 'pk.test_tile_proxy_secret_token',
+            'google_maps_enabled' => false,
+        ])->assertOk()->assertJsonPath('map_settings.map_active_provider', 'mapbox');
+
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('"map_active_provider":"mapbox"', $html);
+        $this->assertStringNotContainsString('pk.test_tile_proxy_secret_token', $html);
+
+        Http::fake([
+            'api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/7/95/55*' => Http::response('PNGDATA', 200, ['Content-Type' => 'image/png']),
+            'api.mapbox.com/directions/v5/mapbox/driving/*' => Http::response([
+                'code' => 'Ok',
+                'routes' => [[
+                    'distance' => 31400.0,
+                    'duration' => 2700.0,
+                    'geometry' => [
+                        'type' => 'LineString',
+                        'coordinates' => [
+                            [88.38411, 22.82089],
+                            [88.37100, 22.74200],
+                            [88.35252, 22.63849],
+                        ],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $this->get('/api/maps/tiles/7/95/55')
+            ->assertOk()
+            ->assertHeader('X-Map-Tile-Provider', 'mapbox');
+
+        $routeRes = $this->getJson('/api/routes/calculate?'.http_build_query([
+            'from' => 'Shyamnagar',
+            'to' => 'Belur',
+            'from_lat' => 22.82089,
+            'from_lng' => 88.38411,
+            'to_lat' => 22.63849,
+            'to_lng' => 88.35252,
+            'trip_type' => 'oneway',
+            'fleet' => 'sedan',
+            'include_geometry' => 1,
+        ]))->assertOk()
+            ->assertJsonPath('route.route_engine', 'mapbox')
+            ->assertJsonPath('route.distance_km', 31);
+
+        $this->assertCount(3, $routeRes->json('route.geometry') ?? []);
+    }
 }

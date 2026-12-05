@@ -3,7 +3,7 @@
  * Provides offline caching, background sync, and push-notification support.
  */
 
-const CACHE_VERSION = 'icw-v3';
+const CACHE_VERSION = 'icw-v4';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 
@@ -106,7 +106,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For static assets, use Cache-First strategy
+  // For app JS and CSS, use Network-First so new deployments never stay stuck behind SW cache
+  if (url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/')) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // For remaining static assets, use Cache-First strategy
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;

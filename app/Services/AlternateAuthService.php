@@ -25,7 +25,7 @@ class AlternateAuthService
         $clerkEnabled = (PlatformSetting::get('clerk_login_enabled', '0') ?? '0') === '1';
 
         $isFirebaseConfigured = ! empty($firebaseConfig['api_key']) && ! empty($firebaseConfig['project_id']);
-        $isClerkConfigured = ! empty($clerkPub);
+        $isClerkConfigured = $clerkEnabled && ! empty($clerkPub);
 
         return [
             'firebase' => [

@@ -335,9 +335,6 @@ class EmailSettingsTemplatesAndVerificationTest extends TestCase
         $this->actingAs($driverUser)->postJson('/api/driver/profile', [
             'name' => 'Suman Das',
             'phone' => '9830099887',
-            'vehicle_plate' => 'WB 02 CD 4321',
-            'vehicle_model' => 'Dzire VXi',
-            'fleet_category' => 'sedan',
             'email' => 'suman.driver@example.com',
         ])->assertOk()
             ->assertJsonPath('profile.email', 'suman.driver@example.com')
@@ -346,9 +343,6 @@ class EmailSettingsTemplatesAndVerificationTest extends TestCase
         $this->actingAs($driverUser->fresh())->postJson('/api/driver/profile', [
             'name' => 'Suman Das',
             'phone' => '9830099887',
-            'vehicle_plate' => 'WB 02 CD 4321',
-            'vehicle_model' => 'Dzire VXi',
-            'fleet_category' => 'sedan',
             'email' => 'suman.new@example.com',
         ])->assertOk()
             ->assertJsonPath('profile.email', 'suman.new@example.com')

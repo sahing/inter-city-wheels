@@ -205,14 +205,20 @@ class GoogleMapsProvider implements MapProviderInterface
             ];
         }
 
+        $encodedPoly = $payload['routes'][0]['overview_polyline']['points'] ?? null;
+        $geometry = is_string($encodedPoly) && $encodedPoly !== ''
+            ? \App\Services\Maps\MapGateway::decodePolyline($encodedPoly)
+            : null;
+
         return [
             'ok' => true,
-            'route' => [
+            'route' => array_filter([
                 'distance_km' => max(1, (int) round($meters / 1000)),
                 'duration_min' => max(1, (int) round($seconds / 60)),
                 'engine' => 'google',
                 'profile' => 'driving',
-            ],
+                'geometry' => $geometry,
+            ], static fn ($v) => $v !== null),
             'engine' => 'google_directions',
             'endpoint' => $endpoint,
             'http_status' => $res['http_status'],

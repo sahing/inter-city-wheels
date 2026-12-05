@@ -27,6 +27,8 @@ class GeoCacheService
 
     private ?bool $hasSourceProviderColumn = null;
 
+    private ?bool $hasRouteGeometryColumn = null;
+
     public function enabled(): bool
     {
         $dbSetting = PlatformSetting::safeGet('map_db_cache_enabled');
@@ -71,6 +73,7 @@ class GeoCacheService
             'duration_min' => (int) $row->duration_min,
             'engine' => (string) $row->engine,
             'profile' => 'driving',
+            'geometry' => is_array($row->route_geometry ?? null) ? $row->route_geometry : null,
             'cached' => true,
         ];
     }
@@ -114,6 +117,13 @@ class GeoCacheService
             'expires_at' => $ttlDays > 0 ? now()->addDays($ttlDays) : null,
         ];
 
+        if ($this->supportsRouteGeometryColumn()) {
+            $geom = $metrics['geometry'] ?? null;
+            if (is_array($geom) && count($geom) >= 2) {
+                $values['route_geometry'] = $geom;
+            }
+        }
+
         $key = self::routeKey($fromLat, $fromLng, $toLat, $toLng);
 
         try {
@@ -122,6 +132,9 @@ class GeoCacheService
             // A concurrent quote can win the unique key between read and write;
             // the row is then already there, so retry as a plain update.
             try {
+                if (isset($values['route_geometry']) && is_array($values['route_geometry'])) {
+                    $values['route_geometry'] = json_encode($values['route_geometry']);
+                }
                 GeoRouteCache::query()->where('route_key', $key)->update($values);
             } catch (\Throwable $inner) {
                 $this->fail($inner);
@@ -491,6 +504,22 @@ class GeoCacheService
         }
 
         return $this->hasSourceProviderColumn;
+    }
+
+    private function supportsRouteGeometryColumn(): bool
+    {
+        if ($this->hasRouteGeometryColumn !== null) {
+            return $this->hasRouteGeometryColumn;
+        }
+
+        try {
+            $this->hasRouteGeometryColumn = Schema::hasTable('geo_route_cache')
+                && Schema::hasColumn('geo_route_cache', 'route_geometry');
+        } catch (\Throwable) {
+            $this->hasRouteGeometryColumn = false;
+        }
+
+        return $this->hasRouteGeometryColumn;
     }
 
     private static function trimmed(?string $value): ?string

@@ -423,6 +423,9 @@
                 </div>
 
                 <!-- ================= SECTION 1: SIGN IN (CUSTOMER ONLY) ================= -->
+                @php
+                    $clerkUiEnabled = (\App\Models\PlatformSetting::safeGet('clerk_login_enabled', '0') ?? '0') === '1';
+                @endphp
                 <div id="auth-signin-container">
 
                     <!-- PRIMARY SIGN IN: FIREBASE ID & GOOGLE -->
@@ -437,6 +440,7 @@
                                 </svg>
                                 <span>Google</span>
                             </button>
+                            @if($clerkUiEnabled)
                             <button type="button" class="btn-alternate-auth btn-clerk-auth" id="btn-auth-clerk" onclick="handleAlternateLogin('clerk')" title="Sign in with Clerk" style="padding:9px 12px; font-weight:700;">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;">
                                     <rect width="24" height="24" rx="4" fill="#6C47FF"/>
@@ -444,6 +448,7 @@
                                 </svg>
                                 <span>Clerk Auth</span>
                             </button>
+                            @endif
                         </div>
                         <div class="auth-divider" style="margin:12px 0 10px;">
                             <span>or sign in with email</span>
@@ -553,6 +558,7 @@
                                 </svg>
                                 <span>Google</span>
                             </button>
+                            @if($clerkUiEnabled)
                             <button type="button" class="btn-alternate-auth btn-clerk-auth" id="btn-signup-clerk" onclick="handleAlternateLogin('clerk')" title="Sign up with Clerk" style="padding:9px 12px; font-weight:700;">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;">
                                     <rect width="24" height="24" rx="4" fill="#6C47FF"/>
@@ -560,6 +566,7 @@
                                 </svg>
                                 <span>Clerk Auth</span>
                             </button>
+                            @endif
                         </div>
                         <div class="auth-divider" style="margin:12px 0 10px;">
                             <span>or register with email</span>

@@ -70,14 +70,19 @@
 
             <div id="portal-signin-pane">
                 @if($portalRole !== 'admin')
+                @php
+                    $portalClerkEnabled = (\App\Models\PlatformSetting::safeGet('clerk_login_enabled', '0') ?? '0') === '1';
+                @endphp
                 <div class="alternate-auth-section" style="margin-top:0; margin-bottom:12px;">
                     <div class="alternate-auth-buttons">
                         <button type="button" class="btn-alternate-auth btn-firebase-google" onclick="portalAlternateLogin('firebase')" style="padding:9px 12px; font-weight:700;">
                             <span>Google</span>
                         </button>
+                        @if($portalClerkEnabled)
                         <button type="button" class="btn-alternate-auth btn-clerk-auth" onclick="portalAlternateLogin('clerk')" style="padding:9px 12px; font-weight:700;">
                             <span>Clerk Auth</span>
                         </button>
+                        @endif
                     </div>
                     <div class="auth-divider" style="margin:12px 0 10px;">
                         <span>or sign in with email</span>

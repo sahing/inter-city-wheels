@@ -259,16 +259,30 @@ class AlternateLoginTest extends TestCase
 
     public function test_modal_renders_firebase_and_clerk_buttons_and_alternate_modal(): void
     {
+        // Clerk is OFF by default: login modal & portal must hide Clerk Auth
         $response = $this->get('/');
         $response->assertStatus(200);
-
-        // Assert alternate buttons in signin & signup containers
         $response->assertSee('id="btn-auth-firebase-google"', false);
-        $response->assertSee('id="btn-auth-clerk"', false);
         $response->assertSee('id="btn-signup-firebase-google"', false);
-        $response->assertSee('id="btn-signup-clerk"', false);
         $response->assertSee('Google', false);
-        $response->assertSee('Clerk Auth', false);
+        $response->assertDontSee('id="btn-auth-clerk"', false);
+        $response->assertDontSee('id="btn-signup-clerk"', false);
+
+        $portalOff = $this->get('/login');
+        $portalOff->assertStatus(200);
+        $portalOff->assertDontSee('btn-clerk-auth', false);
+
+        // Once Admin enables Clerk API, Clerk buttons appear across modals & portal
+        \App\Models\PlatformSetting::set('clerk_login_enabled', '1');
+        $enabledRes = $this->get('/');
+        $enabledRes->assertStatus(200);
+        $enabledRes->assertSee('id="btn-auth-clerk"', false);
+        $enabledRes->assertSee('id="btn-signup-clerk"', false);
+        $enabledRes->assertSee('Clerk Auth', false);
+
+        $portalOn = $this->get('/login');
+        $portalOn->assertStatus(200);
+        $portalOn->assertSee('btn-clerk-auth', false);
 
         // Assert Alternate Auth modal dialog
         $response->assertSee('id="alternate-auth-modal"', false);
