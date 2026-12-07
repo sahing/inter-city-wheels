@@ -20,6 +20,7 @@ use App\Services\RazorpayService;
 use App\Support\IndianPhone;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -800,7 +801,34 @@ class DriverBiddingController extends Controller
             'vehicle_plate' => 'prohibited',
             'fleet_category' => 'prohibited',
             'driving_licence_number' => 'nullable|string|max:50',
-            'avatar' => 'nullable|string|max:10',
+            'avatar' => [
+                'nullable',
+                'string',
+                'max:500',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $val = trim((string) $value);
+                    if ($val === '') {
+                        return;
+                    }
+                    if (str_starts_with($val, '/uploads/')) {
+                        if (str_contains($val, '..') || preg_match('#^/uploads/[A-Za-z0-9/_\.-]+$#', $val) !== 1) {
+                            $fail('The avatar upload path is invalid.');
+                        }
+
+                        return;
+                    }
+                    if (str_starts_with($val, 'https://') || str_starts_with($val, 'http://')) {
+                        if (filter_var($val, FILTER_VALIDATE_URL) === false) {
+                            $fail('The avatar URL is invalid.');
+                        }
+
+                        return;
+                    }
+                    if (mb_strlen($val) > 10) {
+                        $fail('The avatar must be a short icon or a valid uploaded image URL.');
+                    }
+                },
+            ],
             'city' => 'nullable|string|max:100',
             'preferred_payout_method' => 'nullable|string|in:upi,bank',
             'payout_upi_id' => ['nullable', 'string', 'max:120', 'regex:/^[\w.\-]{2,}@[A-Za-z0-9.\-]{2,}$/'],
@@ -811,12 +839,17 @@ class DriverBiddingController extends Controller
             'bank_ifsc' => ['nullable', 'string', 'size:11', 'regex:/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/'],
         ]);
 
+        $previousAvatar = $driver->avatar;
         $driver->name = trim($validated['name']);
         $driver->phone = IndianPhone::format($validated['phone']);
         if (! empty($validated['avatar'])) {
-            $driver->avatar = $validated['avatar'];
+            $newAvatar = trim((string) $validated['avatar']);
+            if ($previousAvatar !== $newAvatar) {
+                $this->deleteLocalDriverAvatar($previousAvatar);
+            }
+            $driver->avatar = $newAvatar;
         }
-        if (array_key_exists('city', $validated)) {
+        if (array_key_exists('city', $validated) && Schema::hasColumn('drivers', 'city')) {
             $driver->city = trim((string) ($validated['city'] ?? '')) ?: $driver->city;
         }
         if (array_key_exists('driving_licence_number', $validated)) {
@@ -862,6 +895,168 @@ class DriverBiddingController extends Controller
             'profile' => $profilePayload,
             'driver' => $driver->fresh(),
         ]);
+    }
+
+    /**
+     * Upload or clear the authenticated driver's profile photo.
+     */
+    public function uploadProfileImage(Request $request)
+    {
+        $driver = $this->driverForUser($request->user());
+
+        if (! $driver) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No driver profile is linked to this account.',
+            ], 404);
+        }
+
+        if ($request->boolean('remove')) {
+            $this->deleteLocalDriverAvatar($driver->avatar);
+            $driver->avatar = '👨🏽‍✈️';
+            $driver->save();
+            $this->syncLinkedDriverUserAvatar($driver, $request->user(), $driver->avatar);
+
+            $freshDriver = $driver->fresh();
+
+            return response()->json([
+                'success' => true,
+                'avatar_url' => $driver->avatar,
+                'image_url' => $driver->avatar,
+                'profile' => $freshDriver,
+                'driver' => $freshDriver,
+                'message' => 'Driver profile photo removed.',
+            ]);
+        }
+
+        $request->validate([
+            'image' => 'required|file|mimes:png,jpg,jpeg,webp,gif|max:5120',
+        ]);
+
+        $file = $request->file('image');
+        $dir = public_path('uploads/driver-avatars');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $baseName = 'driver-'.$driver->id.'-'.time().'-'.substr(bin2hex(random_bytes(4)), 0, 8);
+        $publicUrl = $this->storeOptimizedDriverAvatar($file, $dir, $baseName);
+
+        $previousAvatar = $driver->avatar;
+        if ($previousAvatar !== $publicUrl) {
+            $this->deleteLocalDriverAvatar($previousAvatar);
+        }
+
+        $driver->avatar = $publicUrl;
+        $driver->save();
+        $this->syncLinkedDriverUserAvatar($driver, $request->user(), $publicUrl);
+
+        $freshDriver = $driver->fresh();
+
+        return response()->json([
+            'success' => true,
+            'avatar_url' => $publicUrl,
+            'image_url' => $publicUrl,
+            'profile' => $freshDriver,
+            'driver' => $freshDriver,
+            'message' => 'Driver profile photo uploaded successfully.',
+        ]);
+    }
+
+    private function storeOptimizedDriverAvatar(\Illuminate\Http\UploadedFile $file, string $dir, string $baseName): string
+    {
+        $raw = @file_get_contents($file->getRealPath());
+        $src = $raw !== false && function_exists('imagecreatefromstring') ? @imagecreatefromstring($raw) : false;
+
+        if ($src) {
+            try {
+                $srcW = imagesx($src);
+                $srcH = imagesy($src);
+                if ($srcW > 0 && $srcH > 0) {
+                    $maxDim = 480;
+                    $scale = min(1.0, $maxDim / max($srcW, $srcH));
+                    $targetW = max(1, (int) round($srcW * $scale));
+                    $targetH = max(1, (int) round($srcH * $scale));
+
+                    $canvas = imagecreatetruecolor($targetW, $targetH);
+                    $white = imagecolorallocate($canvas, 255, 255, 255);
+                    imagefill($canvas, 0, 0, $white);
+                    imagecopyresampled($canvas, $src, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH);
+
+                    $useWebp = function_exists('imagewebp');
+                    $ext = $useWebp ? 'webp' : 'jpg';
+                    $filename = $baseName.'.'.$ext;
+                    $destPath = $dir.'/'.$filename;
+
+                    $saved = $useWebp
+                        ? @imagewebp($canvas, $destPath, 86)
+                        : @imagejpeg($canvas, $destPath, 86);
+                    imagedestroy($canvas);
+
+                    if ($saved && is_file($destPath)) {
+                        return '/uploads/driver-avatars/'.$filename;
+                    }
+                }
+            } finally {
+                imagedestroy($src);
+            }
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        if (! in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'gif'], true)) {
+            $ext = 'jpg';
+        }
+        $filename = $baseName.'.'.$ext;
+        $file->move($dir, $filename);
+
+        return '/uploads/driver-avatars/'.$filename;
+    }
+
+    private function deleteLocalDriverAvatar(?string $avatar): void
+    {
+        $val = trim((string) $avatar);
+        if ($val === '' || ! str_starts_with($val, '/uploads/driver-avatars/') || str_contains($val, '..')) {
+            return;
+        }
+
+        $filename = basename($val);
+        if ($filename === '' || $filename === '.' || $filename === '..') {
+            return;
+        }
+
+        $path = public_path('uploads/driver-avatars/'.$filename);
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+
+    private function syncLinkedDriverUserAvatar(Driver $driver, ?User $actingUser, string $avatar): void
+    {
+        if ($actingUser && $actingUser->driverProfile()?->id === $driver->id) {
+            $actingUser->avatar = $avatar;
+            $actingUser->save();
+
+            return;
+        }
+
+        $linkedUser = User::where('role', 'driver')
+            ->where('phone', $driver->phone)
+            ->first();
+
+        if (! $linkedUser) {
+            $digits = preg_replace('/[^0-9]/', '', (string) $driver->phone) ?? '';
+            $lastTen = substr($digits, -10);
+            if (strlen($lastTen) === 10) {
+                $linkedUser = User::where('role', 'driver')
+                    ->where('phone', 'like', '%'.$lastTen.'%')
+                    ->first();
+            }
+        }
+
+        if ($linkedUser) {
+            $linkedUser->avatar = $avatar;
+            $linkedUser->save();
+        }
     }
 
     /**

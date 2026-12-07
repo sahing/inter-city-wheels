@@ -25,8 +25,8 @@ class AuthController extends Controller
      */
     public function showCustomerPortal()
     {
-        if (Auth::check() && Auth::user()->role === 'customer') {
-            return redirect()->route('home');
+        if (Auth::check()) {
+            return redirect($this->landingRedirectForRole((string) Auth::user()->role));
         }
 
         return view('auth.portal', ['portalRole' => 'customer']);
@@ -131,14 +131,13 @@ class AuthController extends Controller
         Auth::login($user, $remember);
         $request->session()->regenerate();
 
-        $redirectTo = $this->safeNext($request) ?? route('home');
-
-        // Target landing tab according to role
         $targetTab = match ($user->role) {
             'admin' => 'admin',
             'driver' => 'bidding',
             default => 'cabs'
         };
+
+        $redirectTo = $this->landingRedirectForRole($user->role, $this->safeNext($request));
 
         if (! $request->wantsJson() && ! $request->ajax()) {
             return redirect($redirectTo)->with('success', "Welcome back, {$user->name}!");
@@ -267,15 +266,16 @@ class AuthController extends Controller
         $request->session()->regenerate();
 
         $targetTab = $user->role === 'driver' ? 'bidding' : 'cabs';
+        $redirectTo = $this->landingRedirectForRole($user->role, $this->safeNext($request));
 
         if (! $request->wantsJson() && ! $request->ajax()) {
-            return redirect()->route('home')->with('success', "Welcome to Intercity Wheels, {$user->name}! Your account has been registered.");
+            return redirect($redirectTo)->with('success', "Welcome to Intercity Wheels, {$user->name}! Your account has been registered.");
         }
 
         return response()->json([
             'success' => true,
             'message' => "Welcome to Intercity Wheels, {$user->name}! Registration completed.",
-            'redirect_url' => route('home'),
+            'redirect_url' => $redirectTo,
             'user' => $this->serializeAuthUser($user),
             'target_tab' => $targetTab,
         ]);
@@ -423,15 +423,16 @@ class AuthController extends Controller
             'driver' => 'bidding',
             default => 'cabs'
         };
+        $redirectTo = $this->landingRedirectForRole($user->role, $this->safeNext($request));
 
         if (! $request->wantsJson() && ! $request->ajax()) {
-            return redirect()->route('home')->with('success', "Welcome, {$user->name}!");
+            return redirect($redirectTo)->with('success', "Welcome, {$user->name}!");
         }
 
         return response()->json([
             'success' => true,
             'message' => "Welcome, {$user->name}! Mobile authentication verified.",
-            'redirect_url' => route('home'),
+            'redirect_url' => $redirectTo,
             'user' => $this->serializeAuthUser($user),
             'target_tab' => $targetTab,
         ]);
@@ -467,13 +468,13 @@ class AuthController extends Controller
         Auth::login($user, true);
         $request->session()->regenerate();
 
-        $redirectTo = $this->safeNext($request) ?? route('home');
-
         $targetTab = match ($user->role) {
             'admin' => 'admin',
             'driver' => 'bidding',
             default => 'cabs'
         };
+
+        $redirectTo = $this->landingRedirectForRole($user->role, $this->safeNext($request));
 
         if (! $request->wantsJson() && ! $request->ajax()) {
             return redirect($redirectTo)->with('success', 'Logged in as '.ucfirst($user->role));
@@ -506,6 +507,19 @@ class AuthController extends Controller
         }
 
         return redirect()->route('home')->with('info', 'Successfully signed out.');
+    }
+
+    private function landingRedirectForRole(string $role, ?string $safeNext = null): string
+    {
+        if ($safeNext !== null) {
+            return $safeNext;
+        }
+
+        return match ($role) {
+            'admin' => route('home', ['tab' => 'admin']),
+            'driver' => route('home', ['tab' => 'bidding']),
+            default => route('home'),
+        };
     }
 
     /**

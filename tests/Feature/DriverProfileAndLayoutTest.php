@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Driver;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class DriverProfileAndLayoutTest extends TestCase
@@ -283,5 +284,97 @@ class DriverProfileAndLayoutTest extends TestCase
         $this->assertStringContainsString('id="edit-driver-licence"', $adminHtml);
         $this->assertStringContainsString('id="view-user-driver-licence"', $adminHtml);
         $this->assertStringContainsString('DL-0120220055443', $adminHtml);
+    }
+
+    public function test_driver_can_upload_profile_image_and_admin_can_view_it_when_checking_driver_profile(): void
+    {
+        $driverUser = User::where('role', 'driver')->firstOrFail();
+        $driver = Driver::where('phone', $driverUser->phone)->firstOrFail();
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $customer = User::where('role', 'customer')->firstOrFail();
+
+        // Customer cannot upload a driver profile image
+        $this->actingAs($customer)
+            ->postJson('/api/driver/profile/upload-image', [
+                'image' => UploadedFile::fake()->image('hack.jpg', 200, 200),
+            ])
+            ->assertForbidden();
+
+        // Non-image files are rejected
+        $this->actingAs($driverUser)
+            ->postJson('/api/driver/profile/upload-image', [
+                'image' => UploadedFile::fake()->create('doc.pdf', 50, 'application/pdf'),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['image']);
+
+        // Driver uploads a valid profile image
+        $uploadRes = $this->actingAs($driverUser)->post('/api/driver/profile/upload-image', [
+            'image' => UploadedFile::fake()->image('chauffeur.jpg', 320, 320),
+        ], ['Accept' => 'application/json']);
+
+        $uploadRes->assertOk()
+            ->assertJsonPath('success', true);
+
+        $avatarUrl = (string) $uploadRes->json('avatar_url');
+        $this->assertStringStartsWith('/uploads/driver-avatars/driver-'.$driver->id.'-', $avatarUrl);
+
+        $savedFilePath = public_path(ltrim($avatarUrl, '/'));
+        $this->assertFileExists($savedFilePath);
+
+        try {
+            $this->assertSame($avatarUrl, $driver->fresh()->avatar);
+            $this->assertSame($avatarUrl, $driverUser->fresh()->avatar);
+
+            // Saving other driver profile fields preserves the uploaded photo URL
+            $this->actingAs($driverUser)->postJson('/api/driver/profile', [
+                'name' => $driver->name,
+                'phone' => $driver->phone,
+                'avatar' => $avatarUrl,
+                'city' => 'Pune',
+            ])->assertOk()->assertJsonPath('profile.avatar', $avatarUrl);
+
+            // Driver portal renders the uploaded image instead of raw text
+            $driverHtml = $this->actingAs($driverUser)->get('/')->assertOk()->getContent();
+            $this->assertStringContainsString('id="driver-edit-photo-input"', $driverHtml);
+            $this->assertStringContainsString('<img src="'.$avatarUrl.'"', $driverHtml);
+
+            // Admin checking driver profile via /api/admin/drivers/{id}/profile sees the uploaded image
+            $this->actingAs($admin)->getJson("/api/admin/drivers/{$driver->id}/profile")
+                ->assertOk()
+                ->assertJsonPath('user.avatar', $avatarUrl)
+                ->assertJsonPath('driver.avatar', $avatarUrl);
+
+            // Admin checking driver via /api/admin/users/{id} and /api/admin/users sees the uploaded image
+            $this->actingAs($admin)->getJson("/api/admin/users/{$driverUser->id}")
+                ->assertOk()
+                ->assertJsonPath('user.avatar', $avatarUrl)
+                ->assertJsonPath('driver.avatar', $avatarUrl);
+
+            $usersList = $this->actingAs($admin)->getJson('/api/admin/users')->assertOk()->json('users');
+            $matchedRow = collect($usersList)->firstWhere('id', $driverUser->id);
+            $this->assertNotNull($matchedRow);
+            $this->assertSame($avatarUrl, $matchedRow['avatar']);
+            $this->assertSame($avatarUrl, $matchedRow['driver']['avatar']);
+
+            // Admin view renders the driver photo inspection UI and avatar image in directories
+            $adminHtml = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+            $this->assertStringContainsString('id="view-user-driver-photo"', $adminHtml);
+            $this->assertStringContainsString('id="view-user-driver-photo-link"', $adminHtml);
+            $this->assertStringContainsString('<img src="'.$avatarUrl.'"', $adminHtml);
+
+            // Driver can remove/reset the uploaded photo and old file is cleaned up
+            $this->actingAs($driverUser)->postJson('/api/driver/profile/upload-image', [
+                'remove' => true,
+            ])->assertOk()->assertJsonPath('avatar_url', '👨🏽‍✈️');
+
+            $this->assertFileDoesNotExist($savedFilePath);
+            $this->assertSame('👨🏽‍✈️', $driver->fresh()->avatar);
+            $this->assertSame('👨🏽‍✈️', $driverUser->fresh()->avatar);
+        } finally {
+            if (is_file($savedFilePath)) {
+                @unlink($savedFilePath);
+            }
+        }
     }
 }

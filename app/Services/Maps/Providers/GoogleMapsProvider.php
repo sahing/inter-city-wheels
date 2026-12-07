@@ -356,20 +356,34 @@ class GoogleMapsProvider implements MapProviderInterface
         $components = is_array($row['address_components'] ?? null) ? $row['address_components'] : [];
         $name = '';
         $state = null;
+        $sublocality = null;
+        $locality = null;
+        $district = null;
 
         foreach ($components as $comp) {
             if (! is_array($comp)) {
                 continue;
             }
             $types = is_array($comp['types'] ?? null) ? $comp['types'] : [];
+            $longName = trim((string) ($comp['long_name'] ?? ''));
+            if ($longName === '') {
+                continue;
+            }
+
             if ($name === '' && (in_array('locality', $types, true) || in_array('administrative_area_level_3', $types, true) || in_array('sublocality', $types, true))) {
-                $name = trim((string) ($comp['long_name'] ?? ''));
+                $name = $longName;
+            }
+            if ($sublocality === null && (in_array('sublocality_level_1', $types, true) || in_array('sublocality', $types, true))) {
+                $sublocality = $longName;
+            }
+            if ($locality === null && (in_array('locality', $types, true) || in_array('administrative_area_level_3', $types, true))) {
+                $locality = $longName;
+            }
+            if ($district === null && in_array('administrative_area_level_2', $types, true)) {
+                $district = $longName;
             }
             if ($state === null && in_array('administrative_area_level_1', $types, true)) {
-                $candidate = trim((string) ($comp['long_name'] ?? ''));
-                if ($candidate !== '') {
-                    $state = $candidate;
-                }
+                $state = $longName;
             }
         }
 
@@ -381,12 +395,17 @@ class GoogleMapsProvider implements MapProviderInterface
             return null;
         }
 
+        $displayName = isset($row['formatted_address']) ? (string) $row['formatted_address'] : $name;
+        $city = \App\Services\GeoCacheService::formatCityParts([$sublocality, $locality, $district], $name, $state)
+            ?? \App\Services\GeoCacheService::extractCityContext($name, $state, $displayName);
+
         return [
             'name' => $name,
+            'city' => $city,
             'state' => $state,
             'latitude' => (float) $loc['lat'],
             'longitude' => (float) $loc['lng'],
-            'display_name' => isset($row['formatted_address']) ? (string) $row['formatted_address'] : $name,
+            'display_name' => $displayName,
             'place_type' => $row['types'][0] ?? null,
             'type' => 'geocoded',
             'badge' => $this->badgeLabel(),

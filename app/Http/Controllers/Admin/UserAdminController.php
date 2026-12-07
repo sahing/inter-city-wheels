@@ -58,6 +58,7 @@ class UserAdminController extends Controller
             'id',
             'name',
             'phone',
+            'avatar',
             'vehicle_model',
             'vehicle_plate',
             'fleet_category',
@@ -112,20 +113,26 @@ class UserAdminController extends Controller
                 $tripsCount = $driver->trips_count;
             }
 
+            $resolvedAvatar = $driver
+                ? $this->resolveDriverAvatar($u, $driver)
+                : ($u->avatar ?? $this->defaultAvatarForRole($u->role));
+
             return [
                 'id' => $u->id,
                 'name' => $u->name,
                 'email' => $u->email,
                 'role' => $u->role,
                 'phone' => $u->phone,
-                'avatar' => $u->avatar ?? $this->defaultAvatarForRole($u->role),
+                'avatar' => $resolvedAvatar,
                 'created_at' => $u->created_at ? $u->created_at->format('d M Y') : 'N/A',
                 'driver' => $driver ? [
                     'id' => $driver->id,
+                    'avatar' => $driver->avatar ?: $resolvedAvatar,
                     'vehicle_model' => $driver->vehicle_model,
                     'vehicle_plate' => $driver->vehicle_plate,
                     'fleet_category' => $driver->fleet_category,
                     'driving_licence_number' => $driver->driving_licence_number,
+                    'city' => $driver->city,
                     'rating' => $driver->rating,
                     'wallet_balance' => $driver->wallet_balance,
                     'is_online' => $driver->is_online,
@@ -247,8 +254,12 @@ class UserAdminController extends Controller
     public function driverProfile($driverId)
     {
         $driver = Driver::findOrFail($driverId);
-        $user = User::where('role', 'driver')->where('phone', $driver->phone)->first();
+        $user = $this->findLinkedDriverUser($driver);
         $bookings = Booking::where('assigned_driver_id', $driver->id)->latest()->take(20)->get();
+        $resolvedAvatar = $this->resolveDriverAvatar($user, $driver);
+
+        $driverPayload = $driver->toArray();
+        $driverPayload['avatar'] = $driver->avatar ?: $resolvedAvatar;
 
         return response()->json([
             'success' => true,
@@ -258,9 +269,9 @@ class UserAdminController extends Controller
                 'email' => $user?->email ?? '—',
                 'phone' => $driver->phone,
                 'role' => 'driver',
-                'avatar' => $user?->avatar ?? $driver->avatar ?? '👨🏽‍✈️',
+                'avatar' => $resolvedAvatar,
             ],
-            'driver' => $driver,
+            'driver' => $driverPayload,
             'bookings' => $bookings,
         ]);
     }
@@ -273,16 +284,26 @@ class UserAdminController extends Controller
         $user = User::findOrFail($id);
         $driver = $user->role === 'driver' ? $user->driverProfile() : null;
 
-        $bookings = Booking::where('customer_phone', $user->phone)
-            ->orWhere('customer_email', $user->email)
-            ->latest()
-            ->take(5)
-            ->get();
+        $bookings = $driver
+            ? Booking::where('assigned_driver_id', $driver->id)->latest()->take(20)->get()
+            : Booking::where('customer_phone', $user->phone)
+                ->orWhere('customer_email', $user->email)
+                ->latest()
+                ->take(5)
+                ->get();
+
+        $userPayload = $user->toArray();
+        $driverPayload = $driver?->toArray();
+        if ($driver) {
+            $resolvedAvatar = $this->resolveDriverAvatar($user, $driver);
+            $userPayload['avatar'] = $resolvedAvatar;
+            $driverPayload['avatar'] = $driver->avatar ?: $resolvedAvatar;
+        }
 
         return response()->json([
             'success' => true,
-            'user' => $user,
-            'driver' => $driver,
+            'user' => $userPayload,
+            'driver' => $driverPayload,
             'bookings' => $bookings,
         ]);
     }
@@ -528,6 +549,54 @@ class UserAdminController extends Controller
             'success' => true,
             'message' => "User {$userName} has been removed.",
         ]);
+    }
+
+    private function isImageAvatar(?string $value): bool
+    {
+        $val = trim((string) $value);
+        if ($val === '') {
+            return false;
+        }
+
+        if (str_starts_with($val, '/uploads/') && ! str_contains($val, '..')) {
+            return preg_match('#^/uploads/[A-Za-z0-9/_\.-]+$#', $val) === 1;
+        }
+
+        return (str_starts_with($val, 'https://') || str_starts_with($val, 'http://'))
+            && filter_var($val, FILTER_VALIDATE_URL) !== false;
+    }
+
+    private function resolveDriverAvatar(?User $user, ?Driver $driver): string
+    {
+        $driverAvatar = trim((string) ($driver?->avatar ?? ''));
+        $userAvatar = trim((string) ($user?->avatar ?? ''));
+
+        if ($this->isImageAvatar($driverAvatar)) {
+            return $driverAvatar;
+        }
+        if ($this->isImageAvatar($userAvatar)) {
+            return $userAvatar;
+        }
+
+        return $driverAvatar !== '' ? $driverAvatar : ($userAvatar !== '' ? $userAvatar : '👨🏽‍✈️');
+    }
+
+    private function findLinkedDriverUser(Driver $driver): ?User
+    {
+        $user = User::where('role', 'driver')->where('phone', $driver->phone)->first();
+        if ($user) {
+            return $user;
+        }
+
+        $digits = preg_replace('/[^0-9]/', '', (string) $driver->phone) ?? '';
+        $lastTen = substr($digits, -10);
+        if (strlen($lastTen) !== 10) {
+            return null;
+        }
+
+        return User::where('role', 'driver')
+            ->where('phone', 'like', '%'.$lastTen.'%')
+            ->first();
     }
 
     private function defaultAvatarForRole(string $role): string

@@ -426,29 +426,53 @@ class MapboxMapProvider implements MapProviderInterface
         }
 
         $state = null;
+        $district = null;
+        $place = null;
+        $locality = null;
+        $neighborhood = null;
+
         $context = is_array($feature['context'] ?? null) ? $feature['context'] : [];
         foreach ($context as $ctx) {
             if (! is_array($ctx)) {
                 continue;
             }
             $id = (string) ($ctx['id'] ?? '');
-            if (str_starts_with($id, 'region.') || str_starts_with($id, 'district.')) {
-                $candidate = trim((string) ($ctx['text'] ?? ''));
-                if ($candidate !== '') {
-                    $state = $candidate;
-                    if (str_starts_with($id, 'region.')) {
-                        break;
-                    }
-                }
+            $candidate = trim((string) ($ctx['text'] ?? ''));
+            if ($candidate === '') {
+                continue;
+            }
+
+            if (str_starts_with($id, 'region.')) {
+                $state = $candidate;
+            } elseif (str_starts_with($id, 'district.')) {
+                $district ??= $candidate;
+            } elseif (str_starts_with($id, 'place.')) {
+                $place ??= $candidate;
+            } elseif (str_starts_with($id, 'locality.')) {
+                $locality ??= $candidate;
+            } elseif (str_starts_with($id, 'neighborhood.')) {
+                $neighborhood ??= $candidate;
             }
         }
 
+        if ($state === null && $district !== null) {
+            $state = $district;
+        }
+
+        $displayName = isset($feature['place_name']) ? (string) $feature['place_name'] : $name;
+        $city = \App\Services\GeoCacheService::formatCityParts(
+            [$neighborhood, $locality, $place, $district],
+            $name,
+            $state
+        ) ?? \App\Services\GeoCacheService::extractCityContext($name, $state, $displayName);
+
         return [
             'name' => $name,
+            'city' => $city,
             'state' => $state,
             'latitude' => $lat,
             'longitude' => $lng,
-            'display_name' => isset($feature['place_name']) ? (string) $feature['place_name'] : $name,
+            'display_name' => $displayName,
             'place_type' => is_array($feature['place_type'] ?? null) ? ($feature['place_type'][0] ?? null) : null,
             'type' => 'geocoded',
             'badge' => $this->badgeLabel(),

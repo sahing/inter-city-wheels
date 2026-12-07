@@ -145,6 +145,145 @@ function escapeHtml(val) {
     .replace(/'/g, '&#39;');
 }
 
+// ==========================================
+// ICW Modular Primitives (Composables & UI Elements)
+// Organized like React/Next/Nuxt composables & stateless components
+// so feature handlers stay short, consistent, and easy to read.
+// ==========================================
+const ICW = window.ICW = {
+  dom: {
+    el: (id) => document.getElementById(id),
+    val: (id, fallback = '') => document.getElementById(id)?.value ?? fallback,
+    trimVal: (id, fallback = '') => String(document.getElementById(id)?.value ?? fallback).trim(),
+    setVal: (id, value) => { const n = document.getElementById(id); if (n) n.value = value ?? ''; },
+    setText: (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text ?? ''; },
+    setHtml: (id, html) => { const n = document.getElementById(id); if (n) n.innerHTML = html ?? ''; },
+    show: (id, display = 'block') => { const n = document.getElementById(id); if (n) n.style.display = display; },
+    hide: (id) => { const n = document.getElementById(id); if (n) n.style.display = 'none'; },
+    escape: escapeHtml,
+  },
+
+  format: {
+    inr: (amount, fallback = '0') => {
+      const n = Number(amount);
+      return Number.isFinite(n) ? Math.round(n).toLocaleString('en-IN') : fallback;
+    },
+    inrPrice: (amount, fallback = '—') => {
+      const n = Number(amount);
+      return Number.isFinite(n) ? `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : fallback;
+    },
+  },
+
+  api: {
+    async request(url, { method = 'GET', body = undefined, headers = {}, raw = false } = {}) {
+      const reqHeaders = Object.assign({ 'Accept': 'application/json' }, headers);
+      const opts = { method, headers: reqHeaders };
+      if (body !== undefined) {
+        if (body instanceof FormData) {
+          opts.body = body;
+        } else if (typeof body === 'string') {
+          reqHeaders['Content-Type'] = reqHeaders['Content-Type'] || 'application/json';
+          opts.body = body;
+        } else {
+          reqHeaders['Content-Type'] = reqHeaders['Content-Type'] || 'application/json';
+          opts.body = JSON.stringify(body);
+        }
+      }
+      const res = await fetch(url, opts);
+      if (raw) return { res, data: null };
+      let data = {};
+      try { data = await res.json(); } catch (_) { data = {}; }
+      return { res, data };
+    },
+    get: (url, opts = {}) => ICW.api.request(url, { ...opts, method: 'GET' }),
+    post: (url, body, opts = {}) => ICW.api.request(url, { ...opts, method: 'POST', body }),
+    put: (url, body, opts = {}) => ICW.api.request(url, { ...opts, method: 'PUT', body }),
+    del: (url, opts = {}) => ICW.api.request(url, { ...opts, method: 'DELETE' }),
+  },
+
+  ui: {
+    statusBadge: (isActive, { activeText = 'Active', inactiveText = 'Inactive', id = '', onClick = '', title = '' } = {}) => {
+      const cls = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
+      const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
+      const clickAttr = onClick ? ` style="cursor:pointer;" onclick="${escapeHtml(onClick)}"` : '';
+      const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+      return `<span class="${cls}"${idAttr}${clickAttr}${titleAttr}>${escapeHtml(isActive ? activeText : inactiveText)}</span>`;
+    },
+    syncStatusBadges: (ids, isActive, { activeText = 'Active', inactiveText = 'Inactive' } = {}) => {
+      (Array.isArray(ids) ? ids : [ids]).forEach(id => {
+        const el = typeof id === 'string' ? document.getElementById(id) : id;
+        if (el) {
+          el.className = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
+          el.textContent = isActive ? activeText : inactiveText;
+        }
+      });
+    },
+    actionButtons: ({ onEdit = '', onDelete = '', editTitle = 'Edit', deleteTitle = 'Delete' } = {}) => `
+      <div class="admin-action-btn-group" style="justify-content:flex-end;">
+        ${onEdit ? `<button type="button" class="admin-btn-action btn-action-edit" onclick="${onEdit}" title="${escapeHtml(editTitle)}"><span class="material-symbols-outlined">edit</span></button>` : ''}
+        ${onDelete ? `<button type="button" class="admin-btn-action btn-action-delete" onclick="${onDelete}" title="${escapeHtml(deleteTitle)}"><span class="material-symbols-outlined">delete</span></button>` : ''}
+      </div>`,
+    emptyRow: (colspan, message) =>
+      `<tr><td colspan="${Number(colspan) || 1}" style="text-align:center; padding:18px; color:#94a3b8;">${escapeHtml(message)}</td></tr>`,
+    setBusy: (btnOrId, busy, busyLabel = 'Working...') => {
+      const btn = typeof btnOrId === 'string' ? document.getElementById(btnOrId) : btnOrId;
+      if (!btn) return;
+      if (busy) {
+        if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = busyLabel;
+      } else {
+        btn.disabled = false;
+        if (btn.dataset.origHtml) {
+          btn.innerHTML = btn.dataset.origHtml;
+          delete btn.dataset.origHtml;
+        }
+      }
+    },
+  },
+
+  admin: {
+    async runAction({
+      url,
+      method = 'POST',
+      body = undefined,
+      confirmMessage = '',
+      button = null,
+      busyLabel = 'Working...',
+      successMessage = '',
+      successTone = 'success',
+      errorMessage = 'Operation failed.',
+      errorTone = 'warning',
+      networkErrorMessage = 'Network error. Please try again.',
+      requireSuccessFlag = false,
+      onSuccess = null,
+    }) {
+      if (confirmMessage && !window.confirm(confirmMessage)) return null;
+      ICW.ui.setBusy(button, true, busyLabel);
+      try {
+        const { res, data } = await ICW.api.request(url, { method, body });
+        const ok = res.ok && (!requireSuccessFlag || Boolean(data && data.success));
+        if (!ok) {
+          const msg = (data && (data.message || (data.errors && Object.values(data.errors).flat()[0]))) || errorMessage;
+          if (typeof showToast === 'function') showToast(msg, errorTone);
+          return null;
+        }
+        if (onSuccess) await onSuccess(data, res);
+        const toastMsg = typeof successMessage === 'function' ? successMessage(data) : successMessage;
+        if (toastMsg && typeof showToast === 'function') showToast(toastMsg, successTone);
+        return data;
+      } catch (err) {
+        console.error(`ICW.admin.runAction [${method} ${url}]`, err);
+        if (typeof showToast === 'function') showToast(networkErrorMessage, 'warning');
+        return null;
+      } finally {
+        ICW.ui.setBusy(button, false);
+      }
+    },
+    removeRows: (ids) => (Array.isArray(ids) ? ids : [ids]).forEach(id => document.getElementById(id)?.remove()),
+  },
+};
+
 // Pre-defined Cities & Route Matrix (mutable — synced from DB at runtime)
 let CITY_DATABASE = {
   "pune": { name: "Pune", state: "Maharashtra", lat: 18.5204, lng: 73.8567 },
@@ -225,7 +364,7 @@ let ROUTE_MATRIX = {
 
 // Global App State
 const state = {
-  activeTab: (window.CURRENT_USER && window.CURRENT_USER.role === 'admin') ? 'admin' : ((window.CURRENT_USER && window.CURRENT_USER.role === 'driver') ? 'bidding' : 'schedules'),
+  activeTab: (window.CURRENT_USER && window.CURRENT_USER.role === 'admin') ? 'admin' : ((window.CURRENT_USER && window.CURRENT_USER.role === 'driver') ? 'bidding' : 'cabs'),
 
   // Cabs Booking State
   cab: {
@@ -489,16 +628,18 @@ document.addEventListener('DOMContentLoaded', () => {
   if (typeof updateDynamicFieldsVisibility === 'function') updateDynamicFieldsVisibility();
   startBiddingCountdown();
 
-  // Background refresh: keep dropdowns up-to-date with any admin changes
-  fetch('/api/locations')
-    .then(r => r.json())
-    .then(data => {
-      const list = Array.isArray(data) ? data : (data && data.locations ? data.locations : null);
-      if (list && Array.isArray(list)) {
-        window.syncAllLocationDropdowns(list);
-      }
-    })
-    .catch(() => { }); // silent — offline / server error is not critical
+  // Background refresh only when server-rendered locations were not bootstrapped
+  if (!Array.isArray(window.INITIAL_SERVICE_LOCATIONS) || window.INITIAL_SERVICE_LOCATIONS.length === 0) {
+    fetch('/api/locations')
+      .then(r => r.json())
+      .then(data => {
+        const list = Array.isArray(data) ? data : (data && data.locations ? data.locations : null);
+        if (list && Array.isArray(list)) {
+          window.syncAllLocationDropdowns(list);
+        }
+      })
+      .catch(() => { }); // silent — offline / server error is not critical
+  }
 });
 
 // ==========================================
@@ -983,6 +1124,7 @@ function applyCabRouteLockUi() {
 
   const lockControlsSelectors = [
     '#cab-swap-cities-btn',
+    '#btn-detect-pickup-auto',
     '#btn-detect-pickup-gps',
     '#btn-detect-pickup-network',
     '#cab-step-1 .rental-locate-btn',
@@ -1348,15 +1490,15 @@ window.openCityPicker = function (inputId) {
     notifyCabRouteLocked();
     return;
   }
+  const existingDropdown = document.getElementById(`dropdown-${inputId}`);
+  if (existingDropdown && existingDropdown.style.display === 'block' && currentPickerInputId === inputId) {
+    return;
+  }
   closeAllCityDropdowns();
   currentPickerInputId = inputId;
 
-  // Show the full catalog when opening via focus/click/chevron instead of
-  // filtering down to the pre-filled city name (typing still filters live).
+  // Render from preloaded service locations & client cache without firing an empty server search.
   renderCityPickerDropdown(inputId, '');
-
-  // Pre-fetch server suggestions for fast experience
-  fetchLocationsFromServer(inputId, '');
 };
 
 window.handleCityPickerInput = function (inputId, val) {
@@ -1367,6 +1509,7 @@ window.handleCityPickerInput = function (inputId, val) {
   }
   currentPickerInputId = inputId;
   locationSearchSeqByInput[inputId] = (locationSearchSeqByInput[inputId] || 0) + 1;
+  abortPendingLocationSearch(inputId);
 
   // Typing invalidates coordinates captured from an earlier suggestion, so a
   // stale pair can never price a different city.
@@ -1400,6 +1543,49 @@ window.handleCityPickerInput = function (inputId, val) {
 
 window.DISCOVERED_CITY_CACHE = window.DISCOVERED_CITY_CACHE || [];
 const locationSearchCache = new Map();
+const locationSearchControllers = Object.create(null);
+
+function abortPendingLocationSearch(inputId) {
+  const controller = locationSearchControllers[inputId];
+  if (controller) {
+    controller.abort();
+    delete locationSearchControllers[inputId];
+  }
+}
+
+function resolvePickerCityContext(item) {
+  if (!item) return '';
+  const explicitCity = String(item.city || '').trim();
+  const nameLower = String(item.name || '').replace(/\([^)]*\)/g, '').toLowerCase().trim();
+  const stateRaw = String(item.state || '').trim();
+  const stateBaseLower = stateRaw.replace(/\([^)]*\)/g, '').toLowerCase().trim();
+  const stateLower = stateRaw.toLowerCase();
+
+  if (explicitCity) {
+    return explicitCity;
+  }
+
+  const displayName = String(item.display_name || '').trim();
+  if (!displayName) return '';
+
+  const skip = new Set([nameLower, stateBaseLower, stateLower, 'india', 'in'].filter(Boolean));
+  const seen = new Set();
+  const parts = [];
+
+  displayName.split(',').forEach(raw => {
+    let part = raw.trim().replace(/\s*\b\d{5,6}\b$/u, '').replace(/\s+district$/i, '').trim();
+    if (!part || /^\d+$/.test(part)) return;
+    const lower = part.toLowerCase();
+    if (skip.has(lower) || seen.has(lower)) return;
+    if (stateLower && stateLower.includes(lower)) return;
+    seen.add(lower);
+    if (parts.length < 2) {
+      parts.push(part);
+    }
+  });
+
+  return parts.join(', ');
+}
 
 function rememberClientLocations(locations) {
   if (!Array.isArray(locations)) return;
@@ -1408,13 +1594,19 @@ function rememberClientLocations(locations) {
     const lat = Number(item.latitude);
     const lng = Number(item.longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    const key = `${String(item.name).toLowerCase().trim()}|${String(item.state || '').toLowerCase().trim()}`;
-    const existingIdx = window.DISCOVERED_CITY_CACHE.findIndex(
-      c => `${String(c.name).toLowerCase().trim()}|${String(c.state || '').toLowerCase().trim()}` === key
-    );
+    const cityCtx = resolvePickerCityContext(item);
+    const key = `${String(item.name).toLowerCase().trim()}|${cityCtx.toLowerCase()}|${String(item.state || '').toLowerCase().trim()}|${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const existingIdx = window.DISCOVERED_CITY_CACHE.findIndex(c => {
+      const cLat = Number(c.latitude);
+      const cLng = Number(c.longitude);
+      const cCoord = (Number.isFinite(cLat) && Number.isFinite(cLng)) ? `${cLat.toFixed(2)},${cLng.toFixed(2)}` : '';
+      return `${String(c.name).toLowerCase().trim()}|${String(c.city || '').toLowerCase().trim()}|${String(c.state || '').toLowerCase().trim()}|${cCoord}` === key;
+    });
     const normalized = {
       name: item.name,
+      city: cityCtx,
       state: item.state || '',
+      display_name: item.display_name || '',
       latitude: lat,
       longitude: lng,
       airport_code: item.airport_code || null,
@@ -1435,12 +1627,13 @@ function rememberClientLocations(locations) {
 function fetchLocationsFromServer(inputId, val) {
   if (isCabRouteLockedForField(inputId)) return;
   const clean = (val || '').split(',')[0].trim();
+  if (clean.length < 3) return;
   const cacheKey = clean.toLowerCase();
 
   const searchSeq = (locationSearchSeqByInput[inputId] || 0) + 1;
   locationSearchSeqByInput[inputId] = searchSeq;
 
-  if (cacheKey.length >= 2 && locationSearchCache.has(cacheKey)) {
+  if (locationSearchCache.has(cacheKey)) {
     const cachedList = locationSearchCache.get(cacheKey);
     if (currentPickerInputId === inputId && !isCabRouteLockedForField(inputId)) {
       renderCityPickerDropdownItems(inputId, val, cachedList);
@@ -1448,15 +1641,28 @@ function fetchLocationsFromServer(inputId, val) {
     return;
   }
 
-  fetch(`/api/locations/search?q=${encodeURIComponent(clean)}&request_id=${encodeURIComponent(searchSeq)}`)
+  abortPendingLocationSearch(inputId);
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  if (controller) {
+    locationSearchControllers[inputId] = controller;
+  }
+
+  fetch(`/api/locations/search?q=${encodeURIComponent(clean)}&limit=8&request_id=${encodeURIComponent(searchSeq)}`, controller ? { signal: controller.signal } : {})
     .then(r => r.json())
     .then(data => {
+      if (locationSearchControllers[inputId] === controller) {
+        delete locationSearchControllers[inputId];
+      }
       if (isCabRouteLockedForField(inputId)) return;
       if (searchSeq !== locationSearchSeqByInput[inputId]) return;
       if (data && data.request_id != null && String(data.request_id) !== String(searchSeq)) return;
       if (data && data.success && Array.isArray(data.locations)) {
         const hasActionableResult = data.locations.some(loc => !loc.needs_geocode);
         if (cacheKey.length >= 3 && hasActionableResult) {
+          if (locationSearchCache.size >= 100) {
+            const oldestKey = locationSearchCache.keys().next().value;
+            if (oldestKey !== undefined) locationSearchCache.delete(oldestKey);
+          }
           locationSearchCache.set(cacheKey, data.locations);
         }
         rememberClientLocations(data.locations);
@@ -1466,6 +1672,10 @@ function fetchLocationsFromServer(inputId, val) {
       }
     })
     .catch(err => {
+      if (locationSearchControllers[inputId] === controller) {
+        delete locationSearchControllers[inputId];
+      }
+      if (err && err.name === 'AbortError') return;
       console.warn('Live location search error:', err);
     });
 }
@@ -1487,15 +1697,28 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
     const activeLocs = getActiveLocations().sort((a, b) => a.name.localeCompare(b.name));
     const combined = [...activeLocs, ...window.DISCOVERED_CITY_CACHE];
     list = cleanFilter
-      ? combined.filter(l => (l.name && l.name.toLowerCase().includes(cleanFilter)) || (l.state && l.state.toLowerCase().includes(cleanFilter)))
+      ? combined.filter(l =>
+        (l.name && l.name.toLowerCase().includes(cleanFilter)) ||
+        (l.city && l.city.toLowerCase().includes(cleanFilter)) ||
+        (l.state && l.state.toLowerCase().includes(cleanFilter))
+      )
       : activeLocs;
   }
 
-  // Deduplicate items by lowercase name
+  // Deduplicate identical entries while keeping distinct locations sharing the same name
+  // (e.g., multiple villages named Kantanagar in different blocks/districts).
   const seen = new Set();
   const uniqueList = [];
   list.forEach(item => {
-    const key = (item.name || '').toLowerCase().trim();
+    const nameKey = (item.name || '').toLowerCase().trim();
+    const cityKey = resolvePickerCityContext(item).toLowerCase().trim();
+    const stateKey = (item.state || '').toLowerCase().trim();
+    const latNum = Number(item.latitude);
+    const lngNum = Number(item.longitude);
+    const coordKey = (Number.isFinite(latNum) && Number.isFinite(lngNum))
+      ? `${latNum.toFixed(2)},${lngNum.toFixed(2)}`
+      : 'nocoord';
+    const key = `${nameKey}|${cityKey}|${stateKey}|${coordKey}`;
     if (!seen.has(key)) {
       seen.add(key);
       uniqueList.push(item);
@@ -1507,13 +1730,9 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
   if (PICKUP_PICKER_INPUTS.includes(inputId)) {
     html += `
       <div class="city-picker-detect-row">
-        <button type="button" class="city-picker-detect-btn" onmousedown="event.preventDefault(); detectInitialLocation('${inputId}', 'gps', event)">
+        <button type="button" class="city-picker-detect-btn" onmousedown="event.preventDefault(); detectInitialLocation('${inputId}', 'auto', event)">
           <span class="material-symbols-outlined" style="font-size:15px; color:#20A9D2;">my_location</span>
-          <span>GPS Location</span>
-        </button>
-        <button type="button" class="city-picker-detect-btn" onmousedown="event.preventDefault(); detectInitialLocation('${inputId}', 'network', event)">
-          <span class="material-symbols-outlined" style="font-size:15px; color:#0284c7;">wifi</span>
-          <span>Network</span>
+          <span>Location (GPS / Network)</span>
         </button>
       </div>
     `;
@@ -1524,8 +1743,10 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
     const activeInputVal = (document.getElementById(inputId)?.value || '').split(',')[0].toLowerCase().trim();
     html += uniqueList.map(l => {
       const locationName = String(l.name || '');
+      const locationCity = resolvePickerCityContext(l);
       const locationState = String(l.state || '');
-      const isSelected = activeInputVal !== '' && (l.name || '').toLowerCase().trim() === activeInputVal;
+      const isSelected = activeInputVal !== '' && (l.name || '').toLowerCase().trim() === activeInputVal &&
+        (!locationCity || (document.getElementById(inputId)?.value || '').toLowerCase().includes(locationCity.split(',')[0].toLowerCase().trim()));
       const numericLat = Number(l.latitude);
       const numericLng = Number(l.longitude);
       const hasCoords = l.latitude !== null && l.latitude !== undefined &&
@@ -1551,12 +1772,12 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
 
       return `
         <div class="city-picker-item${isSelected ? ' highlighted' : ''}" ${hasCoords
-          ? `data-select-city="true" data-city-name="${escapeLocationHtml(locationName)}" data-city-state="${escapeLocationHtml(locationState)}" data-city-lat="${numericLat}" data-city-lng="${numericLng}"`
+          ? `data-select-city="true" data-city-name="${escapeLocationHtml(locationName)}" data-city-context="${escapeLocationHtml(locationCity)}" data-city-state="${escapeLocationHtml(locationState)}" data-city-lat="${numericLat}" data-city-lng="${numericLng}"`
           : 'style="opacity:.55; cursor:not-allowed;" title="No coordinates for this place — type a nearby town or city"'}>
           <div class="city-picker-item-main">
             <span class="material-symbols-outlined" style="font-size:16px; color:${l.is_custom ? '#f59e0b' : '#64748b'};">${icon}</span>
             <div>
-              <span class="city-picker-item-name">${escapeLocationHtml(locationName)}</span>
+              <span class="city-picker-item-name">${escapeLocationHtml(locationName)}</span>${locationCity ? `<span class="city-picker-item-city">, ${escapeLocationHtml(locationCity)}</span>` : ''}
               <span class="city-picker-item-state">${locationState ? `(${escapeLocationHtml(locationState)})` : ''}</span>
             </div>
           </div>
@@ -1598,7 +1819,7 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
         item.dataset.cityState,
         Number(item.dataset.cityLat),
         Number(item.dataset.cityLng),
-        { fromPointer: true }
+        { fromPointer: true, cityContext: item.dataset.cityContext || '' }
       );
     });
   });
@@ -1609,14 +1830,7 @@ function renderCityPickerDropdownItems(inputId, filterText = '', serverLocations
   }
 }
 
-function escapeLocationHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const escapeLocationHtml = escapeHtml;
 
 async function requestMissingLocation(inputId, button) {
   const query = button.dataset.requestQuery || '';
@@ -1693,7 +1907,16 @@ window.selectCityFromPicker = function (inputId, cityName, stateName, lat, lng, 
     Math.abs(numericLat) <= 90 && Math.abs(numericLng) <= 180 &&
     !(numericLat === 0 && numericLng === 0);
 
-  const formatted = stateName && !stateName.includes('Desired') ? `${cityName}, ${stateName}` : cityName;
+  const cityContext = String((options && options.cityContext) || '').trim();
+  const stateLabel = stateName && !stateName.includes('Desired') ? stateName : '';
+  const suffixParts = [];
+  if (cityContext && cityContext.toLowerCase() !== String(cityName || '').toLowerCase()) {
+    suffixParts.push(cityContext);
+  }
+  if (stateLabel) {
+    suffixParts.push(stateLabel);
+  }
+  const formatted = suffixParts.length > 0 ? `${cityName}, ${suffixParts.join(', ')}` : cityName;
   input.value = formatted;
 
   // Remember the exact coordinates of the suggestion so the quote can be
@@ -1794,7 +2017,7 @@ function setGeoDetectionStatus(text, isError = false) {
 }
 
 function setGeoButtonsDisabled(disabled) {
-  ['btn-detect-pickup-gps', 'btn-detect-pickup-network'].forEach(id => {
+  ['btn-detect-pickup-auto', 'btn-detect-pickup-gps', 'btn-detect-pickup-network'].forEach(id => {
     const btn = document.getElementById(id);
     if (btn) btn.disabled = disabled;
   });
@@ -1870,7 +2093,9 @@ function applyDetectedLocation(inputId, loc, source) {
     return;
   }
 
-  selectCityFromPicker(inputId, loc.name, loc.state || '', loc.latitude, loc.longitude);
+  selectCityFromPicker(inputId, loc.name, loc.state || '', loc.latitude, loc.longitude, {
+    cityContext: loc.city || ''
+  });
   state.cab.detectedPickup = {
     cityFormatted: formatted,
     displayName: loc.display_name || formatted,
@@ -1907,7 +2132,11 @@ window.detectInitialLocation = async function (inputId, mode = 'auto', event) {
 
   closeAllCityDropdowns();
   setGeoButtonsDisabled(true);
-  setGeoDetectionStatus(mode === 'network' ? 'Detecting via network...' : 'Detecting location...');
+  setGeoDetectionStatus(
+    mode === 'network'
+      ? 'Detecting via network...'
+      : (mode === 'auto' ? 'Detecting location via GPS (network fallback)...' : 'Detecting GPS location...')
+  );
 
   try {
     let url = '/api/locations/detect';
@@ -1928,6 +2157,7 @@ window.detectInitialLocation = async function (inputId, mode = 'auto', event) {
           return;
         }
         // Auto mode seamlessly falls back to approximate network detection.
+        setGeoDetectionStatus('GPS unavailable — falling back to network...');
         params.set('mode', 'network');
       }
     } else {
@@ -5248,18 +5478,14 @@ window.toggleAuctionBidDrawer = function (auctionId) {
   }
 };
 
-function auctionEscape(value) {
-  return String(value === null || value === undefined ? '' : value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const auctionEscape = escapeHtml;
 
 function isAvatarUrl(value) {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
+  if (/^\/uploads\/[A-Za-z0-9/_.-]+$/.test(trimmed) && !trimmed.includes('..')) {
+    return true;
+  }
   if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) return false;
   try {
     const parsed = new URL(trimmed);
@@ -6680,28 +6906,21 @@ window.renderPricingPriceFields = function () {
   }).join('');
 };
 
-window.toggleDynamicFieldStatus = async function (idx) {
+window.toggleDynamicFieldStatus = function (idx) {
   const field = state.admin.customFields[idx];
   if (!field || !field.dbId) return;
-  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-  try {
-    const res = await fetch(`/api/admin/dynamic-fields/${field.dbId}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': csrfToken || ''
-      }
-    });
-    const data = await res.json();
-    if (res.ok && data.field) {
+  return ICW.admin.runAction({
+    url: `/api/admin/dynamic-fields/${field.dbId}/toggle`,
+    method: 'POST',
+    errorMessage: 'Failed to update dynamic field status.',
+    onSuccess: (data) => {
+      if (!data.field) return;
       state.admin.customFields[idx] = mapDynamicFieldRecord(data.field);
       renderFormBuilderFields();
       if (typeof refreshCabQuote === 'function') refreshCabQuote();
       showToast(`"${field.label}" status updated.`, 'success');
-    }
-  } catch (err) {
-    console.error('toggleDynamicFieldStatus', err);
-  }
+    },
+  });
 };
 
 window.deleteAdminField = async function (idx) {
@@ -6709,26 +6928,15 @@ window.deleteAdminField = async function (idx) {
   if (!field) return;
   if (!window.confirm(`Remove "${field.label}"? This action cannot be undone.`)) return;
 
-  if (field && field.dbId) {
-    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-    try {
-      const res = await fetch(`/api/admin/dynamic-fields/${field.dbId}`, {
-        method: 'DELETE',
-        headers: {
-          'Accept': 'application/json',
-          'X-CSRF-TOKEN': csrfToken || ''
-        }
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        showToast(data.message || 'Could not remove dynamic field.', 'warning');
-        return;
-      }
-    } catch (err) {
-      console.error('deleteAdminField', err);
-      showToast('Network error while removing dynamic field.', 'warning');
-      return;
-    }
+  if (field.dbId) {
+    const data = await ICW.admin.runAction({
+      url: `/api/admin/dynamic-fields/${field.dbId}`,
+      method: 'DELETE',
+      requireSuccessFlag: true,
+      errorMessage: 'Could not remove dynamic field.',
+      networkErrorMessage: 'Network error while removing dynamic field.',
+    });
+    if (!data) return;
   }
 
   state.admin.customFields.splice(idx, 1);
@@ -7093,7 +7301,7 @@ function initAuth() {
       if (targetTab === 'admin') {
         document.body.classList.add('role-admin-mode', 'admin-active-view');
       }
-      switchTab(targetTab);
+      switchTab(targetTab, { skipScrollTop: true });
       if (targetTab === 'admin' && secParam && typeof switchAdminSection === 'function') {
         switchAdminSection(secParam);
       }
@@ -7103,12 +7311,12 @@ function initAuth() {
       const targetTab = driverAllowed.includes(tabParam)
         ? tabParam
         : (driverAllowed.includes(hashTab) ? hashTab : 'bidding');
-      switchTab(targetTab);
+      switchTab(targetTab, { skipScrollTop: true });
     } else if (!tabParam && hashTab === 'my-bookings') {
-      switchTab('my-bookings');
+      switchTab('my-bookings', { skipScrollTop: true });
     }
   } else if (!tabParam && hashTab === 'my-bookings') {
-    switchTab('my-bookings');
+    switchTab('my-bookings', { skipScrollTop: true });
   }
 
   // Dismiss user profile dropdown when clicking outside
@@ -7129,8 +7337,8 @@ window.toggleUserMenu = function () {
 };
 
 window.openLoginModal = function (role = 'customer', mode = 'signin') {
-  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
-    window.saveCheckoutDraftBeforeAuthIfActive();
+  if (role === 'customer' && typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive(role);
   }
   selectLoginRole(role);
   if (typeof switchAuthMode === 'function') {
@@ -7278,16 +7486,20 @@ window.resendOtp = function () {
   handleSendOtp();
 };
 
-function buildSameOriginAuthUrl(rawTargetUrl) {
-  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+function buildSameOriginAuthUrl(rawTargetUrl, targetTab = null) {
+  const isNonCustomerTab = targetTab === 'admin' || targetTab === 'bidding';
+  if (!isNonCustomerTab && typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
     window.saveCheckoutDraftBeforeAuthIfActive();
   }
   try {
     const parsed = new URL(rawTargetUrl || '/', window.location.origin);
+    if (isNonCustomerTab && parsed.pathname === '/' && !parsed.searchParams.has('tab')) {
+      parsed.searchParams.set('tab', targetTab);
+    }
     parsed.searchParams.set('auth', String(Date.now()));
     return `${window.location.origin}${parsed.pathname}${parsed.search}`;
   } catch (_) {
-    return '/?auth=' + Date.now();
+    return isNonCustomerTab ? `/?tab=${encodeURIComponent(targetTab)}&auth=${Date.now()}` : '/?auth=' + Date.now();
   }
 }
 
@@ -7330,7 +7542,7 @@ window.handleVerifyOtp = async function (event) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url, data.target_tab));
     } else {
       showToast(data.message || 'OTP verification failed.', 'danger');
       if (verifyBtn) {
@@ -7366,8 +7578,9 @@ window.selectSignupRole = function (role) {
 
 window.handleFormRegister = async function (event) {
   if (event) event.preventDefault();
-  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
-    window.saveCheckoutDraftBeforeAuthIfActive();
+  const rolePreCheck = document.getElementById('signup-role-input')?.value || 'customer';
+  if (rolePreCheck === 'customer' && typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive(rolePreCheck);
   }
   const nameEl = document.getElementById('signup-name');
   const phoneEl = document.getElementById('signup-phone');
@@ -7433,7 +7646,7 @@ window.handleFormRegister = async function (event) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url, data.target_tab));
     } else {
       const errorMsg = data.errors ? Object.values(data.errors).flat().join(' ') : (data.message || 'Registration failed.');
       showToast(errorMsg, 'warning');
@@ -7488,9 +7701,6 @@ window.selectLoginRole = function (role) {
 
 window.handleFormLogin = async function (event) {
   if (event) event.preventDefault();
-  if (typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
-    window.saveCheckoutDraftBeforeAuthIfActive();
-  }
   const emailEl = document.getElementById('login-email');
   const passwordEl = document.getElementById('login-password');
   const roleEl = document.getElementById('login-role-input');
@@ -7502,6 +7712,9 @@ window.handleFormLogin = async function (event) {
   const password = passwordEl ? passwordEl.value : '';
   const role = roleEl ? roleEl.value : 'customer';
   const remember = rememberEl ? rememberEl.checked : false;
+  if (role === 'customer' && typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
+    window.saveCheckoutDraftBeforeAuthIfActive(role);
+  }
 
   if (!email || !password) {
     showToast('Please enter both email and password.', 'warning');
@@ -7530,7 +7743,7 @@ window.handleFormLogin = async function (event) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url, data.target_tab));
     } else {
       showToast(data.message || 'Authentication failed. Please verify credentials.', 'warning');
       if (submitBtn) {
@@ -7582,7 +7795,7 @@ window.quickDemoLogin = async function (role) {
     if (res.ok && data.success) {
       showToast(data.message, 'success');
       closeModal('login-modal');
-      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url, data.target_tab));
     } else {
       showToast(data.message || 'Demo login failed.', 'warning');
     }
@@ -7726,7 +7939,9 @@ window.captureCurrentBookingDraft = function (targetStep = 0) {
   };
 };
 
-window.saveCheckoutDraftBeforeAuthIfActive = function () {
+window.saveCheckoutDraftBeforeAuthIfActive = function (roleHint = null) {
+  const effectiveRole = roleHint || window.CURRENT_USER?.role || window.INTERCITY_AUTH?.role || null;
+  if (effectiveRole === 'admin' || effectiveRole === 'driver') return;
   try {
     let existingTargetStep = 0;
     const prevRaw = sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY);
@@ -7755,6 +7970,8 @@ window.saveCheckoutDraftBeforeAuthIfActive = function () {
 };
 
 window.hasPendingPaymentDraft = function () {
+  const activeRole = window.CURRENT_USER?.role || window.INTERCITY_AUTH?.role || null;
+  if (activeRole === 'admin' || activeRole === 'driver') return false;
   try {
     const raw = sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY);
     if (!raw) return false;
@@ -7785,6 +8002,11 @@ window.promptLoginBeforePayment = function (targetStep = 2) {
 
 window.restorePendingPaymentDraft = async function () {
   if (!window.isUserLoggedInForPayment()) return;
+  const activeRole = window.CURRENT_USER?.role || window.INTERCITY_AUTH?.role || null;
+  if (activeRole === 'admin' || activeRole === 'driver') {
+    try { sessionStorage.removeItem(PENDING_PAYMENT_DRAFT_KEY); } catch (_) { }
+    return;
+  }
   let raw = null;
   try {
     raw = sessionStorage.getItem(PENDING_PAYMENT_DRAFT_KEY);
@@ -8382,7 +8604,7 @@ window.submitAlternateAuth = async function (payload) {
       showToast(data.message || 'Signed in successfully!', 'success');
       closeModal('alternate-auth-modal');
       closeModal('login-modal');
-      window.location.replace(buildSameOriginAuthUrl(data.redirect_url));
+      window.location.replace(buildSameOriginAuthUrl(data.redirect_url, data.target_tab));
     } else {
       showToast(data.message || 'Alternate authentication failed.', 'warning');
       activeBtns.forEach(btn => {
@@ -11654,9 +11876,20 @@ function renderAdminViewUserModalData(data) {
   const u = data.user;
   window.currentViewingUserId = u.id || null;
 
+  const editBtn = document.getElementById('view-user-edit-btn');
+  if (editBtn) {
+    editBtn.style.display = u.id ? 'inline-flex' : 'none';
+  }
+
+  const driverAvatar = data.driver && data.driver.avatar ? String(data.driver.avatar).trim() : '';
+  const userAvatar = u.avatar ? String(u.avatar).trim() : '';
+  const resolvedAvatar = isAvatarUrl(driverAvatar)
+    ? driverAvatar
+    : (isAvatarUrl(userAvatar) ? userAvatar : (driverAvatar || userAvatar));
+
   setAvatarContent(
     document.getElementById('view-user-avatar'),
-    u.avatar,
+    resolvedAvatar,
     u.role === 'admin' ? '🛡️' : (u.role === 'driver' ? '👨🏽‍✈️' : '👤'),
     u.name || 'User'
   );
@@ -11675,8 +11908,51 @@ function renderAdminViewUserModalData(data) {
     document.getElementById('view-user-driver-plate').textContent = data.driver.vehicle_plate || '—';
     const viewDlEl = document.getElementById('view-user-driver-licence');
     if (viewDlEl) viewDlEl.textContent = data.driver.driving_licence_number || 'Not added';
+    const viewCityEl = document.getElementById('view-user-driver-city');
+    if (viewCityEl) viewCityEl.textContent = data.driver.city || 'Not set';
+    const viewVerifiedEl = document.getElementById('view-user-driver-verified');
+    if (viewVerifiedEl) {
+      const isVer = Boolean(data.driver.is_verified);
+      viewVerifiedEl.textContent = isVer ? '✓ Verified Partner' : '⏳ Pending Verification';
+      viewVerifiedEl.className = `admin-badge ${isVer ? 'badge-success' : 'badge-warning'}`;
+    }
     document.getElementById('view-user-driver-wallet').textContent = `₹${Number(data.driver.wallet_balance || 0).toLocaleString('en-IN')}`;
     document.getElementById('view-user-driver-rating').textContent = `★${data.driver.rating || '4.90'}`;
+
+    const photoThumb = document.getElementById('view-user-driver-photo');
+    const photoBadge = document.getElementById('view-user-driver-photo-badge');
+    const photoNote = document.getElementById('view-user-driver-photo-note');
+    const photoLink = document.getElementById('view-user-driver-photo-link');
+    const drvPhotoVal = isAvatarUrl(resolvedAvatar) ? resolvedAvatar : (driverAvatar || userAvatar || '👨🏽‍✈️');
+
+    if (photoThumb) {
+      setAvatarContent(photoThumb, drvPhotoVal, '👨🏽‍✈️', `${u.name || 'Driver'} profile photo`);
+    }
+    if (isAvatarUrl(drvPhotoVal)) {
+      if (photoBadge) {
+        photoBadge.textContent = '✓ Photo Uploaded';
+        photoBadge.className = 'admin-badge badge-success';
+      }
+      if (photoNote) {
+        photoNote.textContent = 'Uploaded by chauffeur for admin profile verification.';
+      }
+      if (photoLink) {
+        photoLink.href = drvPhotoVal;
+        photoLink.style.display = 'inline-flex';
+      }
+    } else {
+      if (photoBadge) {
+        photoBadge.textContent = 'Default Icon Only';
+        photoBadge.className = 'admin-badge badge-warning';
+      }
+      if (photoNote) {
+        photoNote.textContent = 'Driver has not uploaded a profile photo yet.';
+      }
+      if (photoLink) {
+        photoLink.href = '#';
+        photoLink.style.display = 'none';
+      }
+    }
   } else {
     driverCard.style.display = 'none';
   }
@@ -11935,67 +12211,43 @@ window.saveAdminLocation = async function (e) {
   }
 };
 
-window.toggleLocationStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/locations/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'info');
+window.toggleLocationStatus = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/locations/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successTone: 'info',
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to toggle location status.',
+    onSuccess: async (data) => {
       const badge = document.getElementById(`loc-status-badge-${id}`) || document.querySelector(`#admin-loc-row-${id} td:nth-child(5) .admin-badge`);
-      if (badge && data.location) {
-        const isActive = data.location.is_active;
-        badge.className = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
-        badge.textContent = isActive ? 'Active' : 'Inactive';
-      }
+      if (badge && data.location) ICW.ui.syncStatusBadges(badge, data.location.is_active);
       await window.syncAllLocationDropdowns();
-    }
-  } catch (err) {
-    showToast('Failed to toggle location status.', 'warning');
-  }
+    },
+  });
 };
 
-window.deleteLocation = async function (id) {
-  if (!confirm('Are you sure you want to delete this service location?')) return;
-  try {
-    const res = await fetch(`/api/admin/locations/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-loc-row-${id}`);
-      if (row) row.remove();
+window.deleteLocation = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/locations/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to delete this service location?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete location.',
+    onSuccess: async () => {
+      ICW.admin.removeRows(`admin-loc-row-${id}`);
       const totalLocs = document.querySelectorAll('#admin-locations-tbody tr[id^="admin-loc-row-"]').length;
-      const locBadge = document.getElementById('admin-badge-locations-count');
-      if (locBadge) locBadge.textContent = totalLocs;
+      ICW.dom.setText('admin-badge-locations-count', totalLocs);
       await window.syncAllLocationDropdowns();
       if (typeof window.refreshDiscoveredLocations === 'function') {
         await window.refreshDiscoveredLocations();
       }
-    }
-  } catch (err) {
-    showToast('Failed to delete location.', 'warning');
-  }
+    },
+  });
 };
 
-function escapeDiscoveredHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const escapeDiscoveredHtml = escapeHtml;
 
 function updateDiscoveredPendingBadge(items) {
   const pendingBadge = document.getElementById('admin-badge-discovered-pending');
@@ -12181,94 +12433,65 @@ window.refreshDiscoveredLocations = async function () {
   }
 };
 
-window.approveDiscoveredLocation = async function (id, btn) {
-  if (btn) btn.disabled = true;
-  try {
-    const res = await fetch(`/api/admin/discovered-locations/${id}/approve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-      body: JSON.stringify({ is_active: true }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      showToast(data?.message || 'Could not approve city.', 'danger');
-      if (btn) btn.disabled = false;
-      return;
-    }
-
-    showToast(data.message || 'City approved and added to active city list.', 'success');
-
-    const loc = data.location;
-    if (loc && !document.getElementById(`admin-loc-row-${loc.id}`)) {
-      const tbody = document.getElementById('admin-locations-tbody');
-      if (tbody) {
-        const emptyRow = tbody.querySelector('td[colspan="6"]')?.closest('tr');
-        if (emptyRow) emptyRow.remove();
-
-        const tr = document.createElement('tr');
-        tr.id = `admin-loc-row-${loc.id}`;
-        tr.dataset.search = `${loc.name} ${loc.state || ''} ${loc.airport_code || ''}`.toLowerCase();
-        tr.innerHTML = `
-          <td><strong>${escapeDiscoveredHtml(loc.name)}</strong></td>
-          <td>${escapeDiscoveredHtml(loc.state || 'India')}</td>
-          <td style="font-family:monospace; font-size:11.5px; color:#475569;">${loc.latitude}, ${loc.longitude}</td>
-          <td>${loc.airport_code ? `<span class="admin-badge badge-primary">${escapeDiscoveredHtml(loc.airport_code)}</span>` : `<span style="color:#94a3b8; font-size:11px;">Standard</span>`}</td>
-          <td><span class="admin-badge ${loc.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleLocationStatus(${loc.id})" id="loc-status-badge-${loc.id}" title="Click to toggle">${loc.is_active ? 'Active' : 'Inactive'}</span></td>
-          <td style="text-align:right;">
-            <div class="admin-action-btn-group" style="justify-content:flex-end;">
-              <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditLocationModal(${loc.id})" title="Edit Location"><span class="material-symbols-outlined">edit</span></button>
-              <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteLocation(${loc.id})" title="Delete Location"><span class="material-symbols-outlined">delete</span></button>
-            </div>
-          </td>
-        `;
-        tbody.prepend(tr);
+window.approveDiscoveredLocation = function (id, btn) {
+  return ICW.admin.runAction({
+    url: `/api/admin/discovered-locations/${id}/approve`,
+    method: 'POST',
+    body: { is_active: true },
+    button: btn,
+    busyLabel: 'Approving...',
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Could not approve city.',
+    networkErrorMessage: 'Network error while approving city.',
+    successMessage: (data) => data.message || 'City approved and added to active city list.',
+    onSuccess: async (data) => {
+      const loc = data.location;
+      if (loc && !document.getElementById(`admin-loc-row-${loc.id}`)) {
+        const tbody = document.getElementById('admin-locations-tbody');
+        if (tbody) {
+          tbody.querySelector('td[colspan="6"]')?.closest('tr')?.remove();
+          const tr = document.createElement('tr');
+          tr.id = `admin-loc-row-${loc.id}`;
+          tr.dataset.search = `${loc.name} ${loc.state || ''} ${loc.airport_code || ''}`.toLowerCase();
+          tr.innerHTML = `
+            <td><strong>${escapeHtml(loc.name)}</strong></td>
+            <td>${escapeHtml(loc.state || 'India')}</td>
+            <td style="font-family:monospace; font-size:11.5px; color:#475569;">${loc.latitude}, ${loc.longitude}</td>
+            <td>${loc.airport_code ? `<span class="admin-badge badge-primary">${escapeHtml(loc.airport_code)}</span>` : `<span style="color:#94a3b8; font-size:11px;">Standard</span>`}</td>
+            <td>${ICW.ui.statusBadge(loc.is_active, { id: `loc-status-badge-${loc.id}`, onClick: `toggleLocationStatus(${loc.id})`, title: 'Click to toggle' })}</td>
+            <td style="text-align:right;">${ICW.ui.actionButtons({ onEdit: `openEditLocationModal(${loc.id})`, onDelete: `deleteLocation(${loc.id})`, editTitle: 'Edit Location', deleteTitle: 'Delete Location' })}</td>
+          `;
+          tbody.prepend(tr);
+        }
       }
-    }
-
-    const totalLocs = document.querySelectorAll('#admin-locations-tbody tr[id^="admin-loc-row-"]').length;
-    const locBadge = document.getElementById('admin-badge-locations-count');
-    if (locBadge) locBadge.textContent = totalLocs;
-
-    document.getElementById(`admin-discovered-row-${id}`)?.remove();
-    locationSearchCache.clear();
-    await window.syncAllLocationDropdowns();
-    await window.refreshDiscoveredLocations();
-  } catch (err) {
-    console.error('Approve discovered city error:', err);
-    showToast('Network error while approving city.', 'warning');
-    if (btn) btn.disabled = false;
-  }
+      ICW.dom.setText('admin-badge-locations-count', document.querySelectorAll('#admin-locations-tbody tr[id^="admin-loc-row-"]').length);
+      ICW.admin.removeRows(`admin-discovered-row-${id}`);
+      locationSearchCache.clear();
+      await window.syncAllLocationDropdowns();
+      await window.refreshDiscoveredLocations();
+    },
+  });
 };
 
-window.dismissDiscoveredLocation = async function (id, btn) {
-  if (!window.confirm('Remove this discovered location from the map cache? This action cannot be undone.')) return;
-  if (btn) btn.disabled = true;
-  try {
-    const res = await fetch(`/api/admin/discovered-locations/${id}/dismiss`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      showToast(data?.message || 'Could not dismiss city.', 'danger');
-      if (btn) btn.disabled = false;
-      return;
-    }
-    showToast(data.message || 'Location removed from OSM cache.', 'info');
-    document.getElementById(`admin-discovered-row-${id}`)?.remove();
-    await window.refreshDiscoveredLocations();
-  } catch (err) {
-    console.error('Dismiss discovered city error:', err);
-    showToast('Network error while dismissing city.', 'warning');
-    if (btn) btn.disabled = false;
-  }
+window.dismissDiscoveredLocation = function (id, btn) {
+  return ICW.admin.runAction({
+    url: `/api/admin/discovered-locations/${id}/dismiss`,
+    method: 'POST',
+    confirmMessage: 'Remove this discovered location from the map cache? This action cannot be undone.',
+    button: btn,
+    busyLabel: 'Removing...',
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Could not dismiss city.',
+    networkErrorMessage: 'Network error while dismissing city.',
+    successTone: 'info',
+    successMessage: (data) => data.message || 'Location removed from OSM cache.',
+    onSuccess: async () => {
+      ICW.admin.removeRows(`admin-discovered-row-${id}`);
+      await window.refreshDiscoveredLocations();
+    },
+  });
 };
 
 // ========================================================
@@ -13507,64 +13730,45 @@ window.saveCarType = async function (e) {
   }
 };
 
-window.toggleCarTypeStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/car-types/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success && data.car_type) {
+window.toggleCarTypeStatus = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/car-types/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to toggle car type status.',
+    onSuccess: async (data) => {
       const ct = data.car_type;
-      const b1 = document.getElementById(`car-type-status-badge-${ct.id}`);
-      const b2 = document.getElementById(`bt-car-type-status-badge-${ct.id}`);
-      [b1, b2].forEach(b => {
-        if (b) {
-          b.className = `admin-badge ${ct.is_active ? 'badge-success' : 'badge-danger'}`;
-          b.textContent = ct.is_active ? 'Active' : 'Inactive';
-        }
+      if (!ct) return;
+      ICW.ui.syncStatusBadges([`car-type-status-badge-${ct.id}`, `bt-car-type-status-badge-${ct.id}`], ct.is_active);
+      [`admin-car-type-row-${ct.id}`, `admin-bt-car-type-row-${ct.id}`].forEach(rowId => {
+        const row = document.getElementById(rowId);
+        if (row) row.dataset.status = ct.is_active ? 'active' : 'inactive';
       });
-      const r1 = document.getElementById(`admin-car-type-row-${ct.id}`);
-      const r2 = document.getElementById(`admin-bt-car-type-row-${ct.id}`);
-      [r1, r2].forEach(r => { if (r) r.dataset.status = ct.is_active ? 'active' : 'inactive'; });
-      showToast(data.message, 'success');
       await window.syncAllCarTypes();
-    }
-  } catch (err) {
-    showToast('Failed to toggle car type status.', 'warning');
-  }
+    },
+  });
 };
 
-window.deleteCarType = async function (id) {
-  if (!confirm('Are you sure you want to delete this car type?')) return;
-  try {
-    const res = await fetch(`/api/admin/car-types/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      document.getElementById(`admin-car-type-row-${id}`)?.remove();
+window.deleteCarType = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/car-types/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to delete this car type?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete car type.',
+    onSuccess: async () => {
+      ICW.admin.removeRows(`admin-car-type-row-${id}`);
       const count = document.querySelectorAll('#admin-car-types-tbody tr[id^="admin-car-type-row-"]').length;
-      const badge1 = document.getElementById('admin-badge-car-types-count');
-      if (badge1) badge1.textContent = `${count} Types`;
+      ICW.dom.setText('admin-badge-car-types-count', `${count} Types`);
       await window.syncAllCarTypes();
-    }
-  } catch (err) {
-    showToast('Failed to delete car type.', 'warning');
-  }
+    },
+  });
 };
 
 window.deleteCarTypeFromModal = function () {
-  const id = document.getElementById('admin-car-type-id').value;
+  const id = ICW.dom.val('admin-car-type-id');
   if (id) {
     closeModal('admin-car-type-modal');
     deleteCarType(id);
@@ -13580,90 +13784,60 @@ window.handleCarTypeSearch = function (q) {
 };
 
 window.handleCarTypeFilter = function () {
-  const status = document.getElementById('admin-car-type-filter-status')?.value || 'all';
+  const status = ICW.dom.val('admin-car-type-filter-status', 'all');
   document.querySelectorAll('#admin-car-types-tbody tr').forEach(r => {
-    const rStatus = r.dataset.status;
-    r.style.display = (status === 'all' || rStatus === status) ? '' : 'none';
+    r.style.display = (status === 'all' || r.dataset.status === status) ? '' : 'none';
   });
 };
 
-window.toggleCabRouteStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/cab-routes/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'info');
-      const isActive = data.route.is_active;
-
-      ['cab-route-status-badge-', 'bt-cab-route-status-badge-', 'bt-rt-route-status-badge-'].forEach(prefix => {
-        const badge = document.getElementById(`${prefix}${id}`);
-        if (badge) {
-          badge.className = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
-          badge.textContent = isActive ? 'Active' : 'Inactive';
-        }
-      });
-
+window.toggleCabRouteStatus = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/cab-routes/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successTone: 'info',
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to toggle cab route status.',
+    onSuccess: (data) => {
+      const isActive = Boolean(data.route?.is_active);
+      ICW.ui.syncStatusBadges(
+        ['cab-route-status-badge-', 'bt-cab-route-status-badge-', 'bt-rt-route-status-badge-'].map(p => `${p}${id}`),
+        isActive
+      );
       ['admin-cab-route-row-', 'admin-bt-cab-route-row-', 'admin-bt-rt-route-row-'].forEach(prefix => {
         const row = document.getElementById(`${prefix}${id}`);
         if (row) row.dataset.status = isActive ? 'active' : 'inactive';
       });
-    }
-  } catch (err) {
-    showToast('Failed to toggle cab route status.', 'warning');
-  }
+    },
+  });
 };
 
-window.deleteCabRoute = async function (id) {
-  if (!confirm('Are you sure you want to delete this outstation cab route?')) return;
-  try {
-    const res = await fetch(`/api/admin/cab-routes/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const r1 = document.getElementById(`admin-cab-route-row-${id}`);
-      if (r1) r1.remove();
-      const r2 = document.getElementById(`admin-bt-cab-route-row-${id}`);
-      if (r2) r2.remove();
-      const r3 = document.getElementById(`admin-bt-rt-route-row-${id}`);
-      if (r3) r3.remove();
-
-      const totalRoutes = document.querySelectorAll('#admin-cab-routes-tbody tr[id^="admin-cab-route-row-"]').length || document.querySelectorAll('#admin-bt-routes-tbody tr[id^="admin-bt-cab-route-row-"]').length;
-      const filterCountEl = document.getElementById('admin-cab-routes-filter-count');
-      if (filterCountEl) filterCountEl.textContent = `${totalRoutes} Routes`;
-      const btFilterCountEl = document.getElementById('admin-bt-routes-filter-count');
-      if (btFilterCountEl) btFilterCountEl.textContent = `${totalRoutes} Routes`;
-      const rtFilterCountEl = document.getElementById('admin-bt-rt-routes-filter-count');
-      if (rtFilterCountEl) rtFilterCountEl.textContent = `${totalRoutes} Routes`;
-      const navBadge = document.getElementById('admin-badge-cab-routes-count');
-      if (navBadge) navBadge.textContent = totalRoutes;
-      const tabBadge = document.getElementById('admin-tab-count-outstation');
-      if (tabBadge) tabBadge.textContent = totalRoutes;
-      const rtTabBadge = document.getElementById('admin-tab-count-roundtrip');
-      if (rtTabBadge) rtTabBadge.textContent = totalRoutes;
-      const topPill = document.getElementById('admin-bt-total-routes-pill');
-      if (topPill) topPill.textContent = `${totalRoutes} One-Way`;
-      const rtTopPill = document.getElementById('admin-bt-total-roundtrip-pill');
-      if (rtTopPill) rtTopPill.textContent = `${totalRoutes} Round-Trip`;
-    }
-  } catch (err) {
-    showToast('Failed to delete cab route.', 'warning');
-  }
+window.deleteCabRoute = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/cab-routes/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to delete this outstation cab route?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete cab route.',
+    onSuccess: () => {
+      ICW.admin.removeRows([`admin-cab-route-row-${id}`, `admin-bt-cab-route-row-${id}`, `admin-bt-rt-route-row-${id}`]);
+      const totalRoutes = document.querySelectorAll('#admin-cab-routes-tbody tr[id^="admin-cab-route-row-"]').length
+        || document.querySelectorAll('#admin-bt-routes-tbody tr[id^="admin-bt-cab-route-row-"]').length;
+      ICW.dom.setText('admin-cab-routes-filter-count', `${totalRoutes} Routes`);
+      ICW.dom.setText('admin-bt-routes-filter-count', `${totalRoutes} Routes`);
+      ICW.dom.setText('admin-bt-rt-routes-filter-count', `${totalRoutes} Routes`);
+      ICW.dom.setText('admin-badge-cab-routes-count', totalRoutes);
+      ICW.dom.setText('admin-tab-count-outstation', totalRoutes);
+      ICW.dom.setText('admin-tab-count-roundtrip', totalRoutes);
+      ICW.dom.setText('admin-bt-total-routes-pill', `${totalRoutes} One-Way`);
+      ICW.dom.setText('admin-bt-total-roundtrip-pill', `${totalRoutes} Round-Trip`);
+    },
+  });
 };
 
 window.deleteCabRouteFromModal = function () {
-  const id = document.getElementById('admin-cab-route-id').value;
+  const id = ICW.dom.val('admin-cab-route-id');
   if (id) {
     closeModal('admin-cab-route-modal');
     deleteCabRoute(id);
@@ -13905,58 +14079,43 @@ window.saveLocalPackage = async function (e) {
   }
 };
 
-window.toggleLocalPackageStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/local-packages/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'info');
-      const badge = document.getElementById(`local-pkg-status-badge-${id}`);
+window.toggleLocalPackageStatus = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/local-packages/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successTone: 'info',
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to toggle package status.',
+    onSuccess: (data) => {
+      const isActive = Boolean(data.is_active);
+      ICW.ui.syncStatusBadges(`local-pkg-status-badge-${id}`, isActive);
       const row = document.getElementById(`admin-local-pkg-row-${id}`);
-      if (badge && row) {
-        const isActive = data.is_active;
-        badge.className = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
-        badge.textContent = isActive ? 'Active' : 'Inactive';
-        row.dataset.status = isActive ? 'active' : 'inactive';
-      }
+      if (row) row.dataset.status = isActive ? 'active' : 'inactive';
       if (Array.isArray(window.INITIAL_LOCAL_PACKAGES)) {
         const pkgItem = window.INITIAL_LOCAL_PACKAGES.find(item => Number(item?.id) === Number(id));
-        if (pkgItem) pkgItem.is_active = Boolean(data.is_active);
+        if (pkgItem) pkgItem.is_active = isActive;
       }
       const bulkChk = document.querySelector(`#admin-bulk-local-packages-tbody tr[data-package-id="${id}"] .bulk-lp-active`);
-      if (bulkChk) bulkChk.checked = Boolean(data.is_active);
+      if (bulkChk) bulkChk.checked = isActive;
       if (typeof window.refreshLocalPackageOptions === 'function') {
         window.refreshLocalPackageOptions(window.INITIAL_LOCAL_PACKAGES);
       }
-    }
-  } catch (err) {
-    showToast('Failed to toggle package status.', 'warning');
-  }
+    },
+  });
 };
 
-window.deleteLocalPackage = async function (id) {
-  if (!confirm('Are you sure you want to delete this local package?')) return;
-  try {
-    const res = await fetch(`/api/admin/local-packages/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-local-pkg-row-${id}`);
-      if (row) row.remove();
-      const bulkRow = document.querySelector(`#admin-bulk-local-packages-tbody tr[data-package-id="${id}"]`);
-      if (bulkRow) bulkRow.remove();
+window.deleteLocalPackage = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/local-packages/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to delete this local package?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete local package.',
+    onSuccess: () => {
+      ICW.admin.removeRows(`admin-local-pkg-row-${id}`);
+      document.querySelector(`#admin-bulk-local-packages-tbody tr[data-package-id="${id}"]`)?.remove();
       if (Array.isArray(window.INITIAL_LOCAL_PACKAGES)) {
         window.INITIAL_LOCAL_PACKAGES = window.INITIAL_LOCAL_PACKAGES.filter(item => Number(item?.id) !== Number(id));
       }
@@ -13964,20 +14123,15 @@ window.deleteLocalPackage = async function (id) {
         window.refreshLocalPackageOptions(window.INITIAL_LOCAL_PACKAGES);
       }
       const totalPkgs = document.querySelectorAll('#admin-local-packages-tbody tr[id^="admin-local-pkg-row-"]').length;
-      const countPill = document.getElementById('admin-local-packages-filter-count');
-      if (countPill) countPill.textContent = `${totalPkgs} Packages`;
-      const tabCount = document.getElementById('admin-tab-count-local');
-      if (tabCount) tabCount.textContent = totalPkgs;
-      const topPill = document.getElementById('admin-bt-total-packages-pill');
-      if (topPill) topPill.textContent = `${totalPkgs} Local Pkgs`;
-    }
-  } catch (err) {
-    showToast('Failed to delete local package.', 'warning');
-  }
+      ICW.dom.setText('admin-local-packages-filter-count', `${totalPkgs} Packages`);
+      ICW.dom.setText('admin-tab-count-local', totalPkgs);
+      ICW.dom.setText('admin-bt-total-packages-pill', `${totalPkgs} Local Pkgs`);
+    },
+  });
 };
 
 window.deleteLocalPackageFromModal = function () {
-  const id = document.getElementById('admin-local-pkg-id').value;
+  const id = ICW.dom.val('admin-local-pkg-id');
   if (id) {
     closeModal('admin-local-package-modal');
     deleteLocalPackage(id);
@@ -14093,170 +14247,129 @@ window.openEditAirportHubModal = async function (id) {
   }
 };
 
+function buildAirportHubRowHtml(a) {
+  const hubCarBadge = a.default_car_type
+    ? `<div style="margin-top:3px;"><span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;" title="Specific Car Type">Car: ${escapeHtml(String(a.default_car_type).toUpperCase())}</span></div>`
+    : '';
+  return `
+    <td>
+      <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+        <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">flight</span>
+        <span>${escapeHtml(a.airport_name)}</span>
+      </div>
+      <div style="font-size:11px; font-family:monospace; color:#64748b;">IATA: <strong style="color:var(--primary);">${escapeHtml(a.iata_code)}</strong></div>
+    </td>
+    <td>
+      <div style="font-weight:600; color:#1e293b;">📍 ${escapeHtml(a.city)}</div>
+      <div style="font-size:11px; color:#64748b;">${escapeHtml(a.terminals || '')}</div>
+    </td>
+    <td>
+      <strong style="color:#0f172a;">₹${ICW.format.inr(a.pickup_surcharge)}</strong>
+      <div style="font-size:10px; color:#64748b;">Parking + Entry</div>
+    </td>
+    <td>
+      <strong style="color:#0f172a;">₹${ICW.format.inr(a.drop_surcharge)}</strong>
+      <div style="font-size:10px; color:#64748b;">Departure Toll</div>
+    </td>
+    <td>
+      <span style="font-size:11.5px; color:#475569;">Sedan: <strong>₹${ICW.format.inr(a.sedan_base_fare)}</strong> &bull; SUV: <strong>₹${ICW.format.inr(a.suv_base_fare)}</strong></span>${hubCarBadge}
+    </td>
+    <td>${ICW.ui.statusBadge(a.is_active, { id: `airport-status-badge-${a.id}`, onClick: `toggleAirportHubStatus(${a.id})`, title: 'Click to toggle status' })}</td>
+    <td style="text-align:right;">${ICW.ui.actionButtons({ onEdit: `openEditAirportHubModal(${a.id})`, onDelete: `deleteAirportHub(${a.id})`, editTitle: 'Edit Airport', deleteTitle: 'Delete Airport' })}</td>
+  `;
+}
+
+function syncAirportHubCountBadges() {
+  const totalAirports = document.querySelectorAll('#admin-airports-tbody tr[id^="admin-airport-row-"]').length;
+  ICW.dom.setText('admin-airports-filter-count', `${totalAirports} Airports`);
+  ICW.dom.setText('admin-tab-count-airport', totalAirports);
+  ICW.dom.setText('admin-bt-total-airports-pill', `${totalAirports} Airports`);
+}
+
 window.saveAirportHub = async function (e) {
   e.preventDefault();
-  const id = document.getElementById('admin-airport-id').value;
+  const id = ICW.dom.val('admin-airport-id');
   const isEdit = Boolean(id);
 
   const payload = {
-    airport_name: document.getElementById('admin-airport-name').value.trim(),
-    iata_code: document.getElementById('admin-airport-code').value.trim().toUpperCase(),
-    city: document.getElementById('admin-airport-city').value.trim(),
-    terminals: document.getElementById('admin-airport-terminals').value.trim() || 'Main Terminal',
-    pickup_surcharge: parseFloat(document.getElementById('admin-airport-pickup-surcharge').value) || 250,
-    drop_surcharge: parseFloat(document.getElementById('admin-airport-drop-surcharge').value) || 150,
-    sedan_base_fare: parseFloat(document.getElementById('admin-airport-sedan').value) || 950,
-    suv_base_fare: parseFloat(document.getElementById('admin-airport-suv').value) || 1450,
-    default_car_type: document.getElementById('admin-airport-default-car-type')?.value || null,
-    is_active: document.getElementById('admin-airport-active').checked,
+    airport_name: ICW.dom.trimVal('admin-airport-name'),
+    iata_code: ICW.dom.trimVal('admin-airport-code').toUpperCase(),
+    city: ICW.dom.trimVal('admin-airport-city'),
+    terminals: ICW.dom.trimVal('admin-airport-terminals') || 'Main Terminal',
+    pickup_surcharge: parseFloat(ICW.dom.val('admin-airport-pickup-surcharge')) || 250,
+    drop_surcharge: parseFloat(ICW.dom.val('admin-airport-drop-surcharge')) || 150,
+    sedan_base_fare: parseFloat(ICW.dom.val('admin-airport-sedan')) || 950,
+    suv_base_fare: parseFloat(ICW.dom.val('admin-airport-suv')) || 1450,
+    default_car_type: ICW.dom.val('admin-airport-default-car-type') || null,
+    is_active: Boolean(ICW.dom.el('admin-airport-active')?.checked),
   };
 
-  const url = isEdit ? `/api/admin/airport-hubs/${id}` : '/api/admin/airport-hubs';
-  const method = isEdit ? 'PUT' : 'POST';
-
-  try {
-    const res = await fetch(url, {
-      method: method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message, 'success');
+  return ICW.admin.runAction({
+    url: isEdit ? `/api/admin/airport-hubs/${id}` : '/api/admin/airport-hubs',
+    method: isEdit ? 'PUT' : 'POST',
+    body: payload,
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Error saving airport hub.',
+    networkErrorMessage: 'Network error while saving airport hub.',
+    successMessage: (data) => data.message,
+    onSuccess: (data) => {
       closeModal('admin-airport-hub-modal');
       const a = data.airport;
-      if (a) {
-        if (Array.isArray(window.INITIAL_AIRPORT_HUBS)) {
-          const idx = window.INITIAL_AIRPORT_HUBS.findIndex(item => item.id === a.id);
-          if (idx >= 0) window.INITIAL_AIRPORT_HUBS[idx] = a;
-          else window.INITIAL_AIRPORT_HUBS.push(a);
-        }
-        const hubCarBadge = a.default_car_type ? `<div style="margin-top:3px;"><span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;" title="Specific Car Type">Car: ${String(a.default_car_type).toUpperCase()}</span></div>` : '';
-        if (isEdit) {
-          const row = document.getElementById(`admin-airport-row-${a.id}`);
-          if (row) {
-            row.dataset.status = a.is_active ? 'active' : 'inactive';
-            row.dataset.search = `${a.airport_name} ${a.iata_code} ${a.city}`.toLowerCase();
-            row.cells[0].innerHTML = `
-                <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
-                  <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">flight</span>
-                  <span>${a.airport_name}</span>
-                </div>
-                <div style="font-size:11px; font-family:monospace; color:#64748b;">IATA: <strong style="color:var(--primary);">${a.iata_code}</strong></div>
-              `;
-            row.cells[1].innerHTML = `<div style="font-weight:600; color:#1e293b;">📍 ${a.city}</div><div style="font-size:11px; color:#64748b;">${a.terminals}</div>`;
-            row.cells[2].innerHTML = `<strong style="color:#0f172a;">₹${Number(a.pickup_surcharge).toLocaleString('en-IN')}</strong><div style="font-size:10px; color:#64748b;">Parking + Entry</div>`;
-            row.cells[3].innerHTML = `<strong style="color:#0f172a;">₹${Number(a.drop_surcharge).toLocaleString('en-IN')}</strong><div style="font-size:10px; color:#64748b;">Departure Toll</div>`;
-            row.cells[4].innerHTML = `<span style="font-size:11.5px; color:#475569;">Sedan: <strong>₹${Number(a.sedan_base_fare).toLocaleString('en-IN')}</strong> &bull; SUV: <strong>₹${Number(a.suv_base_fare).toLocaleString('en-IN')}</strong></span>${hubCarBadge}`;
-            row.cells[5].innerHTML = `<span class="admin-badge ${a.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleAirportHubStatus(${a.id})" id="airport-status-badge-${a.id}" title="Click to toggle status">${a.is_active ? 'Active' : 'Inactive'}</span>`;
-          }
-        } else {
-          const tbody = document.getElementById('admin-airports-tbody');
-          if (tbody) {
-            const tr = document.createElement('tr');
-            tr.id = `admin-airport-row-${a.id}`;
-            tr.dataset.status = a.is_active ? 'active' : 'inactive';
-            tr.dataset.search = `${a.airport_name} ${a.iata_code} ${a.city}`.toLowerCase();
-            tr.innerHTML = `
-                <td>
-                  <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
-                    <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">flight</span>
-                    <span>${a.airport_name}</span>
-                  </div>
-                  <div style="font-size:11px; font-family:monospace; color:#64748b;">IATA: <strong style="color:var(--primary);">${a.iata_code}</strong></div>
-                </td>
-                <td>
-                  <div style="font-weight:600; color:#1e293b;">📍 ${a.city}</div>
-                  <div style="font-size:11px; color:#64748b;">${a.terminals}</div>
-                </td>
-                <td>
-                  <strong style="color:#0f172a;">₹${Number(a.pickup_surcharge).toLocaleString('en-IN')}</strong>
-                  <div style="font-size:10px; color:#64748b;">Parking + Entry</div>
-                </td>
-                <td>
-                  <strong style="color:#0f172a;">₹${Number(a.drop_surcharge).toLocaleString('en-IN')}</strong>
-                  <div style="font-size:10px; color:#64748b;">Departure Toll</div>
-                </td>
-                <td>
-                  <span style="font-size:11.5px; color:#475569;">Sedan: <strong>₹${Number(a.sedan_base_fare).toLocaleString('en-IN')}</strong> &bull; SUV: <strong>₹${Number(a.suv_base_fare).toLocaleString('en-IN')}</strong></span>${hubCarBadge}
-                </td>
-                <td>
-                  <span class="admin-badge ${a.is_active ? 'badge-success' : 'badge-danger'}" style="cursor:pointer;" onclick="toggleAirportHubStatus(${a.id})" id="airport-status-badge-${a.id}" title="Click to toggle status">${a.is_active ? 'Active' : 'Inactive'}</span>
-                </td>
-                <td style="text-align:right;">
-                  <div class="admin-action-btn-group" style="justify-content:flex-end;">
-                    <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditAirportHubModal(${a.id})" title="Edit Airport">
-                      <span class="material-symbols-outlined">edit</span>
-                    </button>
-                    <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteAirportHub(${a.id})" title="Delete Airport">
-                      <span class="material-symbols-outlined">delete</span>
-                    </button>
-                  </div>
-                </td>
-              `;
-            tbody.prepend(tr);
-          }
-        }
-        const totalAirports = document.querySelectorAll('#admin-airports-tbody tr[id^="admin-airport-row-"]').length;
-        const countPill = document.getElementById('admin-airports-filter-count');
-        if (countPill) countPill.textContent = `${totalAirports} Airports`;
-        const tabCount = document.getElementById('admin-tab-count-airport');
-        if (tabCount) tabCount.textContent = totalAirports;
-        const topPill = document.getElementById('admin-bt-total-airports-pill');
-        if (topPill) topPill.textContent = `${totalAirports} Airports`;
+      if (!a) return;
+      if (Array.isArray(window.INITIAL_AIRPORT_HUBS)) {
+        const idx = window.INITIAL_AIRPORT_HUBS.findIndex(item => item.id === a.id);
+        if (idx >= 0) window.INITIAL_AIRPORT_HUBS[idx] = a;
+        else window.INITIAL_AIRPORT_HUBS.push(a);
       }
-    } else {
-      showToast(data.message || 'Error saving airport hub.', 'danger');
-    }
-  } catch (err) {
-    console.error('Save airport hub error:', err);
-    showToast('Network error while saving airport hub.', 'warning');
-  }
+      const existingRow = isEdit ? document.getElementById(`admin-airport-row-${a.id}`) : null;
+      if (existingRow) {
+        existingRow.dataset.status = a.is_active ? 'active' : 'inactive';
+        existingRow.dataset.search = `${a.airport_name} ${a.iata_code} ${a.city}`.toLowerCase();
+        existingRow.innerHTML = buildAirportHubRowHtml(a);
+      } else {
+        const tbody = document.getElementById('admin-airports-tbody');
+        if (tbody) {
+          const tr = document.createElement('tr');
+          tr.id = `admin-airport-row-${a.id}`;
+          tr.dataset.status = a.is_active ? 'active' : 'inactive';
+          tr.dataset.search = `${a.airport_name} ${a.iata_code} ${a.city}`.toLowerCase();
+          tr.innerHTML = buildAirportHubRowHtml(a);
+          tbody.prepend(tr);
+        }
+      }
+      syncAirportHubCountBadges();
+    },
+  });
 };
 
-window.toggleAirportHubStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/airport-hubs/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'info');
-      const badge = document.getElementById(`airport-status-badge-${id}`);
+window.toggleAirportHubStatus = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/airport-hubs/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successTone: 'info',
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to toggle airport status.',
+    onSuccess: (data) => {
+      const isActive = Boolean(data.is_active);
+      ICW.ui.syncStatusBadges(`airport-status-badge-${id}`, isActive);
       const row = document.getElementById(`admin-airport-row-${id}`);
-      if (badge && row) {
-        const isActive = data.is_active;
-        badge.className = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
-        badge.textContent = isActive ? 'Active' : 'Inactive';
-        row.dataset.status = isActive ? 'active' : 'inactive';
-      }
-    }
-  } catch (err) {
-    showToast('Failed to toggle airport status.', 'warning');
-  }
+      if (row) row.dataset.status = isActive ? 'active' : 'inactive';
+    },
+  });
 };
 
-window.saveBookingTypeCarTypeRule = async function (tripType, carType) {
-  try {
-    const res = await fetch('/api/admin/settings/booking-type-car-types', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      },
-      body: JSON.stringify({ [tripType]: carType || '' })
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
+window.saveBookingTypeCarTypeRule = function (tripType, carType) {
+  return ICW.admin.runAction({
+    url: '/api/admin/settings/booking-type-car-types',
+    method: 'POST',
+    body: { [tripType]: carType || '' },
+    requireSuccessFlag: true,
+    errorMessage: 'Failed to save car type preference.',
+    networkErrorMessage: 'Network error while saving car type preference.',
+    successMessage: (data) => data.message || 'Car type preference saved.',
+    onSuccess: (data) => {
       window.PLATFORM_SETTINGS = { ...(window.PLATFORM_SETTINGS || {}), ...(data.settings || {}) };
       const val = (carType || '').toLowerCase();
       const syncIds = {
@@ -14265,49 +14378,28 @@ window.saveBookingTypeCarTypeRule = async function (tripType, carType) {
         local: ['rule-car-type-local'],
         airport: ['rule-car-type-airport'],
       };
-      (syncIds[tripType] || []).forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = val;
-      });
-      showToast(data.message || 'Car type preference saved.', 'success');
-    } else {
-      showToast(data.message || 'Failed to save car type preference.', 'warning');
-    }
-  } catch (err) {
-    showToast('Network error while saving car type preference.', 'warning');
-  }
+      (syncIds[tripType] || []).forEach(elId => ICW.dom.setVal(elId, val));
+    },
+  });
 };
 
-window.deleteAirportHub = async function (id) {
-  if (!confirm('Are you sure you want to delete this airport hub?')) return;
-  try {
-    const res = await fetch(`/api/admin/airport-hubs/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-airport-row-${id}`);
-      if (row) row.remove();
-      const totalAirports = document.querySelectorAll('#admin-airports-tbody tr[id^="admin-airport-row-"]').length;
-      const countPill = document.getElementById('admin-airports-filter-count');
-      if (countPill) countPill.textContent = `${totalAirports} Airports`;
-      const tabCount = document.getElementById('admin-tab-count-airport');
-      if (tabCount) tabCount.textContent = totalAirports;
-      const topPill = document.getElementById('admin-bt-total-airports-pill');
-      if (topPill) topPill.textContent = `${totalAirports} Airports`;
-    }
-  } catch (err) {
-    showToast('Failed to delete airport hub.', 'warning');
-  }
+window.deleteAirportHub = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/airport-hubs/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to delete this airport hub?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete airport hub.',
+    onSuccess: () => {
+      ICW.admin.removeRows(`admin-airport-row-${id}`);
+      syncAirportHubCountBadges();
+    },
+  });
 };
 
 window.deleteAirportHubFromModal = function () {
-  const id = document.getElementById('admin-airport-id').value;
+  const id = ICW.dom.val('admin-airport-id');
   if (id) {
     closeModal('admin-airport-hub-modal');
     deleteAirportHub(id);
@@ -14476,52 +14568,34 @@ window.saveAdminBerthRoute = async function (e) {
   }
 };
 
-window.toggleBerthRouteStatus = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/berth-routes/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'info');
+window.toggleBerthRouteStatus = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/berth-routes/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successTone: 'info',
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to toggle berth route.',
+    onSuccess: (data) => {
       const badge = document.getElementById(`broute-status-badge-${id}`) || document.querySelector(`#admin-broute-row-${id} td:nth-child(6) .admin-badge`);
-      if (badge && data.route) {
-        const isActive = data.route.is_active;
-        badge.className = `admin-badge ${isActive ? 'badge-success' : 'badge-danger'}`;
-        badge.textContent = isActive ? 'Active' : 'Inactive';
-      }
-    }
-  } catch (err) {
-    showToast('Failed to toggle berth route.', 'warning');
-  }
+      if (badge && data.route) ICW.ui.syncStatusBadges(badge, data.route.is_active);
+    },
+  });
 };
 
-window.deleteBerthRoute = async function (id) {
-  if (!confirm('Are you sure you want to delete this berth route?')) return;
-  try {
-    const res = await fetch(`/api/admin/berth-routes/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-broute-row-${id}`);
-      if (row) row.remove();
-      const totalBroutes = document.querySelectorAll('#admin-berth-routes-table tbody tr[id^="admin-broute-row-"]').length;
-      const navBadge = document.getElementById('admin-badge-berth-routes-count');
-      if (navBadge) navBadge.textContent = totalBroutes;
-    }
-  } catch (err) {
-    showToast('Failed to delete berth route.', 'warning');
-  }
+window.deleteBerthRoute = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/berth-routes/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to delete this berth route?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete berth route.',
+    onSuccess: () => {
+      ICW.admin.removeRows(`admin-broute-row-${id}`);
+      ICW.dom.setText('admin-badge-berth-routes-count', document.querySelectorAll('#admin-berth-routes-table tbody tr[id^="admin-broute-row-"]').length);
+    },
+  });
 };
 
 window.jumpToBerthLayout = function (coachCode) {
@@ -14593,115 +14667,85 @@ window.openEditBerthModal = async function (id) {
   }
 };
 
-window.saveAdminBerth = async function (e) {
+function buildAdminBerthRowHtml(b) {
+  const quotaHtml = b.is_ladies_quota
+    ? '<span class="admin-badge badge-warning">Ladies</span>'
+    : '<span style="color:#94a3b8; font-size:11px;">General</span>';
+  const bookedHtml = ICW.ui.statusBadge(!b.is_booked, { activeText: 'Available', inactiveText: 'Booked' });
+  return `
+    <td><strong>${escapeHtml(b.berth_number)}</strong></td>
+    <td><span class="admin-badge badge-primary">${escapeHtml(b.coach_code)}</span></td>
+    <td>${escapeHtml(String(b.deck || '').toUpperCase())}</td>
+    <td>${escapeHtml(b.berth_type)}</td>
+    <td><strong>₹${ICW.format.inr(b.price)}</strong></td>
+    <td>${quotaHtml}</td>
+    <td>${bookedHtml}</td>
+    <td style="text-align:right;">${ICW.ui.actionButtons({ onEdit: `openEditBerthModal(${b.id})`, onDelete: `deleteBerth(${b.id})`, editTitle: 'Edit Berth', deleteTitle: 'Delete Berth' })}</td>
+  `;
+}
+
+window.saveAdminBerth = function (e) {
   e.preventDefault();
-  const id = document.getElementById('admin-berth-id').value;
+  const id = ICW.dom.val('admin-berth-id');
   const isEdit = Boolean(id);
 
   const payload = {
-    coach_code: document.getElementById('admin-berth-coach').value.trim(),
-    operator_name: document.getElementById('admin-berth-operator').value.trim(),
-    deck: document.getElementById('admin-berth-deck').value,
-    berth_number: document.getElementById('admin-berth-num').value.trim().toUpperCase(),
-    berth_type: document.getElementById('admin-berth-type').value,
-    price: parseFloat(document.getElementById('admin-berth-price').value),
-    is_ladies_quota: document.getElementById('admin-berth-ladies').checked,
-    is_booked: document.getElementById('admin-berth-booked').checked,
+    coach_code: ICW.dom.trimVal('admin-berth-coach'),
+    operator_name: ICW.dom.trimVal('admin-berth-operator'),
+    deck: ICW.dom.val('admin-berth-deck'),
+    berth_number: ICW.dom.trimVal('admin-berth-num').toUpperCase(),
+    berth_type: ICW.dom.val('admin-berth-type'),
+    price: parseFloat(ICW.dom.val('admin-berth-price')),
+    is_ladies_quota: Boolean(ICW.dom.el('admin-berth-ladies')?.checked),
+    is_booked: Boolean(ICW.dom.el('admin-berth-booked')?.checked),
   };
 
-  const url = isEdit ? `/api/admin/berths/${id}` : '/api/admin/berths';
-  const method = isEdit ? 'PUT' : 'POST';
-
-  try {
-    const res = await fetch(url, {
-      method: method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message, 'success');
+  return ICW.admin.runAction({
+    url: isEdit ? `/api/admin/berths/${id}` : '/api/admin/berths',
+    method: isEdit ? 'PUT' : 'POST',
+    body: payload,
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Error saving berth configuration.',
+    networkErrorMessage: 'Network error while saving berth.',
+    successMessage: (data) => data.message,
+    onSuccess: (data) => {
       closeModal('admin-berth-modal');
       const b = data.berth;
-      if (b) {
-        if (isEdit) {
-          const row = document.getElementById(`admin-berth-row-${b.id}`);
-          if (row) {
-            row.dataset.coach = b.coach_code;
-            row.cells[0].textContent = b.berth_number;
-            row.cells[1].innerHTML = `<span class="admin-badge badge-primary">${b.coach_code}</span>`;
-            row.cells[2].textContent = b.deck.toUpperCase();
-            row.cells[3].textContent = b.berth_type;
-            row.cells[4].innerHTML = `<strong>₹${Number(b.price).toLocaleString('en-IN')}</strong>`;
-            row.cells[5].innerHTML = b.is_booked ? `<span class="admin-badge badge-danger">Booked</span>` : `<span class="admin-badge badge-success">Available</span>`;
-          }
-        } else {
-          const tbody = document.querySelector('#admin-berths-table tbody');
-          if (tbody) {
-            const tr = document.createElement('tr');
-            tr.id = `admin-berth-row-${b.id}`;
-            tr.className = 'admin-berth-row';
-            tr.dataset.coach = b.coach_code;
-            tr.innerHTML = `
-                <td><strong>${b.berth_number}</strong></td>
-                <td><span class="admin-badge badge-primary">${b.coach_code}</span></td>
-                <td>${b.deck.toUpperCase()}</td>
-                <td>${b.berth_type}</td>
-                <td><strong>₹${Number(b.price).toLocaleString('en-IN')}</strong></td>
-                <td>${b.is_ladies_quota ? '<span class="admin-badge badge-warning">Ladies</span>' : '<span style="color:#94a3b8; font-size:11px;">General</span>'}</td>
-                <td>${b.is_booked ? '<span class="admin-badge badge-danger">Booked</span>' : '<span class="admin-badge badge-success">Available</span>'}</td>
-                <td style="text-align:right;">
-                  <div class="admin-action-btn-group" style="justify-content:flex-end;">
-                    <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditBerthModal(${b.id})" title="Edit Berth">
-                      <span class="material-symbols-outlined">edit</span>
-                    </button>
-                    <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteBerth(${b.id})" title="Delete Berth">
-                      <span class="material-symbols-outlined">delete</span>
-                    </button>
-                  </div>
-                </td>
-              `;
-            tbody.prepend(tr);
-          }
+      if (!b) return;
+      const existingRow = isEdit ? document.getElementById(`admin-berth-row-${b.id}`) : null;
+      if (existingRow) {
+        existingRow.dataset.coach = b.coach_code;
+        existingRow.innerHTML = buildAdminBerthRowHtml(b);
+      } else {
+        const tbody = document.querySelector('#admin-berths-table tbody');
+        if (tbody) {
+          const tr = document.createElement('tr');
+          tr.id = `admin-berth-row-${b.id}`;
+          tr.className = 'admin-berth-row';
+          tr.dataset.coach = b.coach_code;
+          tr.innerHTML = buildAdminBerthRowHtml(b);
+          tbody.prepend(tr);
         }
-        const totalBerths = document.querySelectorAll('#admin-berths-table tbody tr[id^="admin-berth-row-"]').length;
-        const navBadge = document.getElementById('admin-badge-berths-count');
-        if (navBadge) navBadge.textContent = totalBerths;
       }
-    } else {
-      showToast(data.message || 'Error saving berth configuration.', 'danger');
-    }
-  } catch (err) {
-    showToast('Network error while saving berth.', 'warning');
-  }
+      ICW.dom.setText('admin-badge-berths-count', document.querySelectorAll('#admin-berths-table tbody tr[id^="admin-berth-row-"]').length);
+    },
+  });
 };
 
-window.deleteBerth = async function (id) {
-  if (!confirm('Are you sure you want to remove this berth from the vehicle?')) return;
-  try {
-    const res = await fetch(`/api/admin/berths/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-berth-row-${id}`);
-      if (row) row.remove();
-      const totalBerths = document.querySelectorAll('#admin-berths-table tbody tr[id^="admin-berth-row-"]').length;
-      const navBadge = document.getElementById('admin-badge-berths-count');
-      if (navBadge) navBadge.textContent = totalBerths;
-    }
-  } catch (err) {
-    showToast('Failed to delete berth.', 'warning');
-  }
+window.deleteBerth = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/berths/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to remove this berth from the vehicle?',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message,
+    networkErrorMessage: 'Failed to delete berth.',
+    onSuccess: () => {
+      ICW.admin.removeRows(`admin-berth-row-${id}`);
+      ICW.dom.setText('admin-badge-berths-count', document.querySelectorAll('#admin-berths-table tbody tr[id^="admin-berth-row-"]').length);
+    },
+  });
 };
 
 // ========================================================
@@ -15064,75 +15108,51 @@ window.saveAdminVehicle = async function (e) {
   }
 };
 
-window.approveDriverVehicle = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/vehicles/${id}/approve`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message, 'success');
-      updateVehicleRowStatusInDOM(id, 'Approved');
-    } else {
-      showToast(data.message || 'Failed to approve vehicle.', 'danger');
-    }
-  } catch (err) {
-    showToast('Failed to approve vehicle.', 'warning');
-  }
+window.approveDriverVehicle = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/vehicles/${id}/approve`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Failed to approve vehicle.',
+    networkErrorMessage: 'Failed to approve vehicle.',
+    successMessage: (data) => data.message,
+    onSuccess: () => updateVehicleRowStatusInDOM(id, 'Approved'),
+  });
 };
 
-window.rejectDriverVehicle = async function (id) {
+window.rejectDriverVehicle = function (id) {
   const reason = prompt('Please specify the reason for rejection (e.g. Invalid RC or expired fitness certificate):', 'Expired commercial taxi fitness certificate');
   if (!reason) return;
-
-  try {
-    const res = await fetch(`/api/admin/vehicles/${id}/reject`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      },
-      body: JSON.stringify({ admin_notes: reason })
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'info');
-      updateVehicleRowStatusInDOM(id, 'Rejected', reason);
-    } else {
-      showToast(data.message || 'Failed to reject vehicle.', 'danger');
-    }
-  } catch (err) {
-    showToast('Failed to reject vehicle.', 'warning');
-  }
+  return ICW.admin.runAction({
+    url: `/api/admin/vehicles/${id}/reject`,
+    method: 'POST',
+    body: { admin_notes: reason },
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Failed to reject vehicle.',
+    networkErrorMessage: 'Failed to reject vehicle.',
+    successTone: 'info',
+    successMessage: (data) => data.message,
+    onSuccess: () => updateVehicleRowStatusInDOM(id, 'Rejected', reason),
+  });
 };
 
-window.deleteVehicle = async function (id) {
-  if (!confirm('Are you sure you want to permanently delete this vehicle record?')) return;
-  try {
-    const res = await fetch(`/api/admin/vehicles/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken()
-      }
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(data.message, 'success');
-      const row = document.getElementById(`admin-veh-row-${id}`);
-      if (row) row.remove();
+window.deleteVehicle = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/vehicles/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Are you sure you want to permanently delete this vehicle record?',
+    requireSuccessFlag: true,
+    errorTone: 'danger',
+    errorMessage: 'Failed to delete vehicle.',
+    networkErrorMessage: 'Failed to delete vehicle.',
+    successMessage: (data) => data.message,
+    onSuccess: () => {
+      ICW.admin.removeRows(`admin-veh-row-${id}`);
       updateVehiclePendingBadgeInDOM();
-    } else {
-      showToast(data.message || 'Failed to delete vehicle.', 'danger');
-    }
-  } catch (err) {
-    showToast('Failed to delete vehicle.', 'warning');
-  }
+    },
+  });
 };
 
 window.deleteVehicleFromModal = function () {
@@ -16011,19 +16031,166 @@ window.toggleAdminSchedulesAndBerths = async function (enable) {
 // ==========================================
 // DRIVER PROFILE & DUTY STATUS CONTROLS
 // ==========================================
-window.openDriverEditProfileModal = function () {
+function syncDriverAvatarUi(avatarValue, driverName = 'Driver') {
+  const val = (typeof avatarValue === 'string' && avatarValue.trim()) ? avatarValue.trim() : '👨🏽‍✈️';
+  const hiddenInput = document.getElementById('driver-edit-avatar');
+  if (hiddenInput) hiddenInput.value = val;
+
+  const previewEl = document.getElementById('driver-edit-avatar-preview');
+  if (previewEl) {
+    setAvatarContent(previewEl, val, '👨🏽‍✈️', driverName);
+  }
+
+  const removeBtn = document.getElementById('driver-edit-photo-remove-btn');
+  if (removeBtn) {
+    removeBtn.style.display = isAvatarUrl(val) ? 'inline-flex' : 'none';
+  }
+
+  document.querySelectorAll('#driver-edit-profile-modal .avatar-picker-grid .avatar-option').forEach(el => {
+    el.classList.toggle('active', !isAvatarUrl(val) && el.textContent.trim() === val);
+  });
+
+  document.querySelectorAll('.driver-avatar-display').forEach(el => {
+    setAvatarContent(el, val, '👨🏽‍✈️', driverName);
+  });
+
+  if (window.CURRENT_USER && window.CURRENT_USER.role === 'driver') {
+    window.CURRENT_USER.avatar = val;
+    document.querySelectorAll('.user-avatar-badge').forEach(el => {
+      setAvatarContent(el, val, '👨🏽‍✈️', window.CURRENT_USER.name || driverName);
+    });
+  }
+}
+
+window.openDriverEditProfileModal = function (focusPhoto = false) {
   const modal = document.getElementById('driver-edit-profile-modal');
   if (modal) {
+    const currentAvatar = document.getElementById('driver-edit-avatar')?.value.trim() || '👨🏽‍✈️';
+    const currentName = document.getElementById('driver-edit-name')?.value.trim() || 'Driver';
+    const previewEl = document.getElementById('driver-edit-avatar-preview');
+    if (previewEl) setAvatarContent(previewEl, currentAvatar, '👨🏽‍✈️', currentName);
+    const removeBtn = document.getElementById('driver-edit-photo-remove-btn');
+    if (removeBtn) removeBtn.style.display = isAvatarUrl(currentAvatar) ? 'inline-flex' : 'none';
+    const statusEl = document.getElementById('driver-edit-photo-status');
+    if (statusEl) statusEl.textContent = '';
+    document.querySelectorAll('#driver-edit-profile-modal .avatar-picker-grid .avatar-option').forEach(el => {
+      el.classList.toggle('active', !isAvatarUrl(currentAvatar) && el.textContent.trim() === currentAvatar);
+    });
     modal.classList.add('active');
+    if (focusPhoto) {
+      document.getElementById('driver-edit-photo-input')?.focus();
+    }
   }
 };
 
 window.selectDriverAvatar = function (avatar) {
   const hiddenInput = document.getElementById('driver-edit-avatar');
   if (hiddenInput) hiddenInput.value = avatar;
-  document.querySelectorAll('.avatar-picker-grid .avatar-option').forEach(el => {
+  const previewEl = document.getElementById('driver-edit-avatar-preview');
+  const currentName = document.getElementById('driver-edit-name')?.value.trim() || 'Driver';
+  if (previewEl) setAvatarContent(previewEl, avatar, '👨🏽‍✈️', currentName);
+  const removeBtn = document.getElementById('driver-edit-photo-remove-btn');
+  if (removeBtn) removeBtn.style.display = 'none';
+  const statusEl = document.getElementById('driver-edit-photo-status');
+  if (statusEl) statusEl.textContent = 'Icon selected — click Save Profile Changes to apply.';
+  document.querySelectorAll('#driver-edit-profile-modal .avatar-picker-grid .avatar-option').forEach(el => {
     el.classList.toggle('active', el.textContent.trim() === avatar);
   });
+};
+
+window.handleDriverPhotoSelected = async function (input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+
+  const allowedTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  if (file.type && !allowedTypes.includes(file.type)) {
+    showToast('Please select a PNG, JPG, WebP, or GIF image.', 'warning');
+    input.value = '';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showToast('Profile image must be 5 MB or smaller.', 'warning');
+    input.value = '';
+    return;
+  }
+
+  const statusEl = document.getElementById('driver-edit-photo-status');
+  if (statusEl) {
+    statusEl.style.color = '#0369a1';
+    statusEl.textContent = 'Uploading profile photo...';
+  }
+
+  const formData = new FormData();
+  formData.append('image', file);
+
+  try {
+    const res = await fetch('/api/driver/profile/upload-image', {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: formData,
+    });
+    const data = await res.json();
+    if (res.ok && data.success && data.avatar_url) {
+      syncDriverAvatarUi(data.avatar_url, data.driver?.name || document.getElementById('driver-edit-name')?.value.trim() || 'Driver');
+      if (statusEl) {
+        statusEl.style.color = '#15803d';
+        statusEl.textContent = '✓ Profile photo uploaded! Admin can now view it in your profile.';
+      }
+      showToast(data.message || 'Driver profile photo uploaded!', 'success');
+    } else {
+      if (statusEl) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = data.message || 'Could not upload profile photo.';
+      }
+      showToast(data.message || 'Failed to upload profile photo.', 'danger');
+    }
+  } catch (err) {
+    console.error('handleDriverPhotoSelected', err);
+    if (statusEl) {
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = 'Network error while uploading photo.';
+    }
+    showToast('Network error while uploading profile photo.', 'warning');
+  } finally {
+    input.value = '';
+  }
+};
+
+window.removeDriverProfilePhoto = async function () {
+  const statusEl = document.getElementById('driver-edit-photo-status');
+  if (statusEl) {
+    statusEl.style.color = '#64748b';
+    statusEl.textContent = 'Removing profile photo...';
+  }
+
+  try {
+    const res = await fetch('/api/driver/profile/upload-image', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ remove: true }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      syncDriverAvatarUi(data.avatar_url || '👨🏽‍✈️', data.driver?.name || 'Driver');
+      if (statusEl) {
+        statusEl.style.color = '#475569';
+        statusEl.textContent = 'Profile photo removed; default chauffeur icon restored.';
+      }
+      showToast(data.message || 'Profile photo removed.', 'info');
+    } else {
+      showToast(data.message || 'Failed to remove profile photo.', 'danger');
+    }
+  } catch (err) {
+    console.error('removeDriverProfilePhoto', err);
+    showToast('Network error while removing profile photo.', 'warning');
+  }
 };
 
 window.saveDriverProfile = async function (e) {
@@ -16035,6 +16202,7 @@ window.saveDriverProfile = async function (e) {
     name: document.getElementById('driver-edit-name')?.value.trim(),
     phone: document.getElementById('driver-edit-phone')?.value.trim(),
     email: document.getElementById('driver-edit-email')?.value.trim() || undefined,
+    driving_licence_number: document.getElementById('driver-edit-licence')?.value.trim() || '',
     avatar: document.getElementById('driver-edit-avatar')?.value.trim() || '👨🏽‍✈️',
     city: document.getElementById('driver-edit-city')?.value.trim(),
   };
@@ -16057,12 +16225,22 @@ window.saveDriverProfile = async function (e) {
       const p = data.profile;
       if (p) {
         document.querySelectorAll('.driver-name-display').forEach(el => el.textContent = p.name);
-        document.querySelectorAll('.driver-avatar-display').forEach(el => setAvatarContent(el, p.avatar, '👨🏽‍✈️', p.name || 'Driver'));
+        syncDriverAvatarUi(p.avatar, p.name || 'Driver');
         document.querySelectorAll('.driver-vehicle-display').forEach(el => el.textContent = p.vehicle_model);
         document.querySelectorAll('.driver-plate-display').forEach(el => el.textContent = p.vehicle_plate);
+        document.querySelectorAll('.driver-licence-display, .driver-licence-compliance-display').forEach(el => {
+          el.textContent = p.driving_licence_number || 'Not added';
+        });
         document.querySelectorAll('.driver-category-display').forEach(el => el.textContent = (p.fleet_category || 'SUV').toUpperCase());
         document.querySelectorAll('.driver-phone-display').forEach(el => el.textContent = p.phone);
         document.querySelectorAll('.driver-city-display').forEach(el => el.textContent = p.city || 'Hub Base');
+        if (window.CURRENT_USER && window.CURRENT_USER.role === 'driver') {
+          window.CURRENT_USER.name = p.name || window.CURRENT_USER.name;
+          window.CURRENT_USER.phone = p.phone || window.CURRENT_USER.phone;
+          document.querySelectorAll('.user-meta-name, .dropdown-user-name').forEach(el => {
+            el.textContent = window.CURRENT_USER.name;
+          });
+        }
         if (p.email) {
           const emailDisp = document.getElementById('driver-profile-email-display');
           if (emailDisp) emailDisp.textContent = p.email;
@@ -16353,19 +16531,8 @@ window.biddingState = {
   detail: null,
 };
 
-function biddingEscape(value) {
-  return String(value === null || value === undefined ? '' : value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function biddingMoney(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—';
-}
+const biddingEscape = escapeHtml;
+const biddingMoney = (value) => ICW.format.inrPrice(value, '—');
 
 function biddingStatusBadge(status) {
   const map = {
@@ -16951,19 +17118,8 @@ window.cancelBiddingSession = async function () {
 
 let activeTripFilter = 'all';
 
-function tripsEscape(value) {
-  return String(value === null || value === undefined ? '' : value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function tripsMoney(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '₹0';
-}
+const tripsEscape = escapeHtml;
+const tripsMoney = (value) => ICW.format.inrPrice(value, '₹0');
 
 function tripBucket(status) {
   if (status === 'Completed') return 'completed';
@@ -18281,41 +18437,32 @@ window.saveAdminCoupon = async function (e) {
   }
 };
 
-window.toggleAdminCoupon = async function (id) {
-  try {
-    const res = await fetch(`/api/admin/coupons/${id}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message || 'Coupon updated!', 'success');
+window.toggleAdminCoupon = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/coupons/${id}/toggle`,
+    method: 'POST',
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message || 'Coupon updated!',
+    onSuccess: () => {
       window.loadAdminCoupons();
       if (typeof refreshCabQuote === 'function') refreshCabQuote();
-    }
-  } catch (_) { }
+    },
+  });
 };
 
-window.deleteAdminCoupon = async function (id) {
-  if (!confirm('Delete this promotional coupon?')) return;
-  try {
-    const res = await fetch(`/api/admin/coupons/${id}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message || 'Coupon deleted.', 'info');
+window.deleteAdminCoupon = function (id) {
+  return ICW.admin.runAction({
+    url: `/api/admin/coupons/${id}`,
+    method: 'DELETE',
+    confirmMessage: 'Delete this promotional coupon?',
+    requireSuccessFlag: true,
+    successTone: 'info',
+    successMessage: (data) => data.message || 'Coupon deleted.',
+    onSuccess: () => {
       window.loadAdminCoupons();
       if (typeof refreshCabQuote === 'function') refreshCabQuote();
-    }
-  } catch (_) { }
+    },
+  });
 };
 
 // ===== IN-APP NOTIFICATIONS =====
@@ -18325,18 +18472,8 @@ window.deleteAdminCoupon = async function (id) {
   let notifItemsById = new Map();
   let notifFocusTimer = null;
 
-  function csrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-  }
-
-  function escapeNotifHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
+  const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  const escapeNotifHtml = escapeHtml;
 
   function categoryIcon(category) {
     switch (category) {
@@ -19769,12 +19906,7 @@ window.sendAdminTestEmail = async function () {
   }
 };
 
-const escEmailLog = (val) => String(val ?? '')
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
-  .replace(/'/g, '&#39;');
+const escEmailLog = escapeHtml;
 
 window.loadAdminEmailLogs = async function (page = 1) {
   const tbody = document.getElementById('admin-email-logs-tbody');
@@ -20111,75 +20243,43 @@ window.addAdminMapPoolKeys = async function () {
   }
 };
 
-window.toggleAdminMapKey = async function (provider, keyId) {
+function runAdminMapKeyAction(provider, keyId, { suffix = '', method = 'POST', confirmMessage = '', successFallback, errorFallback, networkError }) {
   if (!provider || !keyId) return;
-  try {
-    const res = await fetch(`/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}/toggle`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message || 'Key status updated.', 'success');
+  return ICW.admin.runAction({
+    url: `/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}${suffix}`,
+    method,
+    confirmMessage,
+    requireSuccessFlag: true,
+    successMessage: (data) => data.message || successFallback,
+    errorMessage: errorFallback,
+    networkErrorMessage: networkError,
+    onSuccess: (data) => {
       if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
-    } else {
-      showToast(data.message || 'Could not update key status.', 'warning');
-    }
-  } catch (err) {
-    console.error('toggleAdminMapKey', err);
-    showToast('Network error updating key status.', 'warning');
-  }
-};
+    },
+  });
+}
 
-window.resetAdminMapKeyCooldown = async function (provider, keyId) {
-  if (!provider || !keyId) return;
-  try {
-    const res = await fetch(`/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}/reset`, {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message || 'Key cooldown cleared.', 'success');
-      if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
-    } else {
-      showToast(data.message || 'Could not clear key cooldown.', 'warning');
-    }
-  } catch (err) {
-    console.error('resetAdminMapKeyCooldown', err);
-    showToast('Network error clearing key cooldown.', 'warning');
-  }
-};
+window.toggleAdminMapKey = (provider, keyId) => runAdminMapKeyAction(provider, keyId, {
+  suffix: '/toggle',
+  successFallback: 'Key status updated.',
+  errorFallback: 'Could not update key status.',
+  networkError: 'Network error updating key status.',
+});
 
-window.deleteAdminMapKey = async function (provider, keyId) {
-  if (!provider || !keyId) return;
-  if (!window.confirm('Remove this API key from the rotation pool?')) return;
-  try {
-    const res = await fetch(`/api/admin/settings/maps/keys/${encodeURIComponent(provider)}/${encodeURIComponent(keyId)}`, {
-      method: 'DELETE',
-      headers: {
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': getAdminCsrfToken(),
-      },
-    });
-    const data = await res.json();
-    if (res.ok && data.success) {
-      showToast(data.message || 'Key removed from rotation pool.', 'success');
-      if (data.map_settings) window.renderAdminMapKeyPools(data.map_settings);
-    } else {
-      showToast(data.message || 'Could not remove key from pool.', 'warning');
-    }
-  } catch (err) {
-    console.error('deleteAdminMapKey', err);
-    showToast('Network error removing key from pool.', 'warning');
-  }
-};
+window.resetAdminMapKeyCooldown = (provider, keyId) => runAdminMapKeyAction(provider, keyId, {
+  suffix: '/reset',
+  successFallback: 'Key cooldown cleared.',
+  errorFallback: 'Could not clear key cooldown.',
+  networkError: 'Network error clearing key cooldown.',
+});
+
+window.deleteAdminMapKey = (provider, keyId) => runAdminMapKeyAction(provider, keyId, {
+  method: 'DELETE',
+  confirmMessage: 'Remove this API key from the rotation pool?',
+  successFallback: 'Key removed from rotation pool.',
+  errorFallback: 'Could not remove key from pool.',
+  networkError: 'Network error removing key from pool.',
+});
 
 // ==========================================
 // Admin Page Management: Promo Banner Cards
@@ -20228,14 +20328,7 @@ const PROMO_THEME_CLASSES = {
   crimson: 'promo-theme-crimson',
 };
 
-function escPromoHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const escPromoHtml = escapeHtml;
 
 function getAdminPromoCardsList() {
   if (!window.ADMIN_PROMO_CARDS_STATE || !Array.isArray(window.ADMIN_PROMO_CARDS_STATE.cards)) {
@@ -21182,12 +21275,7 @@ window.saveAdminInvoiceTemplate = async function (e) {
 // CUSTOMER PROFILE, PHONE & SAVED TRAVELLERS
 // ==========================================
 (function () {
-  const custEsc = (v) => String(v === null || v === undefined ? '' : v)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  const custEsc = escapeHtml;
 
   window.formatIndianPhone = function (raw) {
     const trimmed = String(raw || '').trim();
@@ -22411,12 +22499,7 @@ window.saveAdminInvoiceTemplate = async function (e) {
     const ref = String(reference || '').trim().toUpperCase();
     if (refBadge) refBadge.textContent = ref || 'ICW-00000';
 
-    const esc = (v) => String(v ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+    const esc = escapeHtml;
 
     let mods = [];
     if (triggerBtn && triggerBtn.dataset && triggerBtn.dataset.bookingMods) {

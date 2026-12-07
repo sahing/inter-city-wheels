@@ -223,13 +223,9 @@
                             <span>Detect initial pickup:</span>
                         </span>
                         <div class="rental-geo-actions">
-                            <button type="button" class="rental-geo-pill" id="btn-detect-pickup-gps" onclick="detectActiveBookingLocation('gps')">
+                            <button type="button" class="rental-geo-pill" id="btn-detect-pickup-auto" onclick="detectActiveBookingLocation('auto')" title="Use GPS if available, otherwise detect via Network">
                                 <span class="material-symbols-outlined" style="font-size:14px;">my_location</span>
-                                <span>Use GPS</span>
-                            </button>
-                            <button type="button" class="rental-geo-pill" id="btn-detect-pickup-network" onclick="detectActiveBookingLocation('network')">
-                                <span class="material-symbols-outlined" style="font-size:14px;">wifi</span>
-                                <span>Use Network</span>
+                                <span>Detect Current Location (GPS / Network)</span>
                             </button>
                             <button
                                 type="button"
@@ -3295,10 +3291,16 @@
                             </h3>
                             <p class="driver-panel-card-subtitle">Official details shared with passengers upon confirmation</p>
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-gold" onclick="openDriverEditProfileModal()">
-                            <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
-                            <span>Edit Profile</span>
-                        </button>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-sm btn-outline" onclick="openDriverEditProfileModal(true)">
+                                <span class="material-symbols-outlined" style="font-size:14px;">photo_camera</span>
+                                <span>Upload Photo</span>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-gold" onclick="openDriverEditProfileModal()">
+                                <span class="material-symbols-outlined" style="font-size:14px;">edit</span>
+                                <span>Edit Profile</span>
+                            </button>
+                        </div>
                     </div>
 
                     <div class="driver-panel-card-body">
@@ -4495,7 +4497,12 @@
                                                 <td>
                                                     <div style="display:flex; align-items:center; gap:8px;">
                                                         <span style="font-size:20px; width:30px; height:30px; border-radius:50%; background:#f1f5f9; display:inline-flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
-                                                            @include('partials.avatar', ['avatar' => $u->avatar ?? null, 'fallback' => $u->role === 'admin' ? '🛡️' : ($u->role === 'driver' ? '👨🏽‍✈️' : '👤'), 'alt' => $u->name])
+                                                            @php
+                                                                $rowAvatar = ($driver && (str_starts_with((string) $driver->avatar, '/uploads/') || str_starts_with((string) $driver->avatar, 'http')))
+                                                                    ? $driver->avatar
+                                                                    : ($u->avatar ?? $driver?->avatar ?? null);
+                                                            @endphp
+                                                            @include('partials.avatar', ['avatar' => $rowAvatar, 'fallback' => $u->role === 'admin' ? '🛡️' : ($u->role === 'driver' ? '👨🏽‍✈️' : '👤'), 'alt' => $u->name])
                                                         </span>
                                                         <div>
                                                             <div class="cell-primary-text">{{ $u->name }}</div>
@@ -5931,7 +5938,13 @@
                                                     <span style="font-weight:800; font-size:13px; color:#16a34a;">₹{{ number_format($driver->wallet_balance) }}</span>
                                                 </td>
                                                 <td>
-                                                    <span class="admin-badge badge-success">✓ Verified</span>
+                                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                                        <span class="admin-badge {{ $driver->is_verified ? 'badge-success' : 'badge-warning' }}">{{ $driver->is_verified ? '✓ Verified' : 'Pending' }}</span>
+                                                        <button type="button" class="btn btn-xs btn-outline" onclick="openAdminDriverProfileModal({{ $driver->id }})" title="Check Driver Profile &amp; Photo">
+                                                            <span class="material-symbols-outlined" style="font-size:13px;">visibility</span>
+                                                            <span>View Profile</span>
+                                                        </button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                             @empty
@@ -8555,7 +8568,11 @@ $discStatus = $disc->approval_status ?? 'cached';
                                             @forelse($driverVehicles as $veh)
                                             <tr class="admin-veh-row" data-status="{{ $veh->status }}" id="admin-veh-row-{{ $veh->id }}">
                                                 <td>
-                                                    <div style="font-weight:700; color:#0f172a;">{{ $veh->driver_name }}</div>
+                                                    @if(! empty($veh->driver_id))
+                                                        <button type="button" class="btn-link-inline" onclick="openAdminDriverProfileModal({{ $veh->driver_id }})" style="background:none; border:none; padding:0; font-weight:700; color:var(--primary); text-decoration:underline; cursor:pointer; text-align:left;" title="View Driver Profile &amp; Photo">{{ $veh->driver_name }}</button>
+                                                    @else
+                                                        <div style="font-weight:700; color:#0f172a;">{{ $veh->driver_name }}</div>
+                                                    @endif
                                                     <div style="font-size:11px; color:#64748b;">{{ $veh->driver_phone }}</div>
                                                 </td>
                                                 <td>
@@ -10318,11 +10335,11 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
         </div>
         <div class="modal-body" style="padding:16px 20px;">
             <div style="display:flex; align-items:center; gap:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px; margin-bottom:16px;">
-                <div style="font-size:36px; width:52px; height:52px; border-radius:50%; background:#ffffff; border:1px solid #cbd5e1; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;" id="view-user-avatar">
+                <div style="font-size:38px; width:64px; height:64px; border-radius:50%; background:#ffffff; border:2px solid #cbd5e1; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;" id="view-user-avatar">
                     👤
                 </div>
                 <div style="flex:1;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                         <span style="font-size:16px; font-weight:800; color:#0f172a;" id="view-user-name">User Name</span>
                         <span class="admin-badge badge-primary" id="view-user-role-badge">CUSTOMER</span>
                     </div>
@@ -10335,13 +10352,33 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
 
             <!-- Driver Card (if applicable) -->
             <div id="view-user-driver-card" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:12px 14px; margin-bottom:16px; font-size:12px;">
-                <div style="font-weight:700; color:#166534; font-size:11px; text-transform:uppercase; margin-bottom:6px;">Chauffeur Fleet Profile</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                    <div style="font-weight:700; color:#166534; font-size:11px; text-transform:uppercase;">Chauffeur Fleet Profile</div>
+                    <span id="view-user-driver-verified" class="admin-badge badge-success" style="font-size:10px;">Verified</span>
+                </div>
                 <div style="color:#0f172a; font-weight:700;" id="view-user-driver-vehicle">Toyota Innova Crysta</div>
                 <div style="color:#15803d; margin-top:2px;">
                     Plate: <strong id="view-user-driver-plate">MH 12 QX 4920</strong> &bull; 
                     Licence: <strong id="view-user-driver-licence" style="font-family:monospace;">—</strong> &bull; 
+                    City: <strong id="view-user-driver-city">—</strong> &bull; 
                     Wallet: <strong id="view-user-driver-wallet">₹14,500</strong> &bull; 
                     Rating: <strong id="view-user-driver-rating">★4.90</strong>
+                </div>
+                <div class="admin-driver-photo-row" id="view-user-driver-photo-wrap">
+                    <div class="admin-driver-photo-thumb" id="view-user-driver-photo">👨🏽‍✈️</div>
+                    <div style="flex:1; min-width:170px;">
+                        <div style="font-weight:700; color:#0f172a; font-size:12px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span>Driver Profile Photo</span>
+                            <span id="view-user-driver-photo-badge" class="admin-badge badge-secondary" style="font-size:10px;">Default Icon</span>
+                        </div>
+                        <div id="view-user-driver-photo-note" style="font-size:11px; color:#475569; margin-top:2px;">
+                            Uploaded by chauffeur for admin profile verification.
+                        </div>
+                    </div>
+                    <a href="#" id="view-user-driver-photo-link" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline" style="display:none;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">open_in_new</span>
+                        <span>View Full Photo</span>
+                    </a>
                 </div>
             </div>
 
@@ -10826,17 +10863,42 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
         </div>
         <div class="modal-body" style="padding:18px 20px;">
             <form id="driver-edit-profile-form" onsubmit="saveDriverProfile(event)">
-                <!-- Avatar Emoji Selector -->
+                <!-- Driver Profile Photo Upload & Avatar Selector -->
+                @php
+                    $drvAvatarVal = trim((string) ($driverProfile->avatar ?? '👨🏽‍✈️'));
+                    $drvHasUploadedPhoto = str_starts_with($drvAvatarVal, '/uploads/') || str_starts_with($drvAvatarVal, 'http://') || str_starts_with($drvAvatarVal, 'https://');
+                @endphp
                 <div class="form-group" style="margin-bottom:14px;">
-                    <label class="form-label">Profile Avatar / Chauffeur Icon</label>
-                    <input type="hidden" id="driver-edit-avatar" value="{{ $driverProfile->avatar ?? '👨🏽‍✈️' }}">
+                    <label class="form-label" for="driver-edit-photo-input">Driver Profile Photo</label>
+                    <input type="hidden" id="driver-edit-avatar" value="{{ $drvAvatarVal !== '' ? $drvAvatarVal : '👨🏽‍✈️' }}">
+                    <div class="driver-photo-upload-box">
+                        <div class="driver-photo-preview-circle" id="driver-edit-avatar-preview">
+                            @include('partials.avatar', ['avatar' => $driverProfile->avatar ?? null, 'fallback' => '👨🏽‍✈️', 'alt' => $driverProfile->name ?? 'Driver'])
+                        </div>
+                        <div style="flex:1; min-width:200px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <label for="driver-edit-photo-input" class="btn btn-sm btn-outline" style="cursor:pointer; margin:0; position:relative;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">photo_camera</span>
+                                    <span>Upload Profile Photo</span>
+                                    <input type="file" id="driver-edit-photo-input" name="image" accept="image/png,image/jpeg,image/webp,image/gif" class="visually-hidden" aria-describedby="driver-edit-photo-help" onchange="handleDriverPhotoSelected(this)">
+                                </label>
+                                <button type="button" id="driver-edit-photo-remove-btn" class="btn btn-sm btn-outline" style="color:#dc2626; border-color:#fca5a5; display:{{ $drvHasUploadedPhoto ? 'inline-flex' : 'none' }};" onclick="removeDriverProfilePhoto()">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">delete</span>
+                                    <span>Remove Photo</span>
+                                </button>
+                            </div>
+                            <p id="driver-edit-photo-help" style="font-size:11px; color:#64748b; margin:6px 0 0;">JPG, PNG, or WebP up to 5 MB. Visible to Admin when verifying your profile.</p>
+                            <div id="driver-edit-photo-status" aria-live="polite" style="font-size:11px; font-weight:600; color:#15803d; margin-top:4px; min-height:14px;"></div>
+                        </div>
+                    </div>
+
+                    <div style="font-size:11px; font-weight:600; color:#64748b; margin-bottom:6px;">Or choose a quick chauffeur icon:</div>
                     <div class="avatar-picker-grid">
                         @php $avatars = ['👨🏽‍✈️', '👨🏻‍✈️', '👩🏽‍✈️', '👩🏻‍✈️', '🚗', '🚘', '🚙', '⭐']; @endphp
                         @foreach($avatars as $av)
-                            <div class="avatar-option {{ ($driverProfile->avatar ?? '👨🏽‍✈️') === $av ? 'active' : '' }}" onclick="selectDriverAvatar('{{ $av }}')">
+                            <button type="button" class="avatar-option {{ $drvAvatarVal === $av ? 'active' : '' }}" aria-label="Select chauffeur icon {{ $av }}" onclick="selectDriverAvatar('{{ $av }}')">
                                 {{ $av }}
-
-                            </div>
+                            </button>
                         @endforeach
                     </div>
                 </div>

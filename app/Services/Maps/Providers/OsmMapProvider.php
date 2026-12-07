@@ -324,13 +324,24 @@ class OsmMapProvider implements MapProviderInterface
 
         $state = $address['state'] ?? $address['state_district'] ?? $address['county'] ?? null;
         $state = is_string($state) && trim($state) !== '' ? trim($state) : null;
+        $displayName = isset($row['display_name']) ? (string) $row['display_name'] : null;
+
+        $city = \App\Services\GeoCacheService::formatCityParts([
+            $address['suburb'] ?? null,
+            $address['town'] ?? null,
+            $address['city'] ?? null,
+            $address['municipality'] ?? null,
+            $address['county'] ?? null,
+            $address['state_district'] ?? null,
+        ], $name, $state) ?? \App\Services\GeoCacheService::extractCityContext($name, $state, $displayName);
 
         return [
             'name' => $name,
+            'city' => $city,
             'state' => $state,
             'latitude' => (float) $row['lat'],
             'longitude' => (float) $row['lon'],
-            'display_name' => isset($row['display_name']) ? (string) $row['display_name'] : null,
+            'display_name' => $displayName,
             'osm_type' => $row['osm_type'] ?? null,
             'osm_id' => $row['osm_id'] ?? null,
             'place_type' => $row['type'] ?? null,

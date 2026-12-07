@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\LocationSearchRequest;
+use App\Models\ServiceLocation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -170,5 +171,48 @@ class LocationSearchCacheAndRequestsTest extends TestCase
         $this->actingAs($customer)
             ->getJson('/api/admin/location-search-requests')
             ->assertForbidden();
+    }
+
+    public function test_location_search_caps_results_and_omits_redundant_display_name(): void
+    {
+        foreach (range(1, 12) as $i) {
+            ServiceLocation::create([
+                'name' => "Hub City {$i}",
+                'state' => 'West Bengal',
+                'latitude' => 22.5 + ($i * 0.01),
+                'longitude' => 88.3 + ($i * 0.01),
+                'is_active' => true,
+            ]);
+        }
+
+        $emptyQueryRes = $this->getJson('/api/locations/search?q=&limit=5')->assertOk();
+        $this->assertLessThanOrEqual(5, $emptyQueryRes->json('count'));
+        $this->assertCount($emptyQueryRes->json('count'), $emptyQueryRes->json('locations'));
+
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::response([
+                [
+                    'lat' => '22.8766',
+                    'lon' => '87.7909',
+                    'display_name' => 'Arambagh, Hooghly, West Bengal, 712601, India',
+                    'address' => [
+                        'town' => 'Arambagh',
+                        'county' => 'Hooghly',
+                        'state' => 'West Bengal',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $geoRes = $this->getJson('/api/locations/search?q=Arambagh&limit=5')->assertOk();
+        $geoPlace = collect($geoRes->json('locations'))->firstWhere('name', 'Arambagh');
+        $this->assertNotNull($geoPlace);
+        $this->assertSame('Hooghly', $geoPlace['city']);
+        $this->assertArrayNotHasKey('display_name', $geoPlace);
+
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringNotContainsString("fetchLocationsFromServer(inputId, '')", $js);
+        $this->assertStringContainsString('abortPendingLocationSearch', $js);
+        $this->assertStringContainsString('new AbortController()', $js);
     }
 }

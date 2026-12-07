@@ -236,6 +236,11 @@ class MapGateway
 
                 return array_map(static fn (array $row): array => [
                     'name' => $row['name'],
+                    'city' => $row['city'] ?? GeoCacheService::extractCityContext(
+                        (string) $row['name'],
+                        $row['state'] ?? null,
+                        $row['display_name'] ?? null
+                    ),
                     'state' => $row['state'],
                     'display_name' => $row['display_name'],
                     'latitude' => (float) $row['lat'],
@@ -263,7 +268,7 @@ class MapGateway
 
         // 3. Volatile HTTP cache (same active chain).
         $chain = $this->configuredChain();
-        $cacheKey = 'maps:search:'.md5(mb_strtolower($query).'|'.$limit.'|'.implode(',', $chain));
+        $cacheKey = 'maps:search:v2:'.md5(mb_strtolower($query).'|'.$limit.'|'.implode(',', $chain));
         try {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && $cached !== []) {
@@ -350,15 +355,28 @@ class MapGateway
         }
 
         // Persist discovered places in durable DB cache immediately.
+        $seenNamesForStorage = [];
         foreach ($fresh as $place) {
             $lat = (float) $place['latitude'];
             $lng = (float) $place['longitude'];
             $beyondRegion = ! RegionalLocationService::isWithinServiceRegion($lat, $lng, (string) $place['name']);
+            $rawName = (string) $place['name'];
+            $nameKey = mb_strtolower(trim($rawName));
 
-            $this->geoCache->rememberPlace((string) $place['name'], [
+            // Keep first occurrence under canonical name key for single-name geocode() lookups,
+            // and disambiguate subsequent same-named places (e.g. multiple Kantanagars in a district)
+            // by city context + coordinates so they do not overwrite each other in geo_place_cache.
+            $storageKey = ! isset($seenNamesForStorage[$nameKey])
+                ? $rawName
+                : sprintf('%s|%s|%.3f,%.3f', $rawName, (string) ($place['city'] ?? $place['state'] ?? ''), $lat, $lng);
+            $seenNamesForStorage[$nameKey] = true;
+
+            $this->geoCache->rememberPlace($rawName, [
+                'storage_key' => $storageKey,
+                'query' => $rawName,
                 'lat' => $lat,
                 'lng' => $lng,
-                'name' => (string) $place['name'],
+                'name' => $rawName,
                 'state' => $place['state'] ?? null,
                 'display_name' => $place['display_name'] ?? null,
                 'is_beyond_region' => $beyondRegion,

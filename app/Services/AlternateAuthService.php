@@ -646,12 +646,18 @@ class AlternateAuthService
             default => 'cabs'
         };
 
+        $redirectTo = match ($user->role) {
+            'admin' => route('home', ['tab' => 'admin']),
+            'driver' => route('home', ['tab' => 'bidding']),
+            default => route('home'),
+        };
+
         $providerLabel = $provider === 'firebase' ? 'Firebase' : 'Clerk';
 
         return [
             'success' => true,
             'message' => "Welcome to Intercity Wheels, {$user->name}! Signed in via {$providerLabel}.",
-            'redirect_url' => route('home'),
+            'redirect_url' => $redirectTo,
             'provider' => $provider,
             'user' => [
                 'id' => $user->id,

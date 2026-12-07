@@ -122,4 +122,45 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect('/');
         $this->assertGuest();
     }
+
+    public function test_admin_and_driver_logins_redirect_directly_to_their_role_dashboards(): void
+    {
+        $adminJson = $this->postJson('/admin/login', [
+            'email' => 'admin@intercitywheels.com',
+            'password' => 'password123',
+        ]);
+        $adminJson->assertOk()
+            ->assertJsonPath('target_tab', 'admin')
+            ->assertJsonPath('redirect_url', route('home', ['tab' => 'admin']));
+
+        $this->post('/logout');
+
+        $adminForm = $this->post('/admin/login', [
+            'email' => 'admin@intercitywheels.com',
+            'password' => 'password123',
+        ]);
+        $adminForm->assertRedirect(route('home', ['tab' => 'admin']));
+
+        $this->post('/logout');
+
+        $driverJson = $this->postJson('/driver/login', [
+            'email' => 'driver@intercitywheels.com',
+            'password' => 'password123',
+        ]);
+        $driverJson->assertOk()
+            ->assertJsonPath('target_tab', 'bidding')
+            ->assertJsonPath('redirect_url', route('home', ['tab' => 'bidding']));
+
+        $this->post('/logout');
+
+        $driverForm = $this->post('/driver/login', [
+            'email' => 'driver@intercitywheels.com',
+            'password' => 'password123',
+        ]);
+        $driverForm->assertRedirect(route('home', ['tab' => 'bidding']));
+
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString("if (activeRole === 'admin' || activeRole === 'driver')", $js);
+        $this->assertStringContainsString("buildSameOriginAuthUrl(data.redirect_url, data.target_tab)", $js);
+    }
 }

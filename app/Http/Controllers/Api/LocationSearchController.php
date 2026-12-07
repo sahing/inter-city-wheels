@@ -16,11 +16,12 @@ class LocationSearchController extends Controller
     public function search(Request $request, LocationSearchCacheService $searchCache)
     {
         $query = mb_substr(trim((string) $request->query('q', '')), 0, 120);
+        $limit = max(1, min(15, (int) $request->query('limit', 10)));
         $requestId = $request->filled('request_id')
             ? mb_substr(trim((string) $request->query('request_id')), 0, 64)
             : null;
         $negativeCacheHit = $searchCache->hasRecentFailure($query);
-        $locations = RegionalLocationService::search($query, ! $negativeCacheHit);
+        $locations = RegionalLocationService::search($query, ! $negativeCacheHit, $limit);
 
         return response()->json([
             'success' => true,

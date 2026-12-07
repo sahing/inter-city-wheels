@@ -133,7 +133,11 @@ Route::prefix('api')->group(function () {
     Route::get('/locations', function () {
         return response()->json([
             'success' => true,
-            'locations' => ServiceLocation::where('is_active', true)->orderBy('name')->get(),
+            'locations' => ServiceLocation::query()
+                ->select(['id', 'name', 'state', 'latitude', 'longitude', 'airport_code', 'has_airport_service', 'is_active'])
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(),
         ]);
     })->name('api.locations.active');
     Route::get('/local-packages', function (Request $request) {
@@ -286,6 +290,7 @@ Route::prefix('api')->middleware(['auth', 'role:driver,admin'])->group(function 
     Route::post('/driver/wallet/due-settlement/{id}/verify-gateway', [DriverBiddingController::class, 'verifyDueSettlementGateway'])->name('api.driver.wallet.dueSettlement.verifyGateway');
     Route::get('/driver/profile', [DriverBiddingController::class, 'getProfile'])->name('api.driver.profile.get');
     Route::post('/driver/profile', [DriverBiddingController::class, 'updateProfile'])->name('api.driver.profile.update');
+    Route::post('/driver/profile/upload-image', [DriverBiddingController::class, 'uploadProfileImage'])->name('api.driver.profile.uploadImage');
     Route::post('/driver/profile/payout-details', [DriverBiddingController::class, 'updatePayoutDetails'])->name('api.driver.profile.payoutDetails');
     Route::post('/driver/toggle-online', [DriverBiddingController::class, 'toggleOnlineStatus'])->name('api.driver.toggleOnline');
 

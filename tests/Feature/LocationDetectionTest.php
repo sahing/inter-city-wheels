@@ -126,10 +126,15 @@ class LocationDetectionTest extends TestCase
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('id="btn-detect-pickup-gps"', false)
-            ->assertSee('id="btn-detect-pickup-network"', false)
-            ->assertSee("detectActiveBookingLocation('gps')", false)
-            ->assertSee("detectActiveBookingLocation('network')", false);
+            ->assertSee('id="btn-detect-pickup-auto"', false)
+            ->assertSee("detectActiveBookingLocation('auto')", false)
+            ->assertSee('Detect Current Location (GPS / Network)')
+            ->assertDontSee('id="btn-detect-pickup-gps"', false)
+            ->assertDontSee('id="btn-detect-pickup-network"', false);
+
+        $jsContent = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString("detectInitialLocation('\${inputId}', 'auto', event)", $jsContent);
+        $this->assertStringContainsString('Detect Current Location (GPS / Network)', $jsContent);
     }
 
     public function test_booking_page_exposes_map_locator_with_eye_toggle_and_calculates_pinned_route_km(): void

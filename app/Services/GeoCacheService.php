@@ -199,10 +199,11 @@ class GeoCacheService
         $ttlDays = ($ttlRaw !== null && $ttlRaw !== '' && is_numeric($ttlRaw))
             ? max(0, (int) $ttlRaw)
             : (int) config('services.osm.place_ttl_days', 90);
-        $key = self::placeKey($query);
+        $storageQuery = trim((string) ($place['storage_key'] ?? $query));
+        $key = self::placeKey($storageQuery !== '' ? $storageQuery : $query);
 
         $values = [
-            'query' => mb_substr($query, 0, 255),
+            'query' => mb_substr(trim((string) ($place['query'] ?? $query)), 0, 255),
             'name' => mb_substr((string) $place['name'], 0, 255),
             'state' => self::trimmed($place['state'] ?? null),
             'latitude' => round((float) $place['lat'], 7),
@@ -259,6 +260,17 @@ class GeoCacheService
 
         try {
             $rows = GeoPlaceCache::query()
+                ->select([
+                    'id',
+                    'name',
+                    'state',
+                    'latitude',
+                    'longitude',
+                    'display_name',
+                    'source_provider',
+                    'is_beyond_region',
+                    'approval_status',
+                ])
                 ->whereRaw("LOWER(query) NOT LIKE 'reverse:%'")
                 ->where(function ($q) use ($lower) {
                     $q->whereRaw('LOWER(name) LIKE ?', ["%{$lower}%"])
@@ -270,7 +282,7 @@ class GeoCacheService
                 })
                 ->orderByDesc('hits')
                 ->orderBy('name')
-                ->limit($limit * 2)
+                ->limit(min(15, $limit + 3))
                 ->get();
         } catch (\Throwable $e) {
             $this->fail($e);
@@ -286,7 +298,11 @@ class GeoCacheService
                 continue;
             }
 
-            $dedupeKey = mb_strtolower(trim((string) $row->name));
+            $cityContext = self::extractCityContext((string) $row->name, $row->state, $row->display_name);
+            $coordSig = round((float) $row->latitude, 2).','.round((float) $row->longitude, 2);
+            $dedupeKey = mb_strtolower(trim((string) $row->name))
+                .'|'.mb_strtolower((string) ($cityContext ?? ''))
+                .'|'.$coordSig;
             if (isset($seen[$dedupeKey])) {
                 continue;
             }
@@ -300,6 +316,7 @@ class GeoCacheService
                 'lat' => (float) $row->latitude,
                 'lng' => (float) $row->longitude,
                 'name' => (string) $row->name,
+                'city' => $cityContext,
                 'state' => $row->state,
                 'display_name' => $row->display_name,
                 'source_provider' => $row->source_provider ?? null,
@@ -314,6 +331,76 @@ class GeoCacheService
         }
 
         return $results;
+    }
+
+    /**
+     * Format a secondary city / sub-district / district hierarchy label from raw candidates.
+     *
+     * @param  array<int, ?string>  $candidates
+     */
+    public static function formatCityParts(array $candidates, ?string $name, ?string $state): ?string
+    {
+        $skip = [];
+        foreach ([$name, $state, 'India', 'IN'] as $exclude) {
+            $clean = mb_strtolower(trim((string) preg_replace('/\([^)]*\)/', '', (string) $exclude)));
+            if ($clean !== '') {
+                $skip[$clean] = true;
+            }
+            $exact = mb_strtolower(trim((string) $exclude));
+            if ($exact !== '') {
+                $skip[$exact] = true;
+            }
+        }
+
+        $parts = [];
+        $seen = [];
+
+        foreach ($candidates as $raw) {
+            $item = trim((string) $raw);
+            if ($item === '') {
+                continue;
+            }
+            // Strip trailing postal codes (e.g. "West Bengal 742123" or "742123")
+            $item = trim((string) preg_replace('/\s*\b\d{5,6}\b$/u', '', $item));
+            // Strip redundant trailing "District" word for compact dropdown labels
+            $item = trim((string) preg_replace('/\s+district$/i', '', $item));
+            if ($item === '' || preg_match('/^\d+$/', $item)) {
+                continue;
+            }
+
+            $lower = mb_strtolower($item);
+            if (isset($skip[$lower]) || isset($seen[$lower])) {
+                continue;
+            }
+
+            // Also avoid repeating something already inside the parenthetical state label e.g. "West Bengal (Murshidabad)"
+            $stateLower = mb_strtolower((string) $state);
+            if ($stateLower !== '' && str_contains($stateLower, $lower)) {
+                continue;
+            }
+
+            $seen[$lower] = true;
+            $parts[] = $item;
+
+            if (count($parts) >= 2) {
+                break;
+            }
+        }
+
+        return $parts !== [] ? implode(', ', $parts) : null;
+    }
+
+    /**
+     * Extract a clean secondary city/district label from a full geocoder display_name.
+     */
+    public static function extractCityContext(?string $name, ?string $state, ?string $displayName): ?string
+    {
+        $display = trim((string) $displayName);
+        if ($display === '') {
+            return null;
+        }
+
+        return self::formatCityParts(explode(',', $display), $name, $state);
     }
 
     /**

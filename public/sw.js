@@ -3,13 +3,12 @@
  * Provides offline caching, background sync, and push-notification support.
  */
 
-const CACHE_VERSION = 'icw-v4';
+const CACHE_VERSION = 'icw-v5';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 
-// Core assets that must be available offline
+// Core assets that must be available offline (never precache role-rendered HTML like '/')
 const STATIC_ASSETS = [
-  '/',
   '/css/styles.css',
   '/js/app.js',
   '/js/qrcode.js',
@@ -86,22 +85,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For navigation requests, use Network-First strategy
+  // For navigation requests, always use live network HTML so role dashboards (admin/driver/customer) never serve stale cached views
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          // Cache a copy of the page for offline use
-          const clone = response.clone();
-          caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, clone));
-          return response;
-        })
-        .catch(() => {
-          // Try to serve from cache, otherwise show offline page
-          return caches.match(request).then(
-            (cached) => cached || caches.match('/offline.html')
-          );
-        })
+      fetch(request).catch(() => caches.match('/offline.html'))
     );
     return;
   }

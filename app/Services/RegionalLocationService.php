@@ -167,8 +167,9 @@ class RegionalLocationService
     /**
      * Search both registered database locations and comprehensive regional locations.
      */
-    public static function search(string $query, bool $allowGeocoding = true): array
+    public static function search(string $query, bool $allowGeocoding = true, int $limit = 10): array
     {
+        $limit = max(1, min(20, $limit));
         $q = trim($query);
         $cleanQ = trim(explode(',', $q)[0]);
         $lowerQ = strtolower($cleanQ);
@@ -177,7 +178,9 @@ class RegionalLocationService
         $seenKeys = [];
 
         // 1. Fetch active registered ServiceLocations from Database
-        $registeredQuery = ServiceLocation::where('is_active', true);
+        $registeredQuery = ServiceLocation::query()
+            ->select(['name', 'state', 'latitude', 'longitude', 'airport_code'])
+            ->where('is_active', true);
         if ($q !== '') {
             $aliases = self::normalizeAliases($cleanQ);
             $registeredQuery->where(function ($sq) use ($cleanQ, $aliases) {
@@ -188,7 +191,7 @@ class RegionalLocationService
                 }
             });
         }
-        $registeredLocs = $registeredQuery->orderBy('name')->get();
+        $registeredLocs = $registeredQuery->orderBy('name')->limit($limit)->get();
 
         foreach ($registeredLocs as $loc) {
             $key = strtolower(trim($loc->name));
@@ -209,6 +212,10 @@ class RegionalLocationService
 
         // 2. Search Curated Regional Catalog
         foreach (self::$regionalCatalog as $catKey => $item) {
+            if (count($results) >= $limit) {
+                break;
+            }
+
             $itemNameLower = strtolower($item['name']);
             $itemStateLower = strtolower($item['state']);
 
@@ -253,32 +260,51 @@ class RegionalLocationService
             }
         }
 
-            // 3. Durable GeoPlaceCache (previously discovered Map API cities)
+        // 3. Durable GeoPlaceCache (previously discovered Map API cities)
         if (strlen($cleanQ) >= 2) {
-            $cachedPlaces = app(GeoCacheService::class)->searchPlaces($cleanQ, 5);
-            foreach ($cachedPlaces as $cp) {
-                $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($cp['name']));
-                if (! isset($seenKeys[$lookupKey])) {
-                    $seenKeys[$lookupKey] = true;
-                    $providerObj = app(\App\Services\Maps\MapGateway::class)->providerForEngine($cp['source_provider'] ?? 'osm');
-                    $badge = $providerObj ? $providerObj->badgeLabel() : 'OpenStreetMap';
-                    $results[] = [
+            if (count($results) < $limit) {
+                $placeLimit = max(1, min(6, $limit - count($results)));
+                $cachedPlaces = app(GeoCacheService::class)->searchPlaces($cleanQ, $placeLimit);
+                $gateway = $cachedPlaces !== [] ? app(\App\Services\Maps\MapGateway::class) : null;
+
+                foreach ($cachedPlaces as $cp) {
+                    if (count($results) >= $limit) {
+                        break;
+                    }
+
+                    $cityContext = $cp['city'] ?? GeoCacheService::extractCityContext(
+                        (string) $cp['name'],
+                        $cp['state'] ?? null,
+                        $cp['display_name'] ?? null
+                    );
+                    $providerObj = $gateway?->providerForEngine($cp['source_provider'] ?? 'osm');
+
+                    $candidate = [
                         'name' => $cp['name'],
+                        'city' => $cityContext,
                         'state' => $cp['state'] ?? 'India',
                         'latitude' => (float) $cp['lat'],
                         'longitude' => (float) $cp['lng'],
                         'airport_code' => null,
                         'is_registered' => false,
-                        'badge' => $badge,
+                        'badge' => $providerObj ? $providerObj->badgeLabel() : 'OpenStreetMap',
                         'type' => 'geocoded',
                         'cached' => true,
                         'beyond_region' => (bool) ($cp['is_beyond_region'] ?? ! self::isWithinServiceRegion((float) $cp['lat'], (float) $cp['lng'], $cp['name'])),
-                        'display_name' => $cp['display_name'] ?? null,
                     ];
+                    if (($cityContext === null || $cityContext === '') && ! empty($cp['display_name'])) {
+                        $candidate['display_name'] = $cp['display_name'];
+                    }
+
+                    if (! self::isDuplicatePlaceResult($candidate, $results)) {
+                        $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($candidate['name']));
+                        $seenKeys[$lookupKey] = true;
+                        $results[] = $candidate;
+                    }
                 }
             }
 
-            // Check if there is already an exact/prefix match before calling live Nominatim
+            // Check if there is already an exact/prefix match before calling live geocoder
             $hasExact = false;
             foreach ($results as $r) {
                 if (strtolower($r['name']) === $lowerQ || str_starts_with(strtolower($r['name']), $lowerQ)) {
@@ -287,12 +313,15 @@ class RegionalLocationService
                 }
             }
 
-            // Also attempt fast Nominatim lookup if not yet in registered, regional, or city list cache
-            if ($allowGeocoding && ! $hasExact && count($results) < 3) {
-                $geoResults = self::geocodeNominatim($cleanQ);
+            // Also attempt fast live geocoder lookup if not yet in registered, regional, or city list cache
+            if ($allowGeocoding && ! $hasExact && count($results) < min(3, $limit)) {
+                $geoResults = self::geocodeNominatim($cleanQ, max(1, min(6, $limit - count($results))));
                 foreach ($geoResults as $geo) {
-                    $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($geo['name']));
-                    if (! isset($seenKeys[$lookupKey])) {
+                    if (count($results) >= $limit) {
+                        break;
+                    }
+                    if (! self::isDuplicatePlaceResult($geo, $results)) {
+                        $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($geo['name']));
                         $seenKeys[$lookupKey] = true;
                         $results[] = $geo;
                         if (strtolower($geo['name']) === $lowerQ || str_starts_with(strtolower($geo['name']), $lowerQ)) {
@@ -329,6 +358,9 @@ class RegionalLocationService
                     $custom['needs_geocode'] = true;
                 }
 
+                if (count($results) >= $limit) {
+                    $results = array_slice($results, 0, max(0, $limit - 1));
+                }
                 $results[] = $custom;
             }
         }
@@ -451,7 +483,7 @@ class RegionalLocationService
      * Returns no results when external providers are disabled or unreachable:
      * the curated catalogue and the registered locations remain the offline answer.
      */
-    protected static function geocodeNominatim(string $query): array
+    protected static function geocodeNominatim(string $query, int $limit = 6): array
     {
         $gateway = app(\App\Services\Maps\MapGateway::class);
 
@@ -461,14 +493,20 @@ class RegionalLocationService
 
         $items = [];
 
-        foreach ($gateway->search($query, 3) as $place) {
+        foreach ($gateway->search($query, max(1, min(6, $limit))) as $place) {
             $lat = (float) $place['latitude'];
             $lng = (float) $place['longitude'];
             $providerObj = $gateway->providerForEngine($place['source'] ?? null);
             $badge = (string) ($place['badge'] ?? ($providerObj ? $providerObj->badgeLabel() : 'OpenStreetMap'));
+            $city = $place['city'] ?? GeoCacheService::extractCityContext(
+                (string) $place['name'],
+                $place['state'] ?? null,
+                $place['display_name'] ?? null
+            );
 
-            $items[] = [
+            $item = [
                 'name' => $place['name'],
+                'city' => $city,
                 'state' => $place['state'] ?? 'India',
                 'latitude' => $lat,
                 'longitude' => $lng,
@@ -478,11 +516,66 @@ class RegionalLocationService
                 'type' => 'geocoded',
                 'cached' => (bool) ($place['cached'] ?? false),
                 'beyond_region' => ! self::isWithinServiceRegion($lat, $lng, (string) $place['name']),
-                'display_name' => $place['display_name'] ?? null,
             ];
+            if (($city === null || $city === '') && ! empty($place['display_name'])) {
+                $item['display_name'] = $place['display_name'];
+            }
+            $items[] = $item;
         }
 
         return $items;
+    }
+
+    /**
+     * Check whether a candidate place duplicates an existing entry in the search list.
+     * Preserves distinct locations sharing the same name when their city/block or coordinates differ.
+     *
+     * @param  array<string, mixed>  $candidate
+     * @param  array<int, array<string, mixed>>  $existingList
+     */
+    protected static function isDuplicatePlaceResult(array $candidate, array $existingList): bool
+    {
+        $candSlug = preg_replace('/[^a-z0-9]/', '', strtolower((string) ($candidate['name'] ?? '')));
+        if ($candSlug === '') {
+            return false;
+        }
+
+        $candCity = strtolower(trim((string) ($candidate['city'] ?? '')));
+        $candLat = isset($candidate['latitude']) ? (float) $candidate['latitude'] : null;
+        $candLng = isset($candidate['longitude']) ? (float) $candidate['longitude'] : null;
+
+        foreach ($existingList as $existing) {
+            $exSlug = preg_replace('/[^a-z0-9]/', '', strtolower((string) ($existing['name'] ?? '')));
+            if ($exSlug !== $candSlug) {
+                continue;
+            }
+
+            $exType = (string) ($existing['type'] ?? '');
+            $exLat = isset($existing['latitude']) ? (float) $existing['latitude'] : null;
+            $exLng = isset($existing['longitude']) ? (float) $existing['longitude'] : null;
+
+            if (in_array($exType, ['registered', 'regional'], true)) {
+                if ($candCity === '') {
+                    return true;
+                }
+                if ($candLat !== null && $candLng !== null && $exLat !== null && $exLng !== null
+                    && abs($candLat - $exLat) <= 0.15 && abs($candLng - $exLng) <= 0.15) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            $exCity = strtolower(trim((string) ($existing['city'] ?? '')));
+            $coordsNear = $candLat !== null && $candLng !== null && $exLat !== null && $exLng !== null
+                && abs($candLat - $exLat) <= 0.02 && abs($candLng - $exLng) <= 0.02;
+
+            if ($candCity === $exCity && ($coordsNear || $candLat === null || $exLat === null)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -740,4 +740,91 @@ class ModularMapProvidersAndLogsTest extends TestCase
 
         $this->assertCount(3, $routeRes->json('route.geometry') ?? []);
     }
+
+    public function test_multiple_same_named_places_return_distinct_city_context_and_persist(): void
+    {
+        config([
+            'services.maps.primary_provider' => 'mapbox',
+            'services.maps.fallback_provider' => 'none',
+            'services.mapbox.enabled' => true,
+            'services.mapbox.access_token' => 'pk.test_mapbox_multi_123',
+            'services.osm.enabled' => false,
+        ]);
+
+        Http::fake([
+            'api.mapbox.com/geocoding/v5/mapbox.places/*' => Http::response([
+                'features' => [
+                    [
+                        'text' => 'Kantanagar',
+                        'place_name' => 'Kantanagar, Sagardighi, Murshidabad, West Bengal, India',
+                        'center' => [88.1384, 24.3878],
+                        'place_type' => ['locality'],
+                        'context' => [
+                            ['id' => 'locality.1', 'text' => 'Sagardighi'],
+                            ['id' => 'district.1', 'text' => 'Murshidabad'],
+                            ['id' => 'region.1', 'text' => 'West Bengal'],
+                        ],
+                    ],
+                    [
+                        'text' => 'Kantanagar',
+                        'place_name' => 'Kantanagar, Bhagawangola, Murshidabad, West Bengal, India',
+                        'center' => [88.3120, 24.3310],
+                        'place_type' => ['locality'],
+                        'context' => [
+                            ['id' => 'locality.2', 'text' => 'Bhagawangola'],
+                            ['id' => 'district.2', 'text' => 'Murshidabad'],
+                            ['id' => 'region.2', 'text' => 'West Bengal'],
+                        ],
+                    ],
+                    [
+                        'text' => 'Kantanagar',
+                        'place_name' => 'Kantanagar, Hariharpara, Murshidabad, West Bengal, India',
+                        'center' => [88.4200, 24.0850],
+                        'place_type' => ['locality'],
+                        'context' => [
+                            ['id' => 'locality.3', 'text' => 'Hariharpara'],
+                            ['id' => 'district.3', 'text' => 'Murshidabad'],
+                            ['id' => 'region.3', 'text' => 'West Bengal'],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $first = $this->getJson('/api/locations/search?q=Kantanagar')->assertOk();
+        $matches = collect($first->json('locations'))
+            ->filter(fn (array $loc): bool => ($loc['name'] ?? '') === 'Kantanagar')
+            ->values();
+
+        $this->assertCount(3, $matches);
+        $this->assertEquals([
+            'Sagardighi, Murshidabad',
+            'Bhagawangola, Murshidabad',
+            'Hariharpara, Murshidabad',
+        ], $matches->pluck('city')->all());
+        $this->assertEquals([
+            'West Bengal',
+            'West Bengal',
+            'West Bengal',
+        ], $matches->pluck('state')->all());
+
+        // Clear volatile cache and confirm all 3 come back from durable DB cache with 0 extra HTTP calls.
+        Cache::flush();
+        $second = $this->getJson('/api/locations/search?q=Kantanagar')->assertOk();
+        $cachedMatches = collect($second->json('locations'))
+            ->filter(fn (array $loc): bool => ($loc['name'] ?? '') === 'Kantanagar')
+            ->values();
+
+        $this->assertCount(3, $cachedMatches);
+        $this->assertEquals([
+            'Sagardighi, Murshidabad',
+            'Bhagawangola, Murshidabad',
+            'Hariharpara, Murshidabad',
+        ], $cachedMatches->pluck('city')->all());
+        Http::assertSentCount(1);
+
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('function resolvePickerCityContext', $js);
+        $this->assertStringContainsString('city-picker-item-city', $js);
+    }
 }

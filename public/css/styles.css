@@ -5462,7 +5462,8 @@ label:has(> .visually-hidden:focus-visible) {
   flex-wrap: wrap;
 }
 
-.avatar-pill-opt {
+.avatar-pill-opt,
+.avatar-option {
   font-size: 22px;
   width: 44px;
   height: 44px;
@@ -5474,17 +5475,76 @@ label:has(> .visually-hidden:focus-visible) {
   background: #f8fafc;
   cursor: pointer;
   transition: all 0.15s ease;
+  padding: 0;
 }
 
-.avatar-pill-opt:hover {
+.avatar-pill-opt:hover,
+.avatar-option:hover {
   background: #f1f5f9;
   transform: scale(1.08);
 }
 
-.avatar-pill-opt.active {
+.avatar-pill-opt.active,
+.avatar-option.active {
   border-color: var(--primary, #0284c7);
   background: #e0f2fe;
   box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.2);
+}
+
+.driver-photo-upload-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.driver-photo-preview-circle {
+  width: 68px;
+  height: 68px;
+  min-width: 68px;
+  border-radius: 50%;
+  border: 2px solid var(--primary, #d49b4c);
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.admin-driver-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #bbf7d0;
+  flex-wrap: wrap;
+}
+
+.admin-driver-photo-thumb {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  border-radius: 10px;
+  border: 2px solid #86efac;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.admin-driver-photo-thumb img.avatar-img {
+  border-radius: 8px;
 }
 
 /* Compact Driver Item Card & Details Button */
@@ -8445,7 +8505,7 @@ dialog.driver-auction-sheet-dialog::backdrop {
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  min-width: min(280px, 85vw);
+  min-width: min(360px, 92vw);
   max-height: 280px;
   overflow-y: auto;
   background: #ffffff;
@@ -8487,21 +8547,23 @@ dialog.driver-auction-sheet-dialog::backdrop {
   gap: 8px;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .city-picker-item-main>div {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .city-picker-item-name {
   font-weight: 700;
   color: #0f172a;
+}
+
+.city-picker-item-city {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
 }
 
 .city-picker-item-state {
