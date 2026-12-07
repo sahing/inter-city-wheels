@@ -8701,16 +8701,44 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                     </ul>
                 </div>
 
-                <!-- Driver & Platform Partners -->
+                <!-- Driver & Platform Partners (Role-Aware Portal & Login Actions) -->
                 <div>
                     <div style="font-weight:700; color:#ffffff; font-size:13px; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:14px; border-bottom:2px solid var(--primary); display:inline-block; padding-bottom:4px;">
                         Partners &amp; Portals
                     </div>
                     <ul style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
-                        <li><a href="{{ route('driver.portal') }}" id="footer-link-driver-portal" style="color:#94a3b8; text-decoration:none;">Driver Chauffeur Portal</a></li>
-                        <li><a href="javascript:void(0)" onclick="switchTab('bidding')" id="footer-link-auctions" style="color:#94a3b8; text-decoration:none;">Live Driver Bidding Auctions</a></li>
-                        <li><a href="{{ route('admin.portal') }}" id="footer-link-admin-portal" style="color:#94a3b8; text-decoration:none;">Operations &amp; Admin Sign In</a></li>
-                        <li><a href="javascript:void(0)" onclick="openLoginModal('customer','signin')" id="footer-link-customer-signin" style="color:#94a3b8; text-decoration:none;">Customer Sign In / Sign Up</a></li>
+                        @if(!$userRole)
+                            <li style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:4px;">
+                                <button type="button" onclick="openLoginModal('customer','signin')" id="footer-btn-customer-login" style="display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:8px; border:1px solid rgba(212,155,76,0.45); background:rgba(212,155,76,0.14); color:#fdfaf5; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit;">
+                                    <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">login</span>
+                                    <span>Customer Login</span>
+                                </button>
+                                <a href="{{ route('driver.portal') }}" id="footer-btn-driver-login" style="display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:8px; border:1px solid rgba(52,211,153,0.4); background:rgba(16,185,129,0.14); color:#ecfdf5; font-size:12px; font-weight:700; text-decoration:none;">
+                                    <span class="material-symbols-outlined" style="font-size:16px; color:#34d399;">local_taxi</span>
+                                    <span>Driver Login</span>
+                                </a>
+                            </li>
+                            <li><a href="{{ route('driver.portal') }}" id="footer-link-driver-portal" style="color:#94a3b8; text-decoration:none;">Driver Chauffeur Portal</a></li>
+                            <li><a href="{{ route('admin.portal') }}" id="footer-link-admin-portal" style="color:#94a3b8; text-decoration:none;">Operations &amp; Admin Sign In</a></li>
+                        @elseif($userRole === 'customer')
+                            <li><a href="javascript:void(0)" onclick="switchTab('my-bookings')" style="color:#f8fafc; font-weight:600; text-decoration:none;">My Trips &amp; Receipts</a></li>
+                            <li><a href="javascript:void(0)" onclick="switchTab('customer-profile')" style="color:#94a3b8; text-decoration:none;">My Profile &amp; Travellers</a></li>
+                            <li>
+                                <a href="{{ route('driver.portal') }}" id="footer-btn-driver-login" style="display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:8px; border:1px solid rgba(52,211,153,0.35); background:rgba(16,185,129,0.12); color:#ecfdf5; font-size:12px; font-weight:600; text-decoration:none; margin-top:2px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px; color:#34d399;">local_taxi</span>
+                                    <span>Driver Login / Partner Portal</span>
+                                </a>
+                            </li>
+                        @elseif($userRole === 'driver')
+                            <li><a href="javascript:void(0)" onclick="switchTab('bidding')" id="footer-link-auctions" style="color:#f8fafc; font-weight:600; text-decoration:none;">Live Driver Bidding Auctions</a></li>
+                            <li><a href="javascript:void(0)" onclick="switchTab('driver-trips')" style="color:#94a3b8; text-decoration:none;">My Assigned Trips</a></li>
+                            <li><a href="javascript:void(0)" onclick="switchTab('driver-wallet')" style="color:#94a3b8; text-decoration:none;">Driver Wallet &amp; Payouts</a></li>
+                            <li><a href="javascript:void(0)" onclick="switchTab('driver-profile')" style="color:#94a3b8; text-decoration:none;">Driver Profile &amp; Fleet</a></li>
+                        @elseif($userRole === 'admin')
+                            <li><a href="javascript:void(0)" onclick="switchTab('admin')" style="color:#f8fafc; font-weight:600; text-decoration:none;">Admin Operations Dashboard</a></li>
+                            <li><a href="javascript:void(0)" onclick="switchTab('bidding')" id="footer-link-auctions" style="color:#94a3b8; text-decoration:none;">Live Driver Bidding Auctions</a></li>
+                            <li><a href="javascript:void(0)" onclick="switchTab('cabs')" style="color:#94a3b8; text-decoration:none;">Customer Booking Preview</a></li>
+                        @endif
                     </ul>
                 </div>
 
@@ -8817,6 +8845,19 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                         <span class="material-symbols-outlined">person</span>
                         <span>Profile</span>
                     </button>
+                @else
+                    <button type="button" class="mobile-dock-btn {{ $defaultTab === 'my-bookings' ? 'active' : '' }}" data-target="my-bookings">
+                        <span class="material-symbols-outlined">confirmation_number</span>
+                        <span>My Trips</span>
+                    </button>
+                    <button type="button" class="mobile-dock-btn" id="mobile-dock-btn-login" onclick="openLoginModal('customer','signin')">
+                        <span class="material-symbols-outlined">login</span>
+                        <span>Login</span>
+                    </button>
+                    <a href="{{ route('driver.portal') }}" class="mobile-dock-btn" id="mobile-dock-btn-driver-login">
+                        <span class="material-symbols-outlined">local_taxi</span>
+                        <span>Driver Login</span>
+                    </a>
                 @endif
             @elseif($userRole === 'driver')
                 <button type="button" class="mobile-dock-btn {{ $defaultTab === 'bidding' ? 'active' : '' }}" data-target="bidding" aria-current="{{ $defaultTab === 'bidding' ? 'page' : 'false' }}">

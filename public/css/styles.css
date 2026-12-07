@@ -172,10 +172,20 @@ h4,
 }
 
 /* ================= Keyframe Animations ================= */
+@keyframes fadeInSmooth {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(6px);
   }
 
   to {
@@ -235,23 +245,33 @@ h4,
 
 /* On-load Stagger Utility Classes */
 .animate-load {
-  animation: fadeInUp 0.4s var(--transition-normal) both;
+  animation: fadeInUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .stagger-1 {
-  animation-delay: 0.05s;
+  animation-delay: 0.03s;
 }
 
 .stagger-2 {
-  animation-delay: 0.12s;
+  animation-delay: 0.06s;
 }
 
 .stagger-3 {
-  animation-delay: 0.2s;
+  animation-delay: 0.09s;
 }
 
 .stagger-4 {
-  animation-delay: 0.28s;
+  animation-delay: 0.12s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-load,
+  .tab-pane.active,
+  .admin-section.active,
+  .cab-step-content.active {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* ================= Top Announcement Bar ================= */
@@ -622,7 +642,7 @@ h4,
 
 .tab-pane.active {
   display: block;
-  animation: fadeInUp 0.3s var(--transition-normal);
+  animation: fadeInSmooth 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* ================= Hero Banners ================= */
@@ -1255,7 +1275,7 @@ h4,
 
 .cab-step-content.active {
   display: block;
-  animation: fadeInUp 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: fadeInSmooth 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .cab-recap-banner {
@@ -2399,7 +2419,7 @@ h4,
 
 .admin-section.active {
   display: block;
-  animation: fadeInUp 0.25s var(--transition-normal);
+  animation: fadeInSmooth 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Small-Boxes KPI Row */
@@ -3401,6 +3421,7 @@ h4,
     color: #94a3b8;
     font-size: 11px;
     font-weight: 600;
+    text-decoration: none;
     cursor: pointer;
     transition: all var(--transition-fast);
     border-radius: var(--radius-sm);

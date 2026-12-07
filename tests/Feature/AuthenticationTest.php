@@ -163,4 +163,32 @@ class AuthenticationTest extends TestCase
         $this->assertStringContainsString("if (activeRole === 'admin' || activeRole === 'driver')", $js);
         $this->assertStringContainsString("buildSameOriginAuthUrl(data.redirect_url, data.target_tab)", $js);
     }
+
+    public function test_bottom_dock_and_footer_show_role_relevant_login_buttons_and_smooth_css(): void
+    {
+        $guestPage = $this->get('/');
+        $guestPage->assertOk()
+            ->assertSee('id="mobile-dock-btn-login"', false)
+            ->assertSee('id="mobile-dock-btn-driver-login"', false)
+            ->assertSee('id="footer-btn-customer-login"', false)
+            ->assertSee('id="footer-btn-driver-login"', false);
+
+        $customer = User::where('role', 'customer')->firstOrFail();
+        $this->actingAs($customer)->get('/')
+            ->assertOk()
+            ->assertDontSee('id="mobile-dock-btn-login"', false)
+            ->assertDontSee('id="footer-btn-customer-login"', false)
+            ->assertSee('id="footer-btn-driver-login"', false);
+
+        $driver = User::where('role', 'driver')->firstOrFail();
+        $this->actingAs($driver)->get('/')
+            ->assertOk()
+            ->assertDontSee('id="mobile-dock-btn-login"', false)
+            ->assertDontSee('id="mobile-dock-btn-driver-login"', false)
+            ->assertDontSee('id="footer-btn-driver-login"', false);
+
+        $css = file_get_contents(public_path('css/styles.css')) ?: '';
+        $this->assertStringContainsString('@keyframes fadeInSmooth', $css);
+        $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);
+    }
 }
