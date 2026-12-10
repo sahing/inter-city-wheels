@@ -3775,6 +3775,34 @@ h4,
   margin-top: 2px;
 }
 
+.admin-pickup-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-pickup-time-pill .material-symbols-outlined {
+  font-size: 13px;
+}
+
+.admin-pickup-time-pill.is-unscheduled {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #64748b;
+  font-weight: 600;
+}
+
 .truncate-subtext {
   max-width: 180px;
   white-space: nowrap;
@@ -12827,23 +12855,63 @@ td[data-booking-part].notif-part-highlight {
   z-index: 1;
 }
 
+.portal-auth-dialog {
+  max-width: 480px !important;
+  transition: max-width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.portal-auth-dialog.portal-mode-signup {
+  max-width: 560px !important;
+}
+
+.portal-auth-dialog.portal-auth-driver {
+  max-width: 540px !important;
+}
+
+.portal-auth-dialog.portal-auth-driver.portal-mode-signup {
+  max-width: 740px !important;
+}
+
+.portal-auth-dialog.portal-auth-driver .auth-modal-header {
+  padding: 18px 26px !important;
+}
+
+.portal-auth-dialog.portal-auth-driver .auth-modal-body {
+  padding: 22px 26px 20px !important;
+}
+
 .portal-contact-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .portal-vehicle-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
-@media (max-width: 360px) {
+.portal-auth-driver .portal-vehicle-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 680px) {
+  .portal-auth-driver .portal-vehicle-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .portal-auth-dialog.portal-auth-driver .auth-modal-header,
+  .portal-auth-dialog.portal-auth-driver .auth-modal-body {
+    padding: 16px 16px !important;
+  }
 
   .portal-contact-grid,
-  .portal-vehicle-grid {
+  .portal-vehicle-grid,
+  .portal-auth-driver .portal-vehicle-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -13768,4 +13836,64 @@ dialog.trip-mod-dialog::backdrop {
     right: 0;
     min-width: 160px;
   }
+}
+
+/* DD/MM/YYYY date input overlay paired with native calendar picker */
+.icw-date-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.icw-date-dmy-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #0f172a;
+  letter-spacing: 0.2px;
+  padding: 0;
+}
+
+.icw-date-dmy-input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.icw-date-wrap-control {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+}
+
+.icw-date-wrap-control .icw-date-dmy-input {
+  font-size: 13.5px;
+}
+
+.icw-native-date-trigger {
+  position: absolute !important;
+  right: 0 !important;
+  top: 0 !important;
+  width: 34px !important;
+  height: 100% !important;
+  opacity: 0 !important;
+  cursor: pointer !important;
+  z-index: 2;
+  border: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.icw-date-cal-icon {
+  color: #20A9D2;
+  font-size: 19px;
+  pointer-events: none;
+  user-select: none;
+  flex-shrink: 0;
 }

@@ -795,6 +795,15 @@ class PlatformSetting extends Model
             'mapbox_enabled' => config('services.mapbox.enabled', false) ? '1' : '0',
             'mapbox_profile' => (string) (config('services.mapbox.profile', 'driving') ?: 'driving'),
             'google_maps_enabled' => config('services.google_maps.enabled', false) ? '1' : '0',
+            'map_geofence_enabled' => '0',
+            'map_geofence_mode' => 'either_in_region',
+            'map_geofence_label' => 'West Bengal',
+            'map_geofence_min_lat' => '21.40',
+            'map_geofence_max_lat' => '27.35',
+            'map_geofence_min_lng' => '85.80',
+            'map_geofence_max_lng' => '89.90',
+            'map_geofence_proximity_lat' => '23.50',
+            'map_geofence_proximity_lng' => '88.25',
         ];
     }
 

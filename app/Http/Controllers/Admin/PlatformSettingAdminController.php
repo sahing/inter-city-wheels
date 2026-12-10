@@ -1016,6 +1016,15 @@ class PlatformSettingAdminController extends Controller
             'google_maps_enabled' => 'nullable|boolean',
             'google_maps_api_key' => 'nullable|string|max:500',
             'clear_google_maps_api_key' => 'nullable|boolean',
+            'map_geofence_enabled' => 'nullable|boolean',
+            'map_geofence_mode' => 'nullable|string|in:either_in_region,both_in_region',
+            'map_geofence_label' => 'nullable|string|max:80',
+            'map_geofence_min_lat' => 'nullable|numeric|between:-90,90',
+            'map_geofence_max_lat' => 'nullable|numeric|between:-90,90',
+            'map_geofence_min_lng' => 'nullable|numeric|between:-180,180',
+            'map_geofence_max_lng' => 'nullable|numeric|between:-180,180',
+            'map_geofence_proximity_lat' => 'nullable|numeric|between:-90,90',
+            'map_geofence_proximity_lng' => 'nullable|numeric|between:-180,180',
         ]);
 
         PlatformSetting::set('map_primary_provider', $validated['map_primary_provider']);
@@ -1041,6 +1050,25 @@ class PlatformSettingAdminController extends Controller
         PlatformSetting::set('mapbox_enabled', $request->boolean('mapbox_enabled', false) ? '1' : '0');
         PlatformSetting::set('mapbox_profile', (string) ($validated['mapbox_profile'] ?? 'driving'));
         PlatformSetting::set('google_maps_enabled', $request->boolean('google_maps_enabled', false) ? '1' : '0');
+        PlatformSetting::set('map_geofence_enabled', $request->boolean('map_geofence_enabled', false) ? '1' : '0');
+        if (! empty($validated['map_geofence_mode'])) {
+            PlatformSetting::set('map_geofence_mode', $validated['map_geofence_mode']);
+        }
+        if (array_key_exists('map_geofence_label', $validated) && trim((string) $validated['map_geofence_label']) !== '') {
+            PlatformSetting::set('map_geofence_label', trim((string) $validated['map_geofence_label']));
+        }
+        foreach ([
+            'map_geofence_min_lat',
+            'map_geofence_max_lat',
+            'map_geofence_min_lng',
+            'map_geofence_max_lng',
+            'map_geofence_proximity_lat',
+            'map_geofence_proximity_lng',
+        ] as $gfKey) {
+            if (isset($validated[$gfKey])) {
+                PlatformSetting::set($gfKey, (string) $validated[$gfKey]);
+            }
+        }
 
         $poolMgr = new ApiKeyPoolManager;
 

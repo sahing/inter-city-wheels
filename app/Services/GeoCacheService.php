@@ -258,8 +258,11 @@ class GeoCacheService
         $lower = mb_strtolower($clean);
         $limit = max(1, min(15, $limit));
 
+        $strictGeofence = RegionalLocationService::isGeofenceSearchStrict();
+        $gf = $strictGeofence ? RegionalLocationService::geofenceConfig() : null;
+
         try {
-            $rows = GeoPlaceCache::query()
+            $dbQuery = GeoPlaceCache::query()
                 ->select([
                     'id',
                     'name',
@@ -279,7 +282,14 @@ class GeoCacheService
                 ->where(function ($q) {
                     $q->whereNull('expires_at')
                         ->orWhere('expires_at', '>', now());
-                })
+                });
+
+            if ($gf !== null) {
+                $dbQuery->whereBetween('latitude', [$gf['min_lat'], $gf['max_lat']])
+                    ->whereBetween('longitude', [$gf['min_lng'], $gf['max_lng']]);
+            }
+
+            $rows = $dbQuery
                 ->orderByDesc('hits')
                 ->orderBy('name')
                 ->limit(min(15, $limit + 3))

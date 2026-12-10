@@ -57,6 +57,19 @@ class MapGateway
         }
     }
 
+    /**
+     * Shared Guzzle/cURL options for outbound map & geolocation HTTP calls.
+     * Forces IPv4 DNS resolution on environments where dual-stack AAAA lookups stall.
+     *
+     * @return array<string, mixed>
+     */
+    public static function httpClientOptions(): array
+    {
+        return defined('CURL_IPRESOLVE_V4')
+            ? ['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]]
+            : [];
+    }
+
     public function registerProvider(MapProviderInterface $provider): void
     {
         $this->providers[$provider->key()] = $provider;
@@ -212,10 +225,21 @@ class MapGateway
 
         $limit = max(1, min(10, $limit));
         $lowerQuery = mb_strtolower(trim(explode(',', $query)[0]));
+        $strictGeofence = RegionalLocationService::isGeofenceSearchStrict();
+        $geofenceCfg = RegionalLocationService::geofenceConfig();
+        $geofenceKeyPart = $strictGeofence
+            ? sprintf('gf:%s,%s,%s,%s', $geofenceCfg['min_lat'], $geofenceCfg['max_lat'], $geofenceCfg['min_lng'], $geofenceCfg['max_lng'])
+            : 'gf:off';
 
         // 1. Durable DB city cache first (zero external API cost).
         if ($this->dbCacheEnabled()) {
             $stored = $this->geoCache->searchPlaces($query, $limit);
+            if ($strictGeofence) {
+                $stored = array_values(array_filter(
+                    $stored,
+                    static fn (array $row): bool => RegionalLocationService::isInsideGeofence((float) $row['lat'], (float) $row['lng'])
+                ));
+            }
             $hasDirectDbMatch = collect($stored)->contains(function (array $row) use ($lowerQuery): bool {
                 $nameLower = mb_strtolower(trim((string) $row['name']));
 
@@ -266,9 +290,9 @@ class MapGateway
             return [];
         }
 
-        // 3. Volatile HTTP cache (same active chain).
+        // 3. Volatile HTTP cache (same active chain + geofence scope).
         $chain = $this->configuredChain();
-        $cacheKey = 'maps:search:v2:'.md5(mb_strtolower($query).'|'.$limit.'|'.implode(',', $chain));
+        $cacheKey = 'maps:search:v3:'.md5(mb_strtolower($query).'|'.$limit.'|'.implode(',', $chain).'|'.$geofenceKeyPart);
         try {
             $cached = Cache::get($cacheKey);
             if (is_array($cached) && $cached !== []) {
@@ -341,12 +365,28 @@ class MapGateway
             return [];
         }
 
+        $hadRawMatch = collect($fresh)->contains(function (array $place) use ($lowerQuery): bool {
+            $name = mb_strtolower(trim((string) ($place['name'] ?? '')));
+
+            return $name === $lowerQuery || str_starts_with($name, $lowerQuery);
+        });
+
+        if ($strictGeofence && $fresh !== []) {
+            $fresh = array_values(array_filter(
+                $fresh,
+                static fn (array $place): bool => RegionalLocationService::isInsideGeofence(
+                    isset($place['latitude']) ? (float) $place['latitude'] : null,
+                    isset($place['longitude']) ? (float) $place['longitude'] : null
+                )
+            ));
+        }
+
         $hasDirectMatch = collect($fresh)->contains(function (array $place) use ($lowerQuery): bool {
             $name = mb_strtolower(trim((string) ($place['name'] ?? '')));
 
             return $name === $lowerQuery || str_starts_with($name, $lowerQuery);
         });
-        if (! $hasDirectMatch) {
+        if (! $hasDirectMatch && (! $strictGeofence || ! $hadRawMatch)) {
             $this->locationSearchCache->recordUnresolvedSearch($query, true);
         }
 

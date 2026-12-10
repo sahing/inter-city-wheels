@@ -25,7 +25,7 @@ class LocationAdminController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:80|unique:service_locations,name',
+            'name' => 'required|string|min:3|max:80|unique:service_locations,name',
             'state' => 'required|string|max:80',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
@@ -63,7 +63,7 @@ class LocationAdminController extends Controller
         $location = ServiceLocation::findOrFail($id);
 
         $validated = $request->validate([
-            'name' => 'required|string|max:80|unique:service_locations,name,'.$id,
+            'name' => 'required|string|min:3|max:80|unique:service_locations,name,'.$id,
             'state' => 'required|string|max:80',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
@@ -223,7 +223,7 @@ class LocationAdminController extends Controller
         $discovered = GeoPlaceCache::findOrFail($id);
 
         $validated = $request->validate([
-            'name' => 'nullable|string|max:80',
+            'name' => 'nullable|string|min:3|max:80',
             'state' => 'nullable|string|max:80',
             'airport_code' => 'nullable|string|max:10',
             'is_active' => 'nullable|boolean',

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\DistanceUnresolvable;
+use App\Exceptions\RegionGeofenceViolation;
 use App\Models\AirportHub;
 use App\Models\Booking;
 use App\Models\BookingTypeCarRate;
@@ -119,6 +120,18 @@ class FareCalculatorService
             );
             $effectiveKm = max((int) $package->included_km, $measuredStopsKm);
 
+            $localCoords = $this->endpointCoordsIfKnown($input, 'from', $cleanFrom);
+            if ($localCoords !== null) {
+                $this->assertWithinGeofence(
+                    $cleanFrom,
+                    $cleanTo,
+                    $localCoords['lat'],
+                    $localCoords['lng'],
+                    $localCoords['lat'],
+                    $localCoords['lng']
+                );
+            }
+
             return [
                 'trip_type' => 'local',
                 'from_city' => $cleanFrom,
@@ -159,6 +172,14 @@ class FareCalculatorService
                             (float) $toCoords['lng']
                         );
                         $airportDist = (int) $metrics['distance_km'];
+                        $this->assertWithinGeofence(
+                            $cleanFrom,
+                            $cleanTo,
+                            (float) $fromCoords['lat'],
+                            (float) $fromCoords['lng'],
+                            (float) $toCoords['lat'],
+                            (float) $toCoords['lng']
+                        );
                     }
                 }
             }
@@ -186,6 +207,19 @@ class FareCalculatorService
         $extraStops = $this->normalizeLocalStops($input['local_stops'] ?? []);
 
         if ($route) {
+            $fromRouteCoords = $this->endpointCoordsIfKnown($input, 'from', $cleanFrom);
+            $toRouteCoords = $this->endpointCoordsIfKnown($input, 'to', $cleanTo);
+            if ($fromRouteCoords !== null && $toRouteCoords !== null) {
+                $this->assertWithinGeofence(
+                    $cleanFrom,
+                    $cleanTo,
+                    $fromRouteCoords['lat'],
+                    $fromRouteCoords['lng'],
+                    $toRouteCoords['lat'],
+                    $toRouteCoords['lng']
+                );
+            }
+
             return [
                 'trip_type' => $tripType,
                 'from_city' => $cleanFrom,
@@ -1225,6 +1259,15 @@ class FareCalculatorService
             return null;
         }
 
+        $this->assertWithinGeofence(
+            $from,
+            $to,
+            (float) $fromLat,
+            (float) $fromLng,
+            (float) $toLat,
+            (float) $toLng
+        );
+
         $isGeocodeSource = fn (string $src): bool => str_ends_with($src, '_geocode');
         $source = match (true) {
             $isGeocodeSource($fromSource) && $fromSource === $toSource => $fromSource,
@@ -1302,6 +1345,62 @@ class FareCalculatorService
         }
 
         return [null, null, 'unresolved'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{lat: float, lng: float}|null
+     */
+    private function endpointCoordsIfKnown(array $input, string $prefix, string $name): ?array
+    {
+        $lat = $input[$prefix.'_lat'] ?? null;
+        $lng = $input[$prefix.'_lng'] ?? null;
+        if ($lat !== null && $lng !== null && $lat !== '' && $lng !== '') {
+            return ['lat' => (float) $lat, 'lng' => (float) $lng];
+        }
+
+        $resolved = $name !== '' ? RegionalLocationService::resolveCoordinatesStrict($name) : null;
+
+        return $resolved !== null
+            ? ['lat' => (float) $resolved['lat'], 'lng' => (float) $resolved['lng']]
+            : null;
+    }
+
+    /**
+     * Enforce the configured regional geofence ("either_in_region" or "both_in_region").
+     *
+     * @throws RegionGeofenceViolation
+     */
+    private function assertWithinGeofence(
+        string $from,
+        string $to,
+        float $fromLat,
+        float $fromLng,
+        float $toLat,
+        float $toLng
+    ): void {
+        $cfg = RegionalLocationService::geofenceConfig();
+        if (! $cfg['enabled']) {
+            return;
+        }
+
+        $fromIn = RegionalLocationService::isInsideGeofence($fromLat, $fromLng);
+        $toIn = RegionalLocationService::isInsideGeofence($toLat, $toLng);
+
+        $violated = $cfg['mode'] === 'both_in_region'
+            ? (! $fromIn || ! $toIn)
+            : (! $fromIn && ! $toIn);
+
+        if ($violated) {
+            throw new RegionGeofenceViolation(
+                $from,
+                $to,
+                $cfg['mode'],
+                $cfg['label'],
+                $fromIn,
+                $toIn
+            );
+        }
     }
 
     /**

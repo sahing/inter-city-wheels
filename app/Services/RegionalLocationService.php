@@ -2,10 +2,92 @@
 
 namespace App\Services;
 
+use App\Models\MapApiLog;
+use App\Models\PlatformSetting;
 use App\Models\ServiceLocation;
+use App\Services\Maps\MapApiLogger;
 
 class RegionalLocationService
 {
+    private static bool $searchGeofenceBypass = false;
+
+    /**
+     * Load the configured regional geofence bounding box and policy.
+     *
+     * @return array{
+     *   enabled: bool,
+     *   mode: string,
+     *   label: string,
+     *   min_lat: float,
+     *   max_lat: float,
+     *   min_lng: float,
+     *   max_lng: float,
+     *   proximity_lat: float,
+     *   proximity_lng: float
+     * }
+     */
+    public static function geofenceConfig(): array
+    {
+        $enabled = PlatformSetting::safeGet('map_geofence_enabled', '0') === '1';
+        $modeRaw = strtolower(trim((string) (PlatformSetting::safeGet('map_geofence_mode', 'either_in_region') ?? 'either_in_region')));
+        $mode = in_array($modeRaw, ['either_in_region', 'both_in_region'], true) ? $modeRaw : 'either_in_region';
+        $label = trim((string) (PlatformSetting::safeGet('map_geofence_label', 'West Bengal') ?? 'West Bengal')) ?: 'West Bengal';
+
+        $toFloat = static function (string $key, float $default): float {
+            $raw = PlatformSetting::safeGet($key);
+
+            return ($raw !== null && $raw !== '' && is_numeric($raw)) ? (float) $raw : $default;
+        };
+
+        $minLat = $toFloat('map_geofence_min_lat', 21.40);
+        $maxLat = $toFloat('map_geofence_max_lat', 27.35);
+        $minLng = $toFloat('map_geofence_min_lng', 85.80);
+        $maxLng = $toFloat('map_geofence_max_lng', 89.90);
+
+        if ($minLat > $maxLat) {
+            [$minLat, $maxLat] = [$maxLat, $minLat];
+        }
+        if ($minLng > $maxLng) {
+            [$minLng, $maxLng] = [$maxLng, $minLng];
+        }
+
+        $proxLat = $toFloat('map_geofence_proximity_lat', round(($minLat + $maxLat) / 2, 4));
+        $proxLng = $toFloat('map_geofence_proximity_lng', round(($minLng + $maxLng) / 2, 4));
+
+        return [
+            'enabled' => $enabled,
+            'mode' => $mode,
+            'label' => $label,
+            'min_lat' => $minLat,
+            'max_lat' => $maxLat,
+            'min_lng' => $minLng,
+            'max_lng' => $maxLng,
+            'proximity_lat' => $proxLat,
+            'proximity_lng' => $proxLng,
+        ];
+    }
+
+    public static function isGeofenceSearchStrict(): bool
+    {
+        return self::geofenceConfig()['enabled'] && ! self::$searchGeofenceBypass;
+    }
+
+    public static function isInsideGeofence(?float $lat, ?float $lng): bool
+    {
+        if ($lat === null || $lng === null || ! is_finite($lat) || ! is_finite($lng)) {
+            return false;
+        }
+
+        $cfg = self::geofenceConfig();
+        if (! $cfg['enabled']) {
+            return true;
+        }
+
+        return $lat >= $cfg['min_lat']
+            && $lat <= $cfg['max_lat']
+            && $lng >= $cfg['min_lng']
+            && $lng <= $cfg['max_lng'];
+    }
     /**
      * Common City Aliases dictionary for regional & national cities.
      */
@@ -167,12 +249,14 @@ class RegionalLocationService
     /**
      * Search both registered database locations and comprehensive regional locations.
      */
-    public static function search(string $query, bool $allowGeocoding = true, int $limit = 10): array
+    public static function search(string $query, bool $allowGeocoding = true, int $limit = 10, bool $enforceGeofence = true): array
     {
         $limit = max(1, min(20, $limit));
         $q = trim($query);
         $cleanQ = trim(explode(',', $q)[0]);
         $lowerQ = strtolower($cleanQ);
+        $geofenceCfg = self::geofenceConfig();
+        $geofenceActive = $geofenceCfg['enabled'] && $enforceGeofence;
 
         $results = [];
         $seenKeys = [];
@@ -191,9 +275,15 @@ class RegionalLocationService
                 }
             });
         }
-        $registeredLocs = $registeredQuery->orderBy('name')->limit($limit)->get();
+        $registeredLocs = $registeredQuery->orderBy('name')->limit($geofenceActive ? max($limit * 3, 25) : $limit)->get();
 
         foreach ($registeredLocs as $loc) {
+            if (count($results) >= $limit) {
+                break;
+            }
+            if ($geofenceActive && ! self::isInsideGeofence((float) $loc->latitude, (float) $loc->longitude)) {
+                continue;
+            }
             $key = strtolower(trim($loc->name));
             $seenKeys[$key] = true;
             $seenKeys[preg_replace('/[^a-z0-9]/', '', $key)] = true;
@@ -214,6 +304,10 @@ class RegionalLocationService
         foreach (self::$regionalCatalog as $catKey => $item) {
             if (count($results) >= $limit) {
                 break;
+            }
+
+            if ($geofenceActive && ! self::isInsideGeofence((float) $item['lat'], (float) $item['lng'])) {
+                continue;
             }
 
             $itemNameLower = strtolower($item['name']);
@@ -262,6 +356,7 @@ class RegionalLocationService
 
         // 3. Durable GeoPlaceCache (previously discovered Map API cities)
         if (strlen($cleanQ) >= 2) {
+            $cacheHitCountForQuery = 0;
             if (count($results) < $limit) {
                 $placeLimit = max(1, min(6, $limit - count($results)));
                 $cachedPlaces = app(GeoCacheService::class)->searchPlaces($cleanQ, $placeLimit);
@@ -270,6 +365,10 @@ class RegionalLocationService
                 foreach ($cachedPlaces as $cp) {
                     if (count($results) >= $limit) {
                         break;
+                    }
+
+                    if ($geofenceActive && ! self::isInsideGeofence((float) $cp['lat'], (float) $cp['lng'])) {
+                        continue;
                     }
 
                     $cityContext = $cp['city'] ?? GeoCacheService::extractCityContext(
@@ -300,6 +399,7 @@ class RegionalLocationService
                         $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($candidate['name']));
                         $seenKeys[$lookupKey] = true;
                         $results[] = $candidate;
+                        $cacheHitCountForQuery++;
                     }
                 }
             }
@@ -313,12 +413,35 @@ class RegionalLocationService
                 }
             }
 
+            if ($hasExact && $cacheHitCountForQuery > 0) {
+                (new MapApiLogger)->record([
+                    'provider' => 'db_cache',
+                    'engine' => 'geo_place_cache',
+                    'operation' => 'search',
+                    'status' => MapApiLog::STATUS_CACHE_HIT,
+                    'is_billable' => false,
+                    'cache_hit' => true,
+                    'query_summary' => $cleanQ,
+                    'meta' => ['result_count' => $cacheHitCountForQuery],
+                ]);
+            }
+
             // Also attempt fast live geocoder lookup if not yet in registered, regional, or city list cache
             if ($allowGeocoding && ! $hasExact && count($results) < min(3, $limit)) {
-                $geoResults = self::geocodeNominatim($cleanQ, max(1, min(6, $limit - count($results))));
+                $prevBypass = self::$searchGeofenceBypass;
+                self::$searchGeofenceBypass = $geofenceCfg['enabled'] && ! $enforceGeofence;
+                try {
+                    $geoResults = self::geocodeNominatim($cleanQ, max(1, min(6, $limit - count($results))));
+                } finally {
+                    self::$searchGeofenceBypass = $prevBypass;
+                }
+
                 foreach ($geoResults as $geo) {
                     if (count($results) >= $limit) {
                         break;
+                    }
+                    if ($geofenceActive && ! self::isInsideGeofence((float) $geo['latitude'], (float) $geo['longitude'])) {
+                        continue;
                     }
                     if (! self::isDuplicatePlaceResult($geo, $results)) {
                         $lookupKey = preg_replace('/[^a-z0-9]/', '', strtolower($geo['name']));
@@ -337,6 +460,9 @@ class RegionalLocationService
             // is returned as unresolved and left to the caller.
             if (! $hasExact) {
                 $resolvedCoords = self::resolveCoordinatesStrict($cleanQ);
+                if ($geofenceActive && $resolvedCoords !== null && ! self::isInsideGeofence((float) $resolvedCoords['lat'], (float) $resolvedCoords['lng'])) {
+                    $resolvedCoords = null;
+                }
 
                 $custom = [
                     'name' => ucwords($cleanQ),
@@ -721,6 +847,21 @@ class RegionalLocationService
         ?string $cityName = null,
         float $maxKm = 150.0
     ): bool {
+        if (self::geofenceConfig()['enabled']) {
+            if ($lat !== null && $lng !== null) {
+                return self::isInsideGeofence($lat, $lng);
+            }
+
+            if ($cityName !== null && trim($cityName) !== '') {
+                $resolved = self::resolveCoordinatesStrict($cityName);
+                if ($resolved !== null) {
+                    return self::isInsideGeofence((float) $resolved['lat'], (float) $resolved['lng']);
+                }
+            }
+
+            return false;
+        }
+
         if ($lat !== null && $lng !== null) {
             return self::nearestActiveHub($lat, $lng, $maxKm) !== null;
         }

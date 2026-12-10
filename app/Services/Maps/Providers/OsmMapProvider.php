@@ -58,14 +58,27 @@ class OsmMapProvider implements MapProviderInterface
         $baseUrl = $this->config('nominatim_url');
         $endpoint = rtrim($baseUrl, '/').'/search';
 
-        $res = $this->request($baseUrl, '/search', [
+        $params = [
             'format' => 'jsonv2',
             'q' => $query,
             'limit' => $limit,
             'addressdetails' => 1,
             'countrycodes' => $this->countryCodes(),
             'accept-language' => 'en',
-        ]);
+        ];
+        $geofence = \App\Services\RegionalLocationService::geofenceConfig();
+        if ($geofence['enabled'] && \App\Services\RegionalLocationService::isGeofenceSearchStrict()) {
+            $params['viewbox'] = sprintf(
+                '%F,%F,%F,%F',
+                $geofence['min_lng'],
+                $geofence['max_lat'],
+                $geofence['max_lng'],
+                $geofence['min_lat']
+            );
+            $params['bounded'] = 1;
+        }
+
+        $res = $this->request($baseUrl, '/search', $params);
 
         if (! $res['ok']) {
             return [
@@ -250,7 +263,8 @@ class OsmMapProvider implements MapProviderInterface
         try {
             $this->throttle();
 
-            $response = Http::timeout($this->timeout())
+            $response = Http::withOptions(\App\Services\Maps\MapGateway::httpClientOptions())
+                ->timeout($this->timeout())
                 ->acceptJson()
                 ->withHeaders([
                     'User-Agent' => $this->userAgent(),

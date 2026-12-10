@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\DistanceUnresolvable;
+use App\Exceptions\RegionGeofenceViolation;
 use App\Http\Controllers\Controller;
 use App\Services\FareCalculatorService;
 use Illuminate\Http\Request;
@@ -91,6 +92,14 @@ class RouteCalculationController extends Controller
                 'to_lng' => $request->filled('to_lng') ? (float) $request->query('to_lng') : null,
                 'include_geometry' => $request->boolean('include_geometry'),
             ]);
+        } catch (RegionGeofenceViolation $e) {
+            return response()->json([
+                'success' => false,
+                'code' => 'outside_service_region',
+                'message' => $e->getMessage(),
+                'request_id' => $requestId,
+                'location_request_id' => $locationRequestId,
+            ] + $e->toArray(), 422);
         } catch (DistanceUnresolvable $e) {
             return response()->json([
                 'success' => false,

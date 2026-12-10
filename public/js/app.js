@@ -172,6 +172,67 @@ const ICW = window.ICW = {
       const n = Number(amount);
       return Number.isFinite(n) ? `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : fallback;
     },
+    appDateParts: (val) => {
+      if (!val) return null;
+      const raw = String(val).trim();
+      const plainMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/);
+      if (plainMatch) {
+        return {
+          year: Number(plainMatch[1]),
+          month: Number(plainMatch[2]),
+          day: Number(plainMatch[3]),
+          hours: Number(plainMatch[4]) % 24,
+          minutes: Number(plainMatch[5]),
+        };
+      }
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return null;
+      const appTz = (typeof window !== 'undefined' && window.ICW_APP_TIMEZONE) ? window.ICW_APP_TIMEZONE : 'UTC';
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: appTz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).formatToParts(d);
+        const map = {};
+        parts.forEach(p => { if (p.type !== 'literal') map[p.type] = p.value; });
+        return {
+          year: Number(map.year),
+          month: Number(map.month),
+          day: Number(map.day),
+          hours: Number(map.hour) % 24,
+          minutes: Number(map.minute),
+        };
+      } catch (_) {
+        return {
+          year: d.getUTCFullYear(),
+          month: d.getUTCMonth() + 1,
+          day: d.getUTCDate(),
+          hours: d.getUTCHours(),
+          minutes: d.getUTCMinutes(),
+        };
+      }
+    },
+    bookingDateTime: (val, { includeYear = true, includeWeekday = false, fallback = '' } = {}) => {
+      const p = ICW.format.appDateParts(val);
+      if (!p) return fallback;
+      const utcDate = new Date(Date.UTC(p.year, p.month - 1, p.day, p.hours, p.minutes));
+      const opts = {
+        timeZone: 'UTC',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      };
+      if (includeYear) opts.year = 'numeric';
+      if (includeWeekday) opts.weekday = 'short';
+      return utcDate.toLocaleString('en-IN', opts).replace(/\b(am|pm)\b/gi, m => m.toUpperCase());
+    },
   },
 
   api: {
@@ -1278,7 +1339,7 @@ window.switchRentalTab = function (type, options = {}) {
   }
 };
 
-window.syncRentalFromCity = function (val) {
+window.syncRentalFromCity = function (val, options = {}) {
   if (isCabRouteLocked()) {
     restoreLockedRouteInputsFromState();
     return;
@@ -1287,7 +1348,7 @@ window.syncRentalFromCity = function (val) {
     state.cab.fromCity = '';
     const legacySelect = document.getElementById('cab-from-city');
     if (legacySelect) legacySelect.value = '';
-    updateRentalRouteStats();
+    updateRentalRouteStats(options);
     return;
   }
   const cityName = val.split(',')[0].trim();
@@ -1304,10 +1365,10 @@ window.syncRentalFromCity = function (val) {
     }
     legacySelect.value = clean;
   }
-  updateRentalRouteStats();
+  updateRentalRouteStats(options);
 };
 
-window.syncRentalToCity = function (val) {
+window.syncRentalToCity = function (val, options = {}) {
   if (isCabRouteLocked()) {
     restoreLockedRouteInputsFromState();
     return;
@@ -1316,7 +1377,7 @@ window.syncRentalToCity = function (val) {
     state.cab.toCity = '';
     const legacySelect = document.getElementById('cab-to-city');
     if (legacySelect) legacySelect.value = '';
-    updateRentalRouteStats();
+    updateRentalRouteStats(options);
     return;
   }
   const cityName = val.split(',')[0].trim();
@@ -1333,7 +1394,7 @@ window.syncRentalToCity = function (val) {
     }
     legacySelect.value = clean;
   }
-  updateRentalRouteStats();
+  updateRentalRouteStats(options);
 };
 
 function formatQueryPlace(val) {
@@ -1548,7 +1609,11 @@ const locationSearchControllers = Object.create(null);
 function abortPendingLocationSearch(inputId) {
   const controller = locationSearchControllers[inputId];
   if (controller) {
-    controller.abort();
+    try {
+      controller.abort('superseded');
+    } catch (_) {
+      controller.abort();
+    }
     delete locationSearchControllers[inputId];
   }
 }
@@ -1624,11 +1689,36 @@ function rememberClientLocations(locations) {
   });
 }
 
+const OPPOSITE_PICKER_FIELD_MAP = {
+  'rental-from-city': 'rental-to-city',
+  'rental-to-city': 'rental-from-city',
+  'rental-rt-from': 'rental-rt-to',
+  'rental-rt-to': 'rental-rt-from',
+};
+
+function getOppositePickerContext(inputId) {
+  const otherId = OPPOSITE_PICKER_FIELD_MAP[inputId];
+  if (!otherId) return null;
+  const el = document.getElementById(otherId);
+  if (!el) return null;
+  const lat = parseFloat(el.dataset?.lat);
+  const lng = parseFloat(el.dataset?.lng);
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    return { lat, lng, city: '' };
+  }
+  const city = (el.value || '').split(',')[0].trim();
+  return city.length >= 2 ? { lat: null, lng: null, city } : null;
+}
+
 function fetchLocationsFromServer(inputId, val) {
   if (isCabRouteLockedForField(inputId)) return;
   const clean = (val || '').split(',')[0].trim();
   if (clean.length < 3) return;
-  const cacheKey = clean.toLowerCase();
+  const otherCtx = getOppositePickerContext(inputId);
+  const otherSig = otherCtx
+    ? (otherCtx.lat !== null ? `${otherCtx.lat.toFixed(2)},${otherCtx.lng.toFixed(2)}` : otherCtx.city.toLowerCase())
+    : '';
+  const cacheKey = `${clean.toLowerCase()}|${otherSig}`;
 
   const searchSeq = (locationSearchSeqByInput[inputId] || 0) + 1;
   locationSearchSeqByInput[inputId] = searchSeq;
@@ -1647,7 +1737,21 @@ function fetchLocationsFromServer(inputId, val) {
     locationSearchControllers[inputId] = controller;
   }
 
-  fetch(`/api/locations/search?q=${encodeURIComponent(clean)}&limit=8&request_id=${encodeURIComponent(searchSeq)}`, controller ? { signal: controller.signal } : {})
+  const searchParams = new URLSearchParams({
+    q: clean,
+    limit: '8',
+    request_id: String(searchSeq),
+  });
+  if (otherCtx) {
+    if (otherCtx.lat !== null && otherCtx.lng !== null) {
+      searchParams.set('other_lat', String(otherCtx.lat));
+      searchParams.set('other_lng', String(otherCtx.lng));
+    } else if (otherCtx.city) {
+      searchParams.set('other_city', otherCtx.city);
+    }
+  }
+
+  fetch(`/api/locations/search?${searchParams.toString()}`, controller ? { signal: controller.signal } : {})
     .then(r => r.json())
     .then(data => {
       if (locationSearchControllers[inputId] === controller) {
@@ -1675,7 +1779,7 @@ function fetchLocationsFromServer(inputId, val) {
       if (locationSearchControllers[inputId] === controller) {
         delete locationSearchControllers[inputId];
       }
-      if (err && err.name === 'AbortError') return;
+      if (err === 'superseded' || (err && err.name === 'AbortError')) return;
       console.warn('Live location search error:', err);
     });
 }
@@ -1880,11 +1984,13 @@ window.advanceBookingFieldFocus = function (currentInputId) {
   if (!nextId) return;
 
   const nextEl = document.getElementById(nextId);
-  if (!nextEl || nextEl.offsetParent === null) return;
+  if (!nextEl) return;
+  const focusTarget = nextEl._icwDmyInput || nextEl;
+  if (focusTarget.offsetParent === null) return;
 
-  nextEl.focus({ preventScroll: true });
-  if (typeof nextEl.select === 'function' && nextEl.type === 'text') {
-    nextEl.select();
+  focusTarget.focus({ preventScroll: true });
+  if (typeof focusTarget.select === 'function' && focusTarget.type === 'text') {
+    focusTarget.select();
   }
 };
 
@@ -2207,14 +2313,38 @@ document.addEventListener('keydown', function (e) {
     closeAllCityDropdowns();
     return;
   }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target && e.target.id) {
+    const dropdown = document.getElementById(`dropdown-${e.target.id}`);
+    if (dropdown && dropdown.style.display === 'block') {
+      const items = Array.from(dropdown.querySelectorAll('.city-picker-item[data-select-city="true"]'));
+      if (items.length > 0) {
+        e.preventDefault();
+        const curIdx = items.findIndex(el => el.classList.contains('highlighted'));
+        let nextIdx = e.key === 'ArrowDown' ? curIdx + 1 : curIdx - 1;
+        if (nextIdx < 0) nextIdx = items.length - 1;
+        if (nextIdx >= items.length) nextIdx = 0;
+        items.forEach((el, idx) => el.classList.toggle('highlighted', idx === nextIdx));
+        items[nextIdx].scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+  }
   if (e.key === 'Enter' && e.target && e.target.id && NEXT_BOOKING_FIELD_MAP[e.target.id]) {
     e.preventDefault();
     const inputId = e.target.id;
     const dropdown = document.getElementById(`dropdown-${inputId}`);
     if (dropdown && dropdown.style.display === 'block' && !e.target.dataset.lat) {
-      const firstItem = dropdown.querySelector('.city-picker-item[onmousedown]');
-      if (firstItem) {
-        firstItem.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      const targetItem = dropdown.querySelector('.city-picker-item.highlighted[data-select-city="true"]')
+        || dropdown.querySelector('.city-picker-item[data-select-city="true"]');
+      if (targetItem) {
+        selectCityFromPicker(
+          inputId,
+          targetItem.dataset.cityName,
+          targetItem.dataset.cityState,
+          Number(targetItem.dataset.cityLat),
+          Number(targetItem.dataset.cityLng),
+          { fromPointer: false, cityContext: targetItem.dataset.cityContext || '' }
+        );
         return;
       }
     }
@@ -2855,7 +2985,10 @@ window.toggleAirportDirection = function (dir, options = {}) {
   updateRentalRouteStats();
 };
 
-function updateRentalRouteStats() {
+let cabQuoteDebounceTimer = null;
+let cabQuoteAbortController = null;
+
+function updateRentalRouteStats(options = {}) {
   if (isCabRouteLocked()) {
     updateRouteRecapTexts();
     updateTotalCabFare();
@@ -2981,6 +3114,16 @@ function updateRentalRouteStats() {
   updateTotalCabFare();
 
   // Server-side route + price calculation (single source of truth, P1-2)
+  clearTimeout(cabQuoteDebounceTimer);
+  if (options && options.debounceQuote) {
+    if (state.cab.tripType !== 'local' && (from.length < 2 || to.length < 2)) {
+      return;
+    }
+    cabQuoteDebounceTimer = setTimeout(() => {
+      refreshCabQuote();
+    }, 500);
+    return;
+  }
   refreshCabQuote();
 }
 
@@ -3166,8 +3309,17 @@ async function refreshCabQuote() {
   const expectedSig = routePointsSignature(snapAtStart);
   params.set('request_id', String(requestId));
 
+  if (cabQuoteAbortController) {
+    try {
+      cabQuoteAbortController.abort('superseded');
+    } catch (_) {
+      cabQuoteAbortController.abort();
+    }
+  }
+  cabQuoteAbortController = typeof AbortController === 'function' ? new AbortController() : null;
+
   try {
-    const res = await fetch('/api/routes/calculate?' + params.toString());
+    const res = await fetch('/api/routes/calculate?' + params.toString(), cabQuoteAbortController ? { signal: cabQuoteAbortController.signal } : {});
     const data = await res.json();
 
     // A later request or location change supersedes this one (stale responses must not mutate location or fare).
@@ -3269,6 +3421,9 @@ async function refreshCabQuote() {
         state.cab.serverQuote = null;
       }
       state.cab.quoteError = (data && data.message) || 'We could not price this trip.';
+      if (data && data.code === 'outside_service_region' && typeof showToast === 'function') {
+        showToast(state.cab.quoteError, 'warning');
+      }
       const msgEl = document.getElementById('coupon-msg');
       if (msgEl && state.cab.appliedCoupon) {
         msgEl.textContent = '❌ ' + state.cab.quoteError;
@@ -3276,6 +3431,9 @@ async function refreshCabQuote() {
       }
     }
   } catch (err) {
+    if (err === 'superseded' || (err && err.name === 'AbortError')) {
+      return;
+    }
     if (requestId === cabQuoteRequestId && Number(state.cab.locationRequestId || 0) === expectedLocReqId) {
       const keepLockedQuote = isCabRouteLocked()
         && state.cab.lockedRoute?.quoteSnapshot
@@ -3940,12 +4098,20 @@ function updateRouteRecapTexts() {
     timeVal = document.getElementById('rental-pickup-time')?.value || document.getElementById('cab-pickup-time')?.value || '12:15 AM';
   }
 
-  let dateDisplay = '11 Nov 2026, 12:15 AM';
+  let dateDisplay = '—';
   if (dateVal) {
-    const parts = dateVal.split('-');
-    if (parts.length === 3) {
-      const d = new Date(parts[0], parts[1] - 1, parts[2]);
-      dateDisplay = `${d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}, ${timeVal}`;
+    const dmy = typeof window.formatDateDmy === 'function'
+      ? window.formatDateDmy(dateVal)
+      : dateVal.split('-').reverse().join('/');
+    if (state.cab.tripType === 'roundtrip') {
+      const retDateVal = document.getElementById('rental-rt-return-date')?.value || document.getElementById('cab-return-date')?.value || '';
+      const retTimeVal = document.getElementById('rental-rt-return-time')?.value || '08:00 PM';
+      const retDmy = retDateVal
+        ? (typeof window.formatDateDmy === 'function' ? window.formatDateDmy(retDateVal) : retDateVal.split('-').reverse().join('/'))
+        : '';
+      dateDisplay = retDmy ? `${dmy}, ${timeVal} → ${retDmy}, ${retTimeVal}` : `${dmy}, ${timeVal}`;
+    } else {
+      dateDisplay = `${dmy}, ${timeVal}`;
     }
   }
 
@@ -5529,12 +5695,7 @@ function auctionMoney(value) {
 }
 
 function auctionDateTime(iso) {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (isNaN(date.getTime())) return '';
-  return date.toLocaleString('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-  });
+  return ICW.format.bookingDateTime(iso, { includeYear: true, fallback: '' });
 }
 
 function auctionTimeLeft(iso) {
@@ -9056,6 +9217,8 @@ window.handleBookingSortChange = function (sortKey) {
   rows.sort((a, b) => {
     const tsA = Number(a.dataset.createdTs || a.dataset.id || 0);
     const tsB = Number(b.dataset.createdTs || b.dataset.id || 0);
+    const depA = Number(a.dataset.departureTs || 0);
+    const depB = Number(b.dataset.departureTs || 0);
     const idA = Number(a.dataset.id || 0);
     const idB = Number(b.dataset.id || 0);
     const amtA = Number(a.dataset.amount || 0);
@@ -9066,6 +9229,16 @@ window.handleBookingSortChange = function (sortKey) {
     const rB = Number(b.dataset.statusRank ?? bookingStatusRank(b.dataset.status));
 
     switch (key) {
+      case 'pickup_asc': {
+        const aMissing = depA <= 0 ? 1 : 0;
+        const bMissing = depB <= 0 ? 1 : 0;
+        return (aMissing - bMissing) || (depA - depB) || (tsA - tsB) || (idA - idB);
+      }
+      case 'pickup_desc': {
+        const aMissing = depA <= 0 ? 1 : 0;
+        const bMissing = depB <= 0 ? 1 : 0;
+        return (aMissing - bMissing) || (depB - depA) || (tsB - tsA) || (idB - idA);
+      }
       case 'date_asc':
         return (tsA - tsB) || (idA - idB);
       case 'date_desc':
@@ -9186,8 +9359,15 @@ function renderAdminBookingsTable(bookings) {
   }
 
   tbody.innerHTML = bookings.map(b => {
-    const createdDate = b.created_at ? new Date(b.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recent';
+    const createdDate = b.created_at ? ICW.format.bookingDateTime(b.created_at, { includeYear: false, fallback: 'Recent' }) : 'Recent';
     const createdTs = b.created_at ? Math.floor(new Date(b.created_at).getTime() / 1000) : Number(b.id || 0);
+    const departureTs = b.departure_time ? Math.floor(new Date(b.departure_time).getTime() / 1000) : 0;
+    const pickupTimeLabel = b.departure_time
+      ? ICW.format.bookingDateTime(b.departure_time, { includeYear: true, fallback: 'Not scheduled' })
+      : '';
+    const pickupPillHtml = pickupTimeLabel
+      ? `<div class="admin-pickup-time-pill" title="Selected Pickup Date & Time"><span class="material-symbols-outlined">schedule</span><span>${escapeHtml(pickupTimeLabel)}</span></div>`
+      : `<div class="admin-pickup-time-pill is-unscheduled" title="No pickup time selected"><span class="material-symbols-outlined">schedule</span><span>Not scheduled</span></div>`;
     const statusRank = bookingStatusRank(b.status);
     const statusClass = b.status === 'Confirmed' ? 'badge-success' : (b.status === 'Driver Assigned' ? 'badge-gold' : (b.status === 'Started' ? 'badge-info' : (b.status === 'Completed' ? 'badge-primary' : 'badge-secondary')));
     const driverHtml = b.driver ? `
@@ -9240,12 +9420,13 @@ function renderAdminBookingsTable(bookings) {
     const searchStr = `${b.booking_reference} ${b.customer_name} ${b.customer_phone} ${b.route_summary} ${b.pickup_location} ${b.drop_location} ${cabType}`.toLowerCase();
 
     return `
-      <tr id="booking-row-${b.id}" data-id="${b.id}" data-ref="${b.booking_reference}" data-status="${b.status}" data-status-rank="${statusRank}" data-created-ts="${createdTs}" data-amount="${Number(b.total_amount || 0)}" data-service="${b.service_type}" data-trip-type="${(b.trip_type || 'oneway').toLowerCase()}" data-unassigned="${b.assigned_driver_id == null ? 'true' : 'false'}" data-search="${searchStr}">
+      <tr id="booking-row-${b.id}" data-id="${b.id}" data-ref="${b.booking_reference}" data-status="${b.status}" data-status-rank="${statusRank}" data-created-ts="${createdTs}" data-departure-ts="${departureTs}" data-amount="${Number(b.total_amount || 0)}" data-service="${b.service_type}" data-trip-type="${(b.trip_type || 'oneway').toLowerCase()}" data-unassigned="${b.assigned_driver_id == null ? 'true' : 'false'}" data-search="${searchStr}">
         <td data-sort-value="${createdTs}">
           <a href="javascript:void(0)" onclick="openViewBookingModal(${b.id})" class="booking-ref-link" title="Click to inspect booking">
             ${b.booking_reference}
           </a>
-          <div class="cell-subtext">${createdDate}</div>
+          ${pickupPillHtml}
+          <div class="cell-subtext" title="Booking created timestamp">Booked: ${createdDate}</div>
         </td>
         <td>
           <a href="javascript:void(0)" onclick="openAdminBookingCustomerProfile(${b.id})" class="cell-primary-text" style="color:#0f172a; text-decoration:underline; text-decoration-color:#cbd5e1;" title="View customer profile & bookings">
@@ -9490,6 +9671,12 @@ window.openAllotDriverModal = async function (bookingId) {
     document.getElementById('allot-info-customer').textContent = `${b.customer_name} (${b.customer_phone})`;
     const cabType = getBookingCabType(b);
     document.getElementById('allot-info-route').textContent = `${(b.service_type || 'Cab').toUpperCase()}${cabType ? ` (${cabType})` : ''} • ${b.route_summary || ''}`;
+    const allotPickupEl = document.getElementById('allot-info-pickup-time');
+    if (allotPickupEl) {
+      allotPickupEl.textContent = b.departure_time
+        ? ICW.format.bookingDateTime(b.departure_time, { includeYear: true, includeWeekday: true, fallback: 'Not scheduled' })
+        : 'Not scheduled';
+    }
 
     const select = document.getElementById('allot-driver-select');
     if (select) {
@@ -9603,7 +9790,9 @@ window.openViewBookingModal = async function (bookingId) {
     document.getElementById('view-booking-status-badge').textContent = (b.status || 'CONFIRMED').toUpperCase();
     document.getElementById('view-booking-otp').textContent = b.start_otp || '----';
 
-    const travelDate = b.departure_time ? new Date(b.departure_time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : (b.created_at ? new Date(b.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Scheduled');
+    const travelDate = b.departure_time
+      ? ICW.format.bookingDateTime(b.departure_time, { includeYear: true, includeWeekday: true, fallback: 'Not scheduled' })
+      : 'Not scheduled';
     document.getElementById('view-booking-date').textContent = travelDate;
 
     // Customer & Who Booked
@@ -9630,7 +9819,7 @@ window.openViewBookingModal = async function (bookingId) {
     const createdEl = document.getElementById('view-booking-created-at');
     if (createdEl) {
       createdEl.textContent = b.created_at
-        ? new Date(b.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+        ? ICW.format.bookingDateTime(b.created_at, { includeYear: true, fallback: '—' })
         : '—';
     }
     const extraEl = document.getElementById('view-booking-extra-meta');
@@ -10021,6 +10210,7 @@ window.submitAddBooking = async function (e) {
     to_city: document.getElementById('add-to-city').value,
     pickup_location: document.getElementById('add-pickup-location').value.trim(),
     drop_location: document.getElementById('add-drop-location').value.trim(),
+    departure_time: document.getElementById('add-departure-time')?.value || null,
     base_fare: Number(document.getElementById('add-base-fare').value) || 0,
     toll_fare: Number(document.getElementById('add-toll-fare').value) || 0,
     addon_fare: Number(document.getElementById('add-addon-fare').value) || 0,
@@ -10384,7 +10574,7 @@ window.openDriverTripScreen = function (dt) {
   setTxt('dispatch-trip-payout', `₹${payout.toLocaleString('en-IN')}`);
 
   const whenStr = dt.departure_time
-    ? new Date(dt.departure_time).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+    ? ICW.format.bookingDateTime(dt.departure_time, { includeYear: true, fallback: 'Scheduled Departure' })
     : (dt.trip_date ? `${dt.trip_date}${dt.trip_time ? ' · ' + dt.trip_time : ''}` : 'Scheduled Departure');
   setTxt('dispatch-trip-when', whenStr);
   setTxt('dispatch-trip-pickup', dt.pickup_location || '—');
@@ -16577,6 +16767,12 @@ window.openBiddingForBooking = async function (bookingId) {
     document.getElementById('bidding-info-route').textContent = b.route_summary || '';
     document.getElementById('bidding-info-customer').textContent =
       `${b.customer_name || ''} · ${b.customer_phone || ''} · ${(b.status || '').toUpperCase()}`;
+    const bidPickupEl = document.getElementById('bidding-info-pickup-time');
+    if (bidPickupEl) {
+      bidPickupEl.textContent = b.departure_time
+        ? ICW.format.bookingDateTime(b.departure_time, { includeYear: true, includeWeekday: true, fallback: 'Not scheduled' })
+        : 'Not scheduled';
+    }
 
     const closesInput = document.getElementById('bidding-closes-at');
     if (closesInput) {
@@ -16877,6 +17073,9 @@ window.openBiddingDetail = async function (sessionId) {
     biddingShowError('bidding-detail-error', '');
 
     const booking = session.booking;
+    const detailPickupLabel = booking.departure_time
+      ? ICW.format.bookingDateTime(booking.departure_time, { includeYear: true, includeWeekday: true, fallback: 'Not scheduled' })
+      : 'Not scheduled';
 
     document.getElementById('bidding-detail-summary').innerHTML = `
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; font-size:12.5px; line-height:1.8;">
@@ -16885,6 +17084,10 @@ window.openBiddingDetail = async function (sessionId) {
           ${biddingStatusBadge(session.status)}
         </div>
         <div><strong>${biddingEscape(session.pickup_city)} → ${biddingEscape(session.drop_city)}</strong>${session.distance_km ? ' · ' + session.distance_km + ' km' : ''}</div>
+        <div style="margin:4px 0; display:inline-flex; align-items:center; gap:5px; background:#fef3c7; border:1px solid #fde68a; color:#92400e; padding:2px 8px; border-radius:5px; font-size:11.5px; font-weight:700;">
+          <span class="material-symbols-outlined" style="font-size:14px;">schedule</span>
+          <span>Pickup: ${biddingEscape(detailPickupLabel)}</span>
+        </div>
         <div style="color:#475569;">Customer: ${biddingEscape(booking.customer_name)} · ${biddingEscape(booking.customer_phone)}</div>
         <div style="color:#475569;">${biddingEscape(booking.pickup_location)} → ${biddingEscape(booking.drop_location)}</div>
         <div style="margin-top:6px;">
@@ -17233,7 +17436,7 @@ function buildTripCardHtml(booking) {
   const bucket = tripBucket(status);
   const ref = booking.booking_reference || '';
   const departure = booking.departure_time
-    ? new Date(booking.departure_time).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+    ? ICW.format.bookingDateTime(booking.departure_time, { includeYear: true, includeWeekday: true, fallback: 'Scheduled Departure' })
     : 'Scheduled Departure';
   const driver = booking.driver;
   const passengers = Array.isArray(booking.passengers) ? booking.passengers.length : 0;
@@ -18869,7 +19072,7 @@ window.deleteAdminCoupon = function (id) {
         const dtJson = escapeHtml(JSON.stringify(dt));
 
         const whenText = dt.departure_time
-          ? new Date(dt.departure_time).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/,/g, '')
+          ? ICW.format.bookingDateTime(dt.departure_time, { includeYear: true, includeWeekday: true, fallback: 'Scheduled' }).replace(/,/g, '')
           : (dt.trip_date ? `${dt.trip_date}${dt.trip_time ? ' · ' + dt.trip_time : ''}` : 'Scheduled');
 
         const custHtml = (dt.assigned_driver_id && dt.status !== 'Cancelled')
@@ -20083,6 +20286,15 @@ window.saveAdminMapSettings = async function (e) {
     google_maps_enabled: Boolean(document.getElementById('setting-google-maps-enabled')?.checked),
     google_maps_api_key: document.getElementById('setting-google-maps-key')?.value.trim() || '',
     clear_google_maps_api_key: Boolean(document.getElementById('setting-google-maps-clear-key')?.checked),
+    map_geofence_enabled: Boolean(document.getElementById('setting-map-geofence-enabled')?.checked),
+    map_geofence_mode: document.getElementById('setting-map-geofence-mode')?.value || 'either_in_region',
+    map_geofence_label: document.getElementById('setting-map-geofence-label')?.value.trim() || 'West Bengal',
+    map_geofence_min_lat: Number(document.getElementById('setting-map-geofence-min-lat')?.value || 21.40),
+    map_geofence_max_lat: Number(document.getElementById('setting-map-geofence-max-lat')?.value || 27.35),
+    map_geofence_min_lng: Number(document.getElementById('setting-map-geofence-min-lng')?.value || 85.80),
+    map_geofence_max_lng: Number(document.getElementById('setting-map-geofence-max-lng')?.value || 89.90),
+    map_geofence_proximity_lat: Number(document.getElementById('setting-map-geofence-prox-lat')?.value || 23.50),
+    map_geofence_proximity_lng: Number(document.getElementById('setting-map-geofence-prox-lng')?.value || 88.25),
   };
 
   try {
@@ -21717,6 +21929,28 @@ window.saveAdminInvoiceTemplate = async function (e) {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   }
 
+  function ymdToDmy(ymd) {
+    const m = String(ymd || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return String(ymd || '').trim();
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+
+  function dmyToYmd(dmy) {
+    const m = String(dmy || '').trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (!m) return null;
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    const year = parseInt(m[3], 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1900 || year > 2100) return null;
+    const probe = new Date(year, month - 1, day);
+    if (probe.getFullYear() !== year || probe.getMonth() !== month - 1 || probe.getDate() !== day) {
+      return null;
+    }
+    return `${year}-${pad2(month)}-${pad2(day)}`;
+  }
+
+  window.formatDateDmy = ymdToDmy;
+
   function formatMinutesTo12h(totalMins) {
     const h24 = Math.floor(totalMins / 60) % 24;
     const mins = totalMins % 60;
@@ -21767,10 +22001,146 @@ window.saveAdminInvoiceTemplate = async function (e) {
     }
   }
 
+  function enhanceDateInputToDmy(dateEl) {
+    if (!dateEl) return;
+    if (dateEl.dataset.icwDmyBound === '1') {
+      if (dateEl._icwDmyInput) {
+        dateEl._icwDmyInput.value = ymdToDmy(dateEl.value);
+        dateEl._icwDmyInput.disabled = Boolean(dateEl.disabled);
+      }
+      return;
+    }
+
+    dateEl.dataset.icwDmyBound = '1';
+    const dmyInput = document.createElement('input');
+    dmyInput.type = 'text';
+    dmyInput.className = dateEl.classList.contains('rental-input') ? 'icw-date-dmy-input' : 'icw-date-dmy-input';
+    dmyInput.placeholder = 'dd/mm/yyyy';
+    dmyInput.maxLength = 10;
+    dmyInput.inputMode = 'numeric';
+    dmyInput.autocomplete = 'off';
+    dmyInput.disabled = Boolean(dateEl.disabled);
+    dmyInput.value = ymdToDmy(dateEl.value);
+    if (dateEl.id) dmyInput.id = `${dateEl.id}-dmy`;
+
+    const origLabel = dateEl.id ? document.querySelector(`label[for="${dateEl.id}"]`) : null;
+    if (origLabel && dmyInput.id) {
+      origLabel.setAttribute('for', dmyInput.id);
+    }
+
+    let wrap = dateEl.closest('.rental-input-wrap');
+    if (wrap) {
+      wrap.classList.add('icw-date-wrap');
+      const existingIcon = wrap.querySelector('.rental-chevron');
+      if (existingIcon) {
+        existingIcon.textContent = 'calendar_month';
+        existingIcon.classList.add('icw-date-cal-icon');
+      }
+    } else {
+      wrap = document.createElement('div');
+      wrap.className = 'icw-date-wrap icw-date-wrap-control';
+      dateEl.parentNode.insertBefore(wrap, dateEl);
+      wrap.appendChild(dateEl);
+      const icon = document.createElement('span');
+      icon.className = 'material-symbols-outlined icw-date-cal-icon';
+      icon.textContent = 'calendar_month';
+      wrap.appendChild(icon);
+    }
+
+    wrap.insertBefore(dmyInput, dateEl);
+    dateEl.classList.add('icw-native-date-trigger');
+    dateEl.tabIndex = -1;
+    dateEl.setAttribute('aria-hidden', 'true');
+    dateEl._icwDmyInput = dmyInput;
+    dmyInput._icwNativeDate = dateEl;
+
+    const protoDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (protoDesc && protoDesc.get && protoDesc.set) {
+      Object.defineProperty(dateEl, 'value', {
+        configurable: true,
+        get() {
+          return protoDesc.get.call(this);
+        },
+        set(nextVal) {
+          protoDesc.set.call(this, nextVal);
+          dmyInput.value = ymdToDmy(protoDesc.get.call(this));
+        },
+      });
+    }
+
+    const commitYmd = (ymd) => {
+      const minYmd = dateEl.getAttribute('min') || '';
+      if (minYmd && ymd < minYmd) {
+        if (typeof showToast === 'function') {
+          showToast(`Date cannot be earlier than ${ymdToDmy(minYmd)}.`, 'warning');
+        }
+        dmyInput.value = ymdToDmy(dateEl.value);
+        return false;
+      }
+      if (dateEl.value !== ymd) {
+        dateEl.value = ymd;
+        dateEl.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        dmyInput.value = ymdToDmy(ymd);
+      }
+      return true;
+    };
+
+    dmyInput.addEventListener('input', () => {
+      const digits = dmyInput.value.replace(/\D/g, '').slice(0, 8);
+      let formatted = digits;
+      if (digits.length > 4) {
+        formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+      } else if (digits.length > 2) {
+        formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+      }
+      if (dmyInput.value !== formatted) {
+        dmyInput.value = formatted;
+      }
+      if (formatted.length === 10) {
+        const ymd = dmyToYmd(formatted);
+        if (ymd) {
+          commitYmd(ymd);
+        }
+      }
+    });
+
+    dmyInput.addEventListener('blur', () => {
+      const ymd = dmyToYmd(dmyInput.value);
+      if (ymd) {
+        commitYmd(ymd);
+      } else {
+        dmyInput.value = ymdToDmy(dateEl.value);
+      }
+    });
+
+    dmyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const ymd = dmyToYmd(dmyInput.value);
+        if (ymd) commitYmd(ymd);
+      }
+    });
+
+    dateEl.addEventListener('change', () => {
+      dmyInput.value = ymdToDmy(dateEl.value);
+      if (dateEl.id === 'rental-rt-pickup-date') {
+        const retEl = document.getElementById('rental-rt-return-date');
+        if (retEl && dateEl.value) {
+          retEl.setAttribute('min', dateEl.value);
+          if (!retEl.value || retEl.value < dateEl.value) {
+            retEl.value = dateEl.value;
+            retEl.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+      }
+    });
+  }
+
   window.initBookingDateTimePickers = function () {
     const today = todayLocalYmd();
-    document.querySelectorAll('input[type="date"][id^="rental-"], #cust-mod-date').forEach(dateEl => {
+    document.querySelectorAll('input[type="date"][id^="rental-"], #cust-mod-date, #cust-edit-date').forEach(dateEl => {
       if (!dateEl.getAttribute('min')) dateEl.setAttribute('min', today);
+      enhanceDateInputToDmy(dateEl);
     });
 
     const slots = buildTimeSlots();
@@ -22095,14 +22465,14 @@ window.saveAdminInvoiceTemplate = async function (e) {
     let origTime = '';
 
     if (departureIso && dateEl) {
-      const dep = new Date(departureIso);
-      if (!Number.isNaN(dep.getTime())) {
-        const depYmd = `${dep.getFullYear()}-${pad2(dep.getMonth() + 1)}-${pad2(dep.getDate())}`;
+      const depParts = ICW.format.appDateParts(departureIso);
+      if (depParts) {
+        const depYmd = `${depParts.year}-${pad2(depParts.month)}-${pad2(depParts.day)}`;
         dateEl.setAttribute('min', depYmd < todayYmd ? depYmd : todayYmd);
         dateEl.value = depYmd;
         origDate = depYmd;
 
-        const depLabel = formatMinutesTo12h(dep.getHours() * 60 + dep.getMinutes());
+        const depLabel = formatMinutesTo12h(depParts.hours * 60 + depParts.minutes);
         if (timeEl) {
           let opt = Array.from(timeEl.options).find(o => o.value === depLabel);
           if (!opt) {

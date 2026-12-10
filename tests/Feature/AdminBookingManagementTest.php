@@ -606,4 +606,108 @@ class AdminBookingManagementTest extends TestCase
             'pickup_location' => 'Salt Lake Sector V Gate 2',
         ]);
     }
+
+    public function test_admin_prominently_sees_selected_pickup_time_and_updates_never_auto_change_it(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $driver = Driver::firstOrFail();
+        $otherDriver = Driver::create([
+            'name' => 'Rajesh Verma',
+            'phone' => '+91 98220 77889',
+            'vehicle_model' => 'Toyota Etios',
+            'vehicle_plate' => 'MH 12 ZZ 4321',
+            'fleet_category' => 'sedan',
+            'rating' => 4.85,
+            'wallet_balance' => 1500,
+            'is_verified' => true,
+            'is_online' => true,
+        ]);
+
+        $tz = (string) config('app.timezone', 'UTC');
+        $selectedDeparture = now($tz)->addDays(4)->setTime(10, 30, 0);
+        $expectedDepartureSql = $selectedDeparture->format('Y-m-d H:i:s');
+        $expectedPickupLabel = $selectedDeparture->format('d M Y, h:i A');
+
+        // 1. Admin creates a manual booking with an explicit pickup date/time
+        $createRes = $this->actingAs($admin)->postJson('/api/admin/bookings', [
+            'service_type' => 'cab',
+            'cab_type' => 'sedan',
+            'trip_type' => 'oneway',
+            'from_city' => 'Pune',
+            'to_city' => 'Mumbai',
+            'pickup_location' => 'Kothrud Stand, Pune',
+            'drop_location' => 'Dadar TT, Mumbai',
+            'departure_time' => $selectedDeparture->format('Y-m-d\TH:i'),
+            'customer_name' => 'Schedule Guard Tester',
+            'customer_phone' => '+91 98111 22334',
+            'base_fare' => 3000,
+            'status' => 'Requested',
+        ])->assertStatus(201);
+
+        $bookingId = (int) $createRes->json('booking.id');
+        $booking = Booking::findOrFail($bookingId);
+        $originalCreatedAt = $booking->created_at?->format('Y-m-d H:i:s');
+        $this->assertSame($expectedDepartureSql, $booking->departure_time?->format('Y-m-d H:i:s'));
+
+        // 2. Admin page renders the selected pickup time prominently in table and modals
+        $html = $this->actingAs($admin)->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('REF &amp; PICKUP TIME', $html);
+        $this->assertStringContainsString('admin-pickup-time-pill', $html);
+        $this->assertStringContainsString($expectedPickupLabel, $html);
+        $this->assertStringContainsString('id="allot-info-pickup-time"', $html);
+        $this->assertStringContainsString('id="view-booking-pickup-banner"', $html);
+        $this->assertStringContainsString('id="add-departure-time"', $html);
+        $this->assertStringContainsString('window.ICW_APP_TIMEZONE', $html);
+
+        // 3. Allotting a driver (and changing driver) must NOT modify departure_time or created_at
+        $this->actingAs($admin)->postJson("/api/admin/bookings/{$bookingId}/allot-driver", [
+            'driver_id' => $driver->id,
+            'status' => 'Driver Assigned',
+        ])->assertOk();
+
+        $booking->refresh();
+        $this->assertSame($expectedDepartureSql, $booking->departure_time?->format('Y-m-d H:i:s'));
+        $this->assertSame($originalCreatedAt, $booking->created_at?->format('Y-m-d H:i:s'));
+
+        // 4. Re-allotting another driver must NOT modify departure_time or created_at
+        $this->actingAs($admin)->postJson("/api/admin/bookings/{$bookingId}/allot-driver", [
+            'driver_id' => $otherDriver->id,
+            'status' => 'Driver Assigned',
+        ])->assertOk();
+
+        $booking->refresh();
+        $this->assertSame($expectedDepartureSql, $booking->departure_time?->format('Y-m-d H:i:s'));
+        $this->assertSame($originalCreatedAt, $booking->created_at?->format('Y-m-d H:i:s'));
+
+        // 5. General admin booking updates (even with empty departure_time without clear flag) must NOT clear or alter departure_time
+        $this->actingAs($admin)->putJson("/api/admin/bookings/{$bookingId}", [
+            'customer_name' => 'Schedule Guard Tester Updated',
+            'departure_time' => '',
+            'status' => 'Driver Assigned',
+        ])->assertOk();
+
+        $booking->refresh();
+        $this->assertSame('Schedule Guard Tester Updated', $booking->customer_name);
+        $this->assertSame($expectedDepartureSql, $booking->departure_time?->format('Y-m-d H:i:s'));
+        $this->assertSame($originalCreatedAt, $booking->created_at?->format('Y-m-d H:i:s'));
+
+        // 6. Payment verification must NOT modify departure_time or created_at
+        $this->actingAs($admin)->postJson("/api/admin/bookings/{$bookingId}/verify-payment", [
+            'action' => 'confirm_utr',
+            'upi_utr' => 'UTR99887766',
+        ])->assertOk();
+
+        $booking->refresh();
+        $this->assertSame($expectedDepartureSql, $booking->departure_time?->format('Y-m-d H:i:s'));
+        $this->assertSame($originalCreatedAt, $booking->created_at?->format('Y-m-d H:i:s'));
+
+        // 7. Explicit admin update of departure_time works as expected
+        $explicitNewDeparture = now($tz)->addDays(6)->setTime(15, 45, 0);
+        $this->actingAs($admin)->putJson("/api/admin/bookings/{$bookingId}", [
+            'departure_time' => $explicitNewDeparture->format('Y-m-d\TH:i'),
+        ])->assertOk();
+
+        $booking->refresh();
+        $this->assertSame($explicitNewDeparture->format('Y-m-d H:i:s'), $booking->departure_time?->format('Y-m-d H:i:s'));
+    }
 }

@@ -99,7 +99,10 @@ class LocationDetectionService
         $timeout = max(0.5, (float) config('services.geoip.timeout', 3.0));
 
         try {
-            $response = Http::timeout($timeout)->acceptJson()->get($endpoint);
+            $response = Http::withOptions(MapGateway::httpClientOptions())
+                ->timeout($timeout)
+                ->acceptJson()
+                ->get($endpoint);
         } catch (\Throwable $e) {
             Log::warning('Network IP geolocation lookup failed: '.$e->getMessage());
 

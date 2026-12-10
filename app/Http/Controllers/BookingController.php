@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\BerthUnavailable;
 use App\Exceptions\DistanceUnresolvable;
+use App\Exceptions\RegionGeofenceViolation;
 use App\Models\Booking;
 use App\Models\BookingModification;
 use App\Models\CustomerTraveller;
@@ -179,6 +180,12 @@ class BookingController extends Controller
                 'to_lat' => $validated['to_lat'] ?? null,
                 'to_lng' => $validated['to_lng'] ?? null,
             ]);
+        } catch (RegionGeofenceViolation $e) {
+            return response()->json([
+                'success' => false,
+                'code' => 'outside_service_region',
+                'message' => $e->getMessage(),
+            ] + $e->toArray(), 422);
         } catch (DistanceUnresolvable $e) {
             return response()->json([
                 'success' => false,

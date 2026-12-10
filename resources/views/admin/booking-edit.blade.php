@@ -112,8 +112,8 @@
                     <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:16px 0 8px;">Scheduled Date, Route &amp; Stops</div>
                     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:12px;">
                         <div class="form-group">
-                            <label class="form-label" for="edit-departure-time">Scheduled Date &amp; Time</label>
-                            <input type="datetime-local" id="edit-departure-time" class="form-control" value="{{ $departureInputValue }}">
+                            <label class="form-label" for="edit-departure-time">Scheduled Pickup Date &amp; Time</label>
+                            <input type="datetime-local" id="edit-departure-time" class="form-control" value="{{ $departureInputValue }}" data-initial-value="{{ $departureInputValue }}">
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="edit-service-type">Service Type</label>
@@ -379,11 +379,14 @@ async function submitDedicatedEditBooking(event, bookingId) {
         .map(el => el.value.trim())
         .filter(Boolean);
 
+    const departureEl = document.getElementById('edit-departure-time');
+    const currentDeparture = departureEl ? departureEl.value : '';
+    const initialDeparture = departureEl ? (departureEl.dataset.initialValue || '') : '';
+
     const payload = {
         customer_name: document.getElementById('edit-customer-name').value.trim(),
         customer_phone: document.getElementById('edit-customer-phone').value.trim(),
         customer_email: document.getElementById('edit-customer-email').value.trim() || null,
-        departure_time: document.getElementById('edit-departure-time').value || '',
         service_type: document.getElementById('edit-service-type').value,
         trip_type: document.getElementById('edit-trip-type').value,
         cab_type: document.getElementById('edit-cab-type').value || null,
@@ -406,6 +409,15 @@ async function submitDedicatedEditBooking(event, bookingId) {
         assigned_driver_id: document.getElementById('edit-driver-id').value || null,
         notify_customer: Boolean(document.getElementById('edit-notify-customer')?.checked),
     };
+
+    if (currentDeparture !== initialDeparture) {
+        if (currentDeparture) {
+            payload.departure_time = currentDeparture;
+        } else if (initialDeparture) {
+            payload.departure_time = '';
+            payload.clear_departure_time = true;
+        }
+    }
 
     if (btn) btn.disabled = true;
     try {

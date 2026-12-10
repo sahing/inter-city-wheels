@@ -20,8 +20,30 @@ class LocationSearchController extends Controller
         $requestId = $request->filled('request_id')
             ? mb_substr(trim((string) $request->query('request_id')), 0, 64)
             : null;
+        $geofence = RegionalLocationService::geofenceConfig();
+        $otherInsideGeofence = false;
+        if ($geofence['enabled'] && $geofence['mode'] === 'either_in_region') {
+            $otherLat = $request->filled('other_lat') ? (float) $request->query('other_lat') : null;
+            $otherLng = $request->filled('other_lng') ? (float) $request->query('other_lng') : null;
+            if ($otherLat !== null && $otherLng !== null) {
+                $otherInsideGeofence = RegionalLocationService::isInsideGeofence($otherLat, $otherLng);
+            } elseif ($request->filled('other_city')) {
+                $otherCoords = RegionalLocationService::resolveCoordinatesStrict((string) $request->query('other_city'));
+                if ($otherCoords !== null) {
+                    $otherInsideGeofence = RegionalLocationService::isInsideGeofence((float) $otherCoords['lat'], (float) $otherCoords['lng']);
+                }
+            }
+        }
+
         $negativeCacheHit = $searchCache->hasRecentFailure($query);
-        $locations = RegionalLocationService::search($query, ! $negativeCacheHit, $limit);
+        $locations = RegionalLocationService::search($query, ! $negativeCacheHit, $limit, true);
+
+        if ($geofence['enabled'] && $geofence['mode'] === 'either_in_region' && $otherInsideGeofence && mb_strlen(trim($query)) >= 3) {
+            $hasResolved = collect($locations)->contains(fn (array $loc): bool => empty($loc['needs_geocode']));
+            if (! $hasResolved) {
+                $locations = RegionalLocationService::search($query, ! $negativeCacheHit, $limit, false);
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -29,6 +51,8 @@ class LocationSearchController extends Controller
             'query' => $query,
             'count' => count($locations),
             'negative_cache_hit' => $negativeCacheHit,
+            'geofence_active' => $geofence['enabled'],
+            'geofence_mode' => $geofence['mode'],
             'locations' => $locations,
         ]);
     }

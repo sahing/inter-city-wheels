@@ -501,7 +501,7 @@
                                 <label class="form-label" for="login-email" style="font-size:12px; margin-bottom:4px;">Account Email</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">mail</span>
-                                    <input type="email" name="email" id="login-email" class="form-control" placeholder="user@intercitywheels.com" required value="{{ config('demo.enabled') ? 'customer@intercitywheels.com' : '' }}">
+                                    <input type="email" name="email" id="login-email" class="form-control" autocomplete="email" placeholder="user@intercitywheels.com" required value="{{ config('demo.enabled') ? 'customer@intercitywheels.com' : '' }}">
                                 </div>
                             </div>
 
@@ -509,7 +509,7 @@
                                 <label class="form-label" for="login-password" style="font-size:12px; margin-bottom:4px;">Password</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">lock</span>
-                                    <input type="password" name="password" id="login-password" class="form-control" placeholder="••••••••" required value="{{ config('demo.enabled') ? 'password123' : '' }}">
+                                    <input type="password" name="password" id="login-password" class="form-control" autocomplete="current-password" placeholder="••••••••" required value="{{ config('demo.enabled') ? 'password123' : '' }}">
                                 </div>
                             </div>
 
@@ -580,7 +580,7 @@
                             <label class="form-label" for="signup-name">Full Name *</label>
                             <div class="input-with-icon">
                                 <span class="material-symbols-outlined">badge</span>
-                                <input type="text" id="signup-name" class="form-control" placeholder="e.g. Rahul Sharma" required>
+                                <input type="text" id="signup-name" class="form-control" autocomplete="name" placeholder="e.g. Rahul Sharma" required>
                             </div>
                         </div>
 
@@ -589,14 +589,14 @@
                                 <label class="form-label" for="signup-phone">Mobile Number *</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">call</span>
-                                    <input type="tel" id="signup-phone" class="form-control" placeholder="9876543210" maxlength="10" required pattern="[0-9]{10}">
+                                    <input type="tel" id="signup-phone" class="form-control" autocomplete="tel" placeholder="9876543210" maxlength="10" required pattern="[0-9]{10}">
                                 </div>
                             </div>
                             <div class="form-group" style="margin-bottom:0;">
                                 <label class="form-label" for="signup-email">Email Address *</label>
                                 <div class="input-with-icon">
                                     <span class="material-symbols-outlined">mail</span>
-                                    <input type="email" id="signup-email" class="form-control" placeholder="rahul@example.com" required>
+                                    <input type="email" id="signup-email" class="form-control" autocomplete="email" placeholder="rahul@example.com" required>
                                 </div>
                             </div>
                         </div>
@@ -605,7 +605,7 @@
                             <label class="form-label" for="signup-password">Choose Password *</label>
                             <div class="input-with-icon">
                                 <span class="material-symbols-outlined">lock</span>
-                                <input type="password" id="signup-password" class="form-control" placeholder="At least 6 characters" minlength="6" required>
+                                <input type="password" id="signup-password" class="form-control" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required>
                             </div>
                         </div>
 
@@ -841,6 +841,7 @@
         window.INITIAL_AIRPORT_HUBS = {!! json_encode($jsAirportHubs) !!};
         window.ALTERNATE_AUTH_CONFIG = {!! json_encode($alternateAuthConfig) !!};
         window.PLATFORM_SETTINGS = {!! json_encode($platformSettings ?? \App\Models\PlatformSetting::allAdminSettings()) !!};
+        window.ICW_APP_TIMEZONE = @json((string) config('app.timezone', 'UTC'));
     </script>
 
     <!-- Leaflet JS -->

@@ -71,6 +71,19 @@ class MapboxMapProvider implements MapProviderInterface
         if ($this->countryCodes() !== '') {
             $params['country'] = $this->countryCodes();
         }
+        $geofence = \App\Services\RegionalLocationService::geofenceConfig();
+        if ($geofence['enabled']) {
+            $params['proximity'] = sprintf('%F,%F', $geofence['proximity_lng'], $geofence['proximity_lat']);
+            if (\App\Services\RegionalLocationService::isGeofenceSearchStrict()) {
+                $params['bbox'] = sprintf(
+                    '%F,%F,%F,%F',
+                    $geofence['min_lng'],
+                    $geofence['min_lat'],
+                    $geofence['max_lng'],
+                    $geofence['max_lat']
+                );
+            }
+        }
 
         $res = $this->executeWithKeyRotation($baseUrl, $path, $params);
         if (! $res['ok']) {
@@ -333,9 +346,11 @@ class MapboxMapProvider implements MapProviderInterface
                 continue;
             }
             try {
-                $response = Http::timeout($timeout)->get($baseUrl.$path, [
-                    'access_token' => $token,
-                ]);
+                $response = Http::withOptions(\App\Services\Maps\MapGateway::httpClientOptions())
+                    ->timeout($timeout)
+                    ->get($baseUrl.$path, [
+                        'access_token' => $token,
+                    ]);
                 if ($response->successful() && $response->body() !== '') {
                     return [
                         'ok' => true,
@@ -360,9 +375,19 @@ class MapboxMapProvider implements MapProviderInterface
         $started = microtime(true);
 
         try {
-            $response = Http::timeout($this->timeout())
+            $send = fn () => Http::withOptions(\App\Services\Maps\MapGateway::httpClientOptions())
+                ->timeout($this->timeout())
                 ->acceptJson()
                 ->get(rtrim($baseUrl, '/').$path, $query);
+
+            try {
+                $response = $send();
+            } catch (\Throwable $firstErr) {
+                if (! str_contains($firstErr->getMessage(), 'Resolving timed out')) {
+                    throw $firstErr;
+                }
+                $response = $send();
+            }
         } catch (\Throwable $e) {
             Log::warning('Mapbox request failed: '.$e->getMessage());
 

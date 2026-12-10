@@ -121,15 +121,22 @@ Route::prefix('api')->group(function () {
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     })->name('api.csrf.token');
 
-    Route::get('/routes/calculate', [RouteCalculationController::class, 'calculate'])->name('api.routes.calculate');
+    Route::get('/routes/calculate', [RouteCalculationController::class, 'calculate'])
+        ->middleware('throttle:60,1')
+        ->name('api.routes.calculate');
     Route::get('/maps/tiles/{z}/{x}/{y}', [RouteCalculationController::class, 'tile'])
         ->whereNumber(['z', 'x', 'y'])
+        ->middleware('throttle:180,1')
         ->name('api.maps.tile');
-    Route::get('/locations/search', [LocationSearchController::class, 'search'])->name('api.locations.search');
+    Route::get('/locations/search', [LocationSearchController::class, 'search'])
+        ->middleware('throttle:60,1')
+        ->name('api.locations.search');
     Route::post('/locations/requests', [LocationSearchController::class, 'requestLocation'])
         ->middleware('throttle:6,1')
         ->name('api.locations.requests.store');
-    Route::get('/locations/detect', [LocationSearchController::class, 'detect'])->name('api.locations.detect');
+    Route::get('/locations/detect', [LocationSearchController::class, 'detect'])
+        ->middleware('throttle:30,1')
+        ->name('api.locations.detect');
     Route::get('/locations', function () {
         return response()->json([
             'success' => true,

@@ -162,6 +162,21 @@ class BookingAdminController extends Controller
             ], 422);
         }
 
+        $tz = (string) config('app.timezone', 'UTC');
+        $departureTimeFormatted = now($tz)->addHours(2)->format('Y-m-d H:i:s');
+        if (! empty($validated['departure_time'] ?? null)) {
+            try {
+                $departureTimeFormatted = Carbon::parse((string) $validated['departure_time'], $tz)
+                    ->setTimezone($tz)
+                    ->format('Y-m-d H:i:s');
+            } catch (\Throwable) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Please provide a valid scheduled departure date and time.',
+                ], 422);
+            }
+        }
+
         $attributes = [
             'booking_reference' => $bookingRef,
             'service_type' => $validated['service_type'],
@@ -169,7 +184,7 @@ class BookingAdminController extends Controller
             'route_summary' => "{$validated['from_city']} → {$validated['to_city']}",
             'pickup_location' => $validated['pickup_location'],
             'drop_location' => $validated['drop_location'],
-            'departure_time' => ! empty($validated['departure_time'] ?? null) ? date('Y-m-d H:i:s', strtotime($validated['departure_time'])) : now()->addHours(2),
+            'departure_time' => $departureTimeFormatted,
             'customer_name' => $validated['customer_name'],
             'customer_phone' => IndianPhone::format($validated['customer_phone']),
             'customer_email' => $validated['customer_email'] ?? null,
@@ -291,6 +306,7 @@ class BookingAdminController extends Controller
             'cab_type' => 'sometimes|nullable|string|max:30',
             'trip_type' => 'sometimes|nullable|string',
             'departure_time' => 'nullable|string',
+            'clear_departure_time' => 'nullable|boolean',
             'notify_customer' => 'nullable|boolean',
             'base_fare' => 'sometimes|numeric|min:0',
             'toll_fare' => 'sometimes|numeric|min:0',
@@ -372,6 +388,9 @@ class BookingAdminController extends Controller
             $validated['local_stops'] = $cleanStops !== [] ? array_slice($cleanStops, 0, 12) : null;
         }
 
+        $clearDepartureTime = $request->boolean('clear_departure_time');
+        unset($validated['clear_departure_time']);
+
         if (array_key_exists('departure_time', $validated)) {
             if (! empty($validated['departure_time'])) {
                 $tz = (string) config('app.timezone', 'UTC');
@@ -385,8 +404,11 @@ class BookingAdminController extends Controller
                         'message' => 'Please provide a valid scheduled departure date and time.',
                     ], 422);
                 }
-            } else {
+            } elseif ($clearDepartureTime) {
                 $validated['departure_time'] = null;
+            } else {
+                // Never wipe an existing booking's selected pickup date/time on partial or blank updates.
+                unset($validated['departure_time']);
             }
         }
 

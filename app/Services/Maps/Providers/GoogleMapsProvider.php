@@ -75,6 +75,16 @@ class GoogleMapsProvider implements MapProviderInterface
         if ($this->countryCodes() !== '') {
             $params['components'] = 'country:'.strtoupper($this->countryCodes());
         }
+        $geofence = \App\Services\RegionalLocationService::geofenceConfig();
+        if ($geofence['enabled']) {
+            $params['bounds'] = sprintf(
+                '%F,%F|%F,%F',
+                $geofence['min_lat'],
+                $geofence['min_lng'],
+                $geofence['max_lat'],
+                $geofence['max_lng']
+            );
+        }
 
         $res = $this->executeWithKeyRotation($baseUrl, $path, $params);
         if (! $res['ok']) {
@@ -304,7 +314,8 @@ class GoogleMapsProvider implements MapProviderInterface
         $started = microtime(true);
 
         try {
-            $response = Http::timeout($this->timeout())
+            $response = Http::withOptions(\App\Services\Maps\MapGateway::httpClientOptions())
+                ->timeout($this->timeout())
                 ->acceptJson()
                 ->get(rtrim($baseUrl, '/').$path, $query);
         } catch (\Throwable $e) {
