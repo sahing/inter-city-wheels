@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\BerthUnavailable;
 use App\Exceptions\DistanceUnresolvable;
 use App\Exceptions\RegionGeofenceViolation;
+use App\Exceptions\SameLocationNotAllowed;
 use App\Models\Booking;
 use App\Models\BookingModification;
 use App\Models\CustomerTraveller;
@@ -107,6 +108,11 @@ class BookingController extends Controller
                 'from_city' => 'The from city field is required.',
             ]);
         }
+        if ($tripType === 'oneway' && $rawToCity === '') {
+            throw ValidationException::withMessages([
+                'to_city' => 'Please enter a destination city or location for One Way trips.',
+            ]);
+        }
         $toCity = $rawToCity !== '' ? $rawToCity : ($tripType === 'local' ? $rawFromCity : 'Destination');
 
         $tz = (string) config('app.timezone', 'UTC');
@@ -185,6 +191,15 @@ class BookingController extends Controller
                 'success' => false,
                 'code' => 'outside_service_region',
                 'message' => $e->getMessage(),
+            ] + $e->toArray(), 422);
+        } catch (SameLocationNotAllowed $e) {
+            return response()->json([
+                'success' => false,
+                'code' => 'same_location_not_allowed',
+                'message' => $e->getMessage(),
+                'errors' => [
+                    'to_city' => [$e->getMessage()],
+                ],
             ] + $e->toArray(), 422);
         } catch (DistanceUnresolvable $e) {
             return response()->json([

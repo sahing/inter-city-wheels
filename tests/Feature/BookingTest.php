@@ -516,4 +516,54 @@ class BookingTest extends TestCase
         $this->assertStringNotContainsString('route = { dist: 345', $js);
         $this->assertStringNotContainsString('state.cab.distance || 132', $js);
     }
+
+    public function test_oneway_prevents_same_location_booking_and_never_uses_default_25km(): void
+    {
+        // 1. Direct & alias-identical endpoints must be rejected on One Way quote requests
+        $sameExact = $this->getJson('/api/routes/calculate?trip_type=oneway&from=Berhampore&to=Berhampore&fleet=sedan');
+        $sameExact->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'same_location_not_allowed');
+
+        $sameAlias = $this->getJson('/api/routes/calculate?trip_type=oneway&from='.urlencode('Berhampore, West Bengal (Murshidabad)').'&to='.urlencode('Baharampur, West Bengal (Murshidabad)'));
+        $sameAlias->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'same_location_not_allowed');
+
+        // 2. Booking submission must block One Way same-location payloads without creating any booking
+        $customer = User::where('role', 'customer')->firstOrFail();
+        $beforeCount = Booking::count();
+
+        $sameBooking = $this->actingAs($customer)->postJson('/api/bookings', [
+            'service_type' => 'cab',
+            'trip_type' => 'oneway',
+            'from_city' => 'Berhampore',
+            'to_city' => 'Berhampore',
+            'pickup_location' => 'Berhampore Stand',
+            'drop_location' => 'Berhampore Market',
+            'customer_name' => 'Same City Blocker',
+            'customer_phone' => '+91 98765 43210',
+            'fleet_category' => 'sedan',
+        ]);
+        $sameBooking->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'same_location_not_allowed')
+            ->assertJsonValidationErrors(['to_city']);
+
+        $this->assertSame($beforeCount, Booking::count());
+
+        // 3. Fallback Haversine helper must never invent a 25 km floor for zero or short distances
+        $zeroMetrics = \App\Services\RegionalLocationService::computeRouteMetrics(24.0988, 88.2514, 24.0988, 88.2514);
+        $this->assertSame(0, (int) $zeroMetrics['distance_km']);
+
+        $shortMetrics = \App\Services\RegionalLocationService::computeRouteMetrics(24.0988, 88.2514, 24.1300, 88.2600);
+        $this->assertGreaterThan(0, (int) $shortMetrics['distance_km']);
+        $this->assertLessThan(25, (int) $shortMetrics['distance_km']);
+
+        // 4. Frontend blocks same-location One Way routes and removes Math.max(roadKm, 25)
+        $js = file_get_contents(public_path('js/app.js')) ?: '';
+        $this->assertStringContainsString('function isSameOneWayEndpoint', $js);
+        $this->assertStringContainsString("if (s1Dist) s1Dist.textContent = 'Not allowed';", $js);
+        $this->assertStringNotContainsString('Math.max(roadKm, 25)', $js);
+    }
 }

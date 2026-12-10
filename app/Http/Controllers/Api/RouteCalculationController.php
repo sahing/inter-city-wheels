@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\DistanceUnresolvable;
 use App\Exceptions\RegionGeofenceViolation;
+use App\Exceptions\SameLocationNotAllowed;
 use App\Http\Controllers\Controller;
 use App\Services\FareCalculatorService;
 use Illuminate\Http\Request;
@@ -96,6 +97,14 @@ class RouteCalculationController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'outside_service_region',
+                'message' => $e->getMessage(),
+                'request_id' => $requestId,
+                'location_request_id' => $locationRequestId,
+            ] + $e->toArray(), 422);
+        } catch (SameLocationNotAllowed $e) {
+            return response()->json([
+                'success' => false,
+                'code' => 'same_location_not_allowed',
                 'message' => $e->getMessage(),
                 'request_id' => $requestId,
                 'location_request_id' => $locationRequestId,

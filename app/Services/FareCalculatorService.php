@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\DistanceUnresolvable;
 use App\Exceptions\RegionGeofenceViolation;
+use App\Exceptions\SameLocationNotAllowed;
 use App\Models\AirportHub;
 use App\Models\Booking;
 use App\Models\BookingTypeCarRate;
@@ -158,7 +159,11 @@ class FareCalculatorService
             $airportDist = 0;
 
             if ($cleanFrom !== '' && $cleanTo !== '' && strtolower($cleanFrom) !== strtolower($cleanTo)) {
-                $route = $this->resolveRoute($cleanFrom, $cleanTo);
+                if ($tripType === 'oneway') {
+            $this->assertDistinctOneWayEndpoints($from, $to, $cleanFrom, $cleanTo, $input);
+        }
+
+        $route = $this->resolveRoute($cleanFrom, $cleanTo);
                 if ($route) {
                     $airportDist = (int) $route->distance_km;
                 } else {
@@ -201,6 +206,10 @@ class FareCalculatorService
                 'availability_guaranteed' => true,
                 'region_note' => null,
             ];
+        }
+
+        if ($tripType === 'oneway') {
+            $this->assertDistinctOneWayEndpoints($from, $to, $cleanFrom, $cleanTo, $input);
         }
 
         $route = $this->resolveRoute($cleanFrom, $cleanTo);
@@ -1246,6 +1255,61 @@ class FareCalculatorService
      *   to_lng: float
      * }|null
      */
+    /**
+     * Reject One Way requests where pickup and drop resolve to the same place.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private function assertDistinctOneWayEndpoints(
+        string $rawFrom,
+        string $rawTo,
+        string $cleanFrom,
+        string $cleanTo,
+        array $input
+    ): void {
+        $fromLabel = $cleanFrom !== '' ? $cleanFrom : trim($rawFrom);
+        $toLabel = $cleanTo !== '' ? $cleanTo : trim($rawTo);
+
+        $fromLat = $input['from_lat'] ?? null;
+        $fromLng = $input['from_lng'] ?? null;
+        $toLat = $input['to_lat'] ?? null;
+        $toLng = $input['to_lng'] ?? null;
+        $coordDistanceKm = ($fromLat !== null && $fromLng !== null && $fromLat !== '' && $fromLng !== ''
+            && $toLat !== null && $toLng !== null && $toLat !== '' && $toLng !== '')
+            ? RegionalLocationService::haversineKm(
+                (float) $fromLat,
+                (float) $fromLng,
+                (float) $toLat,
+                (float) $toLng
+            )
+            : null;
+
+        if ($coordDistanceKm !== null && $coordDistanceKm < 0.5) {
+            throw new SameLocationNotAllowed($fromLabel, $toLabel);
+        }
+
+        $normFullFrom = mb_strtolower(preg_replace('/\s+/', ' ', trim($rawFrom)) ?? '');
+        $normFullTo = mb_strtolower(preg_replace('/\s+/', ' ', trim($rawTo)) ?? '');
+        if ($normFullFrom !== '' && $normFullFrom === $normFullTo) {
+            throw new SameLocationNotAllowed($fromLabel, $toLabel);
+        }
+
+        if ($cleanFrom !== '' && $cleanTo !== '') {
+            $fromAliases = array_map(
+                static fn (string $v): string => mb_strtolower(preg_replace('/\s+/', ' ', trim($v)) ?? ''),
+                RegionalLocationService::normalizeAliases($cleanFrom)
+            );
+            $toAliases = array_map(
+                static fn (string $v): string => mb_strtolower(preg_replace('/\s+/', ' ', trim($v)) ?? ''),
+                RegionalLocationService::normalizeAliases($cleanTo)
+            );
+            $aliasesOverlap = array_intersect(array_filter($fromAliases), array_filter($toAliases)) !== [];
+            if ($aliasesOverlap && ($coordDistanceKm === null || $coordDistanceKm < 0.5)) {
+                throw new SameLocationNotAllowed($fromLabel, $toLabel);
+            }
+        }
+    }
+
     private function measureFromCoordinates(array $input, string $from, string $to): ?array
     {
         [$fromLat, $fromLng, $fromSource] = $this->coordinatesFor($input, 'from', $from);
@@ -1255,7 +1319,12 @@ class FareCalculatorService
             return null;
         }
 
-        if ($fromLat === $toLat && $fromLng === $toLng) {
+        if (($fromLat === $toLat && $fromLng === $toLng)
+            || RegionalLocationService::haversineKm((float) $fromLat, (float) $fromLng, (float) $toLat, (float) $toLng) < 0.5) {
+            if (($input['trip_type'] ?? 'oneway') === 'oneway') {
+                throw new SameLocationNotAllowed($from, $to);
+            }
+
             return null;
         }
 
@@ -1299,6 +1368,9 @@ class FareCalculatorService
         }
 
         $metrics = RegionalLocationService::computeRouteMetrics($fromLat, $fromLng, $toLat, $toLng);
+        if ((int) ($metrics['distance_km'] ?? 0) <= 0) {
+            return null;
+        }
 
         return [
             'distance_km' => (int) $metrics['distance_km'],

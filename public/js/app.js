@@ -2988,6 +2988,75 @@ window.toggleAirportDirection = function (dir, options = {}) {
 let cabQuoteDebounceTimer = null;
 let cabQuoteAbortController = null;
 
+const CAB_CITY_ALIAS_CANON = {
+  berhampore: 'baharampur',
+  berhampur: 'baharampur',
+  baharampur: 'baharampur',
+  calcutta: 'kolkata',
+  dighabeach: 'digha',
+  newdigha: 'digha',
+  olddigha: 'digha',
+  burdwan: 'bardhaman',
+  santiniketan: 'bolpur',
+  bangalore: 'bengaluru',
+  bombay: 'mumbai',
+  madras: 'chennai',
+  panaji: 'goa',
+  panjim: 'goa'
+};
+
+function canonicalCityKey(rawVal) {
+  const firstPart = String(rawVal || '').split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  return CAB_CITY_ALIAS_CANON[firstPart] || firstPart;
+}
+
+function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLng = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return 6371 * c;
+}
+
+function isSameOneWayEndpoint(overrideSnap = null) {
+  const snap = overrideSnap || (typeof getEffectiveRouteSnapshot === 'function' ? getEffectiveRouteSnapshot() : null);
+  const tripType = snap ? (snap.tripType || state.cab.tripType) : state.cab.tripType;
+  if (tripType !== 'oneway') return false;
+
+  const fromEl = document.getElementById('rental-from-city');
+  const toEl = document.getElementById('rental-to-city');
+  const rawFrom = snap?.fromText ?? (fromEl?.value || '');
+  const rawTo = snap?.toText ?? (toEl?.value || '');
+  const normFullFrom = String(rawFrom).trim().toLowerCase().replace(/\s+/g, ' ');
+  const normFullTo = String(rawTo).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!normFullFrom || !normFullTo) return false;
+
+  const fromLat = snap?.fromLat != null ? Number(snap.fromLat) : parseFloat(fromEl?.dataset?.lat);
+  const fromLng = snap?.fromLng != null ? Number(snap.fromLng) : parseFloat(fromEl?.dataset?.lng);
+  const toLat = snap?.toLat != null ? Number(snap.toLat) : parseFloat(toEl?.dataset?.lat);
+  const toLng = snap?.toLng != null ? Number(snap.toLng) : parseFloat(toEl?.dataset?.lng);
+  const hasBothCoords = Number.isFinite(fromLat) && Number.isFinite(fromLng) && Number.isFinite(toLat) && Number.isFinite(toLng);
+  const coordDistKm = hasBothCoords ? haversineDistanceKm(fromLat, fromLng, toLat, toLng) : null;
+
+  if (coordDistKm !== null && coordDistKm < 0.5) {
+    return true;
+  }
+
+  if (normFullFrom === normFullTo) {
+    return true;
+  }
+
+  const keyFrom = canonicalCityKey(normFullFrom);
+  const keyTo = canonicalCityKey(normFullTo);
+  if (keyFrom && keyTo && keyFrom === keyTo && (coordDistKm === null || coordDistKm < 0.5)) {
+    return true;
+  }
+
+  return false;
+}
+
 function updateRentalRouteStats(options = {}) {
   if (isCabRouteLocked()) {
     updateRouteRecapTexts();
@@ -3042,6 +3111,23 @@ function updateRentalRouteStats(options = {}) {
     state.cab.distance = 0;
     state.cab.travelTime = '';
     state.cab.tollEstimate = 0;
+    state.cab.distanceSource = '';
+    updateRouteRecapTexts();
+    updateTotalCabFare();
+    return;
+  }
+
+  if (state.cab.tripType === 'oneway' && isSameOneWayEndpoint()) {
+    state.cab.distance = 0;
+    state.cab.travelTime = '';
+    state.cab.tollEstimate = 0;
+    state.cab.distanceSource = '';
+    state.cab.serverQuote = null;
+    state.cab.quoteError = 'Pickup and destination cannot be the same location for One Way trips.';
+    clearTimeout(cabQuoteDebounceTimer);
+    if (cabQuoteAbortController) {
+      try { cabQuoteAbortController.abort('same_location'); } catch (_) { }
+    }
     updateRouteRecapTexts();
     updateTotalCabFare();
     return;
@@ -3091,20 +3177,19 @@ function updateRentalRouteStats(options = {}) {
     const c1 = CITY_DATABASE[from] || CITY_DATABASE[ALIAS_MAP[from]];
     const c2 = CITY_DATABASE[to] || CITY_DATABASE[ALIAS_MAP[to]];
     if (c1 && c2) {
-      const rad = Math.PI / 180;
-      const dLat = (c2.lat - c1.lat) * rad;
-      const dLng = (c2.lng - c1.lng) * rad;
-      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(c1.lat * rad) * Math.cos(c2.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      const straightKm = Math.round(6371 * c);
-      const roadKm = Math.round(straightKm * 1.25);
-      const roadDist = Math.max(roadKm, 25);
-      const totalMins = Math.max(20, Math.round((roadDist / 45) * 60));
-      const hours = Math.floor(totalMins / 60);
-      const mins = totalMins % 60;
-      const timeStr = hours > 0 ? (mins > 0 ? `${hours}h ${mins}m` : `${hours}h`) : `${mins}m`;
-      route = { dist: roadDist, time: timeStr, toll: Math.round(roadDist * 0.9) };
-      routeSource = 'client_estimate';
+      const straightKm = haversineDistanceKm(c1.lat, c1.lng, c2.lat, c2.lng);
+      const roadDist = Math.round(straightKm * 1.25);
+      if (roadDist > 0) {
+        const totalMins = Math.max(5, Math.round((roadDist / 45) * 60));
+        const hours = Math.floor(totalMins / 60);
+        const mins = totalMins % 60;
+        const timeStr = hours > 0 ? (mins > 0 ? `${hours}h ${mins}m` : `${hours}h`) : `${mins}m`;
+        route = { dist: roadDist, time: timeStr, toll: Math.round(roadDist * 0.9) };
+        routeSource = 'client_estimate';
+      } else {
+        route = { dist: 0, time: '', toll: 0 };
+        routeSource = '';
+      }
     } else {
       route = { dist: 0, time: '', toll: 0 };
       routeSource = '';
@@ -3192,6 +3277,7 @@ function cabQuoteParams() {
   }
 
   if (!from || !to) return null;
+  if (tripType === 'oneway' && isSameOneWayEndpoint(snap)) return null;
 
   if (!state.cab.locationRequestId) {
     mintLocationRequestId('quote');
@@ -3361,6 +3447,9 @@ async function refreshCabQuote() {
           restoreLockedRouteInputsFromState();
         }
         updateRouteRecapTexts();
+        if (bookingMapViewOpen && typeof window.syncBookingMapPreview === 'function') {
+          window.syncBookingMapPreview({ fitBounds: true, forceZoom: true });
+        }
       } else if (isCabRouteLocked() && state.cab.lockedRoute) {
         state.cab.lockedRoute.quoteSnapshot = data;
       }
@@ -3548,7 +3637,7 @@ window.exploreCabs = function () {
       document.getElementById('rental-to-city')?.focus();
       return;
     }
-    if (fromVal.toLowerCase() === toVal.toLowerCase()) {
+    if (isSameOneWayEndpoint()) {
       showToast('Pickup and Destination cannot be identical for One Way trips.', 'warning');
       return;
     }
@@ -4122,15 +4211,36 @@ function updateRouteRecapTexts() {
     }
   }
 
+  const sameOneWay = state.cab.tripType === 'oneway' && hasRoute && isSameOneWayEndpoint();
+
   // Step 1 strip
+  const s1Strip = document.querySelector('.cab-route-insight-strip');
   const s1Route = document.getElementById('step1-route-name');
   if (s1Route) s1Route.textContent = routeLabel;
   const s1Dist = document.getElementById('step1-dist');
-  if (s1Dist) s1Dist.textContent = dist > 0 ? `${dist} km` : '—';
   const s1Time = document.getElementById('step1-time');
-  if (s1Time) s1Time.textContent = time || '—';
   const s1Toll = document.getElementById('step1-toll');
-  if (s1Toll) s1Toll.textContent = dist > 0 ? `₹${toll} Included` : '—';
+  const exploreBtn = document.getElementById('btn-explore-cabs');
+
+  if (sameOneWay) {
+    if (s1Strip) s1Strip.classList.add('is-same-location-error');
+    if (s1Dist) s1Dist.textContent = 'Not allowed';
+    if (s1Time) s1Time.textContent = 'Pickup & drop cannot be same';
+    if (s1Toll) s1Toll.textContent = 'Select a different drop';
+    if (exploreBtn) {
+      exploreBtn.disabled = true;
+      exploreBtn.setAttribute('aria-disabled', 'true');
+    }
+  } else {
+    if (s1Strip) s1Strip.classList.remove('is-same-location-error');
+    if (s1Dist) s1Dist.textContent = dist > 0 ? `${dist} km` : '—';
+    if (s1Time) s1Time.textContent = time || '—';
+    if (s1Toll) s1Toll.textContent = dist > 0 ? `₹${toll} Included` : '—';
+    if (exploreBtn) {
+      exploreBtn.disabled = false;
+      exploreBtn.removeAttribute('aria-disabled');
+    }
+  }
 
   // Step 2 banner
   const recapRoute = document.getElementById('recap-route');
@@ -4256,6 +4366,11 @@ async function handleConfirmCabBooking() {
 
   if (!fromCityName || !toCityName) {
     showToast('Please enter both pickup and drop cities/locations.', 'warning');
+    return;
+  }
+
+  if (state.cab.tripType === 'oneway' && isSameOneWayEndpoint()) {
+    showToast('Pickup and Destination cannot be the same location for One Way trips.', 'warning');
     return;
   }
 
@@ -5171,12 +5286,18 @@ window.toggleBookingMapView = function (forceOpen) {
   if (nextOpen) {
     initBookingLocatorMap();
     requestAnimationFrame(() => {
-      if (bookingLocatorMap) bookingLocatorMap.invalidateSize();
-      window.syncBookingMapPreview({ fitBounds: true });
+      if (bookingLocatorMap) bookingLocatorMap.invalidateSize(false);
+      window.syncBookingMapPreview({ fitBounds: true, forceZoom: true });
       const curGeom = state.cab.serverQuote && state.cab.serverQuote.route && state.cab.serverQuote.route.geometry;
       if ((!Array.isArray(curGeom) || curGeom.length < 2) && typeof refreshCabQuote === 'function') {
         refreshCabQuote();
       }
+      setTimeout(() => {
+        if (bookingMapViewOpen && bookingLocatorMap) {
+          bookingLocatorMap.invalidateSize(false);
+          window.syncBookingMapPreview({ fitBounds: true, forceZoom: true });
+        }
+      }, 90);
     });
   }
 };
@@ -5292,7 +5413,9 @@ window.syncBookingMapPreview = function (options = {}) {
   const providerLabel = rawEngine.includes('google')
     ? 'Google Maps'
     : (rawEngine.includes('mapbox') ? 'Mapbox' : (rawEngine.includes('osrm') || rawEngine.includes('osm') ? 'OpenStreetMap' : 'Route API'));
-  if (fromCoords && toCoords) {
+  if (isSameOneWayEndpoint(snap)) {
+    setBookingMapStatus('Pickup and Drop cannot be the same location for One Way trips — move either pin to a different destination.');
+  } else if (fromCoords && toCoords) {
     if (roadGeometry && roadGeometry.length >= 2 && distVal > 0) {
       setBookingMapStatus(`Driving Road Route: ${distVal} km${timeVal ? ` (${timeVal})` : ''} via ${providerLabel} — Drag pins or click map to adjust.`);
     } else if (distVal > 0 && state.cab.distanceSource !== 'client_estimate') {
@@ -5302,22 +5425,46 @@ window.syncBookingMapPreview = function (options = {}) {
     }
   }
 
-  const geomKey = roadGeometry && roadGeometry.length >= 2 ? `|g:${roadGeometry.length}` : '';
+  let geomKey = '';
+  if (roadGeometry && roadGeometry.length >= 2) {
+    const firstPt = roadGeometry[0];
+    const midPt = roadGeometry[Math.floor(roadGeometry.length / 2)];
+    const lastPt = roadGeometry[roadGeometry.length - 1];
+    geomKey = `|g:${roadGeometry.length}:${firstPt[0].toFixed(3)},${firstPt[1].toFixed(3)}:${midPt[0].toFixed(3)},${midPt[1].toFixed(3)}:${lastPt[0].toFixed(3)},${lastPt[1].toFixed(3)}`;
+  }
   const boundsKey = [
-    fromCoords ? `${fromCoords.lat.toFixed(3)},${fromCoords.lng.toFixed(3)}` : '',
-    toCoords ? `${toCoords.lat.toFixed(3)},${toCoords.lng.toFixed(3)}` : '',
+    fromCoords ? `${fromCoords.lat.toFixed(4)},${fromCoords.lng.toFixed(4)}` : '',
+    toCoords ? `${toCoords.lat.toFixed(4)},${toCoords.lng.toFixed(4)}` : '',
     geomKey
   ].join('|');
 
   if (options.forceZoom || (options.fitBounds !== false && boundsKey !== bookingMapLastBoundsKey)) {
     bookingMapLastBoundsKey = boundsKey;
-    if (bookingLocatorLine && roadGeometry && roadGeometry.length >= 2) {
-      bookingLocatorMap.fitBounds(bookingLocatorLine.getBounds(), { padding: [40, 40], maxZoom: 14 });
-    } else if (fromCoords && toCoords) {
-      bookingLocatorMap.fitBounds(
-        L.latLngBounds([[fromCoords.lat, fromCoords.lng], [toCoords.lat, toCoords.lng]]),
-        { padding: [45, 45], maxZoom: 14 }
-      );
+    if (typeof bookingLocatorMap.invalidateSize === 'function') {
+      bookingLocatorMap.invalidateSize(false);
+    }
+
+    let routeBounds = null;
+    if (bookingLocatorLine && typeof bookingLocatorLine.getBounds === 'function') {
+      const lineBounds = bookingLocatorLine.getBounds();
+      if (lineBounds && typeof lineBounds.isValid === 'function' && lineBounds.isValid()) {
+        routeBounds = L.latLngBounds(lineBounds.getSouthWest(), lineBounds.getNorthEast());
+      }
+    }
+    if (fromCoords && toCoords) {
+      if (routeBounds) {
+        routeBounds.extend([fromCoords.lat, fromCoords.lng]);
+        routeBounds.extend([toCoords.lat, toCoords.lng]);
+      } else {
+        routeBounds = L.latLngBounds([
+          [fromCoords.lat, fromCoords.lng],
+          [toCoords.lat, toCoords.lng]
+        ]);
+      }
+    }
+
+    if (routeBounds && typeof routeBounds.isValid === 'function' && routeBounds.isValid()) {
+      bookingLocatorMap.fitBounds(routeBounds, { padding: [45, 45], maxZoom: 14, animate: true });
     } else if (fromCoords) {
       bookingLocatorMap.setView([fromCoords.lat, fromCoords.lng], 13);
     } else if (toCoords) {

@@ -8700,6 +8700,25 @@ dialog.driver-auction-sheet-dialog::backdrop {
   transform: translateY(0);
 }
 
+.btn-explore-cabs:disabled,
+.btn-explore-cabs[aria-disabled="true"] {
+  background: #cbd5e1;
+  color: #475569;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.cab-route-insight-strip.is-same-location-error {
+  border-color: #fca5a5;
+  background: linear-gradient(145deg, #fef2f2, #fee2e2);
+  color: #991b1b;
+}
+
+.cab-route-insight-strip.is-same-location-error .cab-route-overview>.material-symbols-outlined {
+  color: #dc2626;
+}
+
 /* Laurel Wreath Badge */
 .rental-laurel-badge {
   display: flex;

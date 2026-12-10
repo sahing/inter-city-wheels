@@ -705,9 +705,9 @@ class RegionalLocationService
     }
 
     /**
-     * Compute Haversine distance, road distance multiplier, drive time, and toll.
+     * Compute Haversine straight-line distance in kilometres between two points.
      */
-    public static function computeRouteMetrics(float $lat1, float $lng1, float $lat2, float $lng2): array
+    public static function haversineKm(float $lat1, float $lng1, float $lat2, float $lng2): float
     {
         $dLat = deg2rad($lat2 - $lat1);
         $dLng = deg2rad($lng2 - $lng1);
@@ -717,13 +717,31 @@ class RegionalLocationService
              sin($dLng / 2) * sin($dLng / 2);
 
         $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
-        $straightKm = 6371 * $c;
 
-        // Realistic road curvature multiplier in India (1.20 - 1.25x)
-        $roadKm = max(25, (int) round($straightKm * 1.22));
+        return 6371.0 * $c;
+    }
+
+    /**
+     * Compute Haversine distance, road distance multiplier, drive time, and toll.
+     */
+    public static function computeRouteMetrics(float $lat1, float $lng1, float $lat2, float $lng2): array
+    {
+        $straightKm = self::haversineKm($lat1, $lng1, $lat2, $lng2);
+
+        // Realistic road curvature multiplier in India (1.20 - 1.25x), never invent a default floor.
+        $roadKm = (int) round($straightKm * 1.22);
+
+        if ($roadKm <= 0) {
+            return [
+                'straight_km' => round($straightKm, 1),
+                'distance_km' => 0,
+                'estimated_time' => '',
+                'base_toll' => 0.0,
+            ];
+        }
 
         // Average outstation speed 45 km/h with highway transitions
-        $totalMins = max(25, (int) round(($roadKm / 45) * 60));
+        $totalMins = max(5, (int) round(($roadKm / 45) * 60));
         $hours = (int) floor($totalMins / 60);
         $mins = $totalMins % 60;
         $timeStr = $hours > 0 ? ($mins > 0 ? "{$hours}h {$mins}m" : "{$hours}h") : "{$mins}m";

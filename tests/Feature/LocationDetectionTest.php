@@ -154,6 +154,10 @@ class LocationDetectionTest extends TestCase
         $this->assertStringContainsString('window.setBookingMapPinMode', $jsContent);
         $this->assertStringContainsString('window.syncBookingMapPreview', $jsContent);
         $this->assertStringContainsString('handleBookingMapSelect', $jsContent);
+        $this->assertStringContainsString('bookingLocatorMap.invalidateSize(false)', $jsContent);
+        $this->assertStringContainsString('bookingLocatorLine.getBounds()', $jsContent);
+        $this->assertStringContainsString('bookingLocatorMap.fitBounds(routeBounds', $jsContent);
+        $this->assertStringContainsString('if (bookingMapViewOpen && typeof window.syncBookingMapPreview === \'function\')', $jsContent);
 
         // Pinning coordinates resolves via /api/locations/detect and calculates route KM cleanly
         config([
