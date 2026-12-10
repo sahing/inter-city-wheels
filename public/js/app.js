@@ -3070,6 +3070,7 @@ function updateRentalRouteStats(options = {}) {
   const reverseAliasKey = `${ALIAS_MAP[to] || to}-${ALIAS_MAP[from] || from}`;
 
   let route = null;
+  let routeSource = '';
   if (state.cab.tripType === 'local') {
     const pkgObj = typeof window.getSelectedLocalPackageObject === 'function' ? window.getSelectedLocalPackageObject() : null;
     if (pkgObj) {
@@ -3078,13 +3079,15 @@ function updateRentalRouteStats(options = {}) {
         time: `${Number(pkgObj.duration_hours) || 0} hrs`,
         toll: 0
       };
+      routeSource = 'local_package';
     }
   } else {
     route = ROUTE_MATRIX[routeKey] || ROUTE_MATRIX[aliasKey] || ROUTE_MATRIX[reverseKey] || ROUTE_MATRIX[reverseAliasKey];
+    if (route) routeSource = 'route_table';
   }
 
   if (!route) {
-    // Dynamic distance calculation based on coordinates if available
+    // Dynamic distance calculation based on coordinates if available (pending server API quote)
     const c1 = CITY_DATABASE[from] || CITY_DATABASE[ALIAS_MAP[from]];
     const c2 = CITY_DATABASE[to] || CITY_DATABASE[ALIAS_MAP[to]];
     if (c1 && c2) {
@@ -3101,14 +3104,17 @@ function updateRentalRouteStats(options = {}) {
       const mins = totalMins % 60;
       const timeStr = hours > 0 ? (mins > 0 ? `${hours}h ${mins}m` : `${hours}h`) : `${mins}m`;
       route = { dist: roadDist, time: timeStr, toll: Math.round(roadDist * 0.9) };
+      routeSource = 'client_estimate';
     } else {
       route = { dist: 0, time: '', toll: 0 };
+      routeSource = '';
     }
   }
 
   state.cab.distance = route.dist;
   state.cab.travelTime = route.time;
   state.cab.tollEstimate = route.toll;
+  state.cab.distanceSource = routeSource;
 
   updateRouteRecapTexts();
   updateTotalCabFare();
@@ -3210,7 +3216,7 @@ function cabQuoteParams() {
 
   params.set('fleet', state.cab.selectedFleet || 'suv');
   params.set('include_tolls', state.cab.includeTolls ? '1' : '0');
-  if (bookingMapViewOpen) params.set('include_geometry', '1');
+  params.set('include_geometry', '1');
   if (state.cab.petFriendly) params.set('pet_friendly', '1');
   if (state.cab.nightAllowance) params.set('night_allowance', '1');
   if (state.cab.luggageCarrier) params.set('luggage_carrier', '1');
@@ -3336,6 +3342,7 @@ async function refreshCabQuote() {
         state.cab.distance = data.route.distance_km;
         state.cab.travelTime = data.route.estimated_time;
         state.cab.tollEstimate = data.route.base_toll;
+        state.cab.distanceSource = 'server';
 
         // Ground resolved endpoint coordinates onto the locked snapshot & inputs so later refreshes hit identical coordinates
         if (isCabRouteLocked() && state.cab.lockedRoute) {
@@ -5276,16 +5283,19 @@ window.syncBookingMapPreview = function (options = {}) {
     }).addTo(bookingLocatorMap);
   }
 
-  const distVal = Number(route?.distance_km ?? state.cab.distance ?? 0);
-  const timeVal = route?.estimated_time || state.cab.travelTime || '';
+  const serverDist = route?.distance_km != null ? Number(route.distance_km) : null;
+  const distVal = serverDist != null
+    ? serverDist
+    : (state.cab.distanceSource === 'route_table' || state.cab.distanceSource === 'local_package' ? Number(state.cab.distance || 0) : 0);
+  const timeVal = route?.estimated_time || (serverDist != null ? state.cab.travelTime : '') || '';
   const rawEngine = String(route?.route_engine || route?.distance_source || window.PLATFORM_SETTINGS?.map_active_provider || '').toLowerCase();
-  const providerLabel = rawEngine.includes('mapbox')
-    ? 'Mapbox'
-    : (rawEngine.includes('google') ? 'Google Maps' : (rawEngine.includes('osrm') || rawEngine.includes('osm') ? 'OpenStreetMap' : 'Route API'));
+  const providerLabel = rawEngine.includes('google')
+    ? 'Google Maps'
+    : (rawEngine.includes('mapbox') ? 'Mapbox' : (rawEngine.includes('osrm') || rawEngine.includes('osm') ? 'OpenStreetMap' : 'Route API'));
   if (fromCoords && toCoords) {
     if (roadGeometry && roadGeometry.length >= 2 && distVal > 0) {
       setBookingMapStatus(`Driving Road Route: ${distVal} km${timeVal ? ` (${timeVal})` : ''} via ${providerLabel} — Drag pins or click map to adjust.`);
-    } else if (distVal > 0) {
+    } else if (distVal > 0 && state.cab.distanceSource !== 'client_estimate') {
       setBookingMapStatus(`Route Distance: ${distVal} km${timeVal ? ` (${timeVal})` : ''} via ${providerLabel} — Fetching road path overlay...`);
     } else {
       setBookingMapStatus(`Calculating driving road distance and route path (${providerLabel})...`);
@@ -20268,8 +20278,8 @@ window.saveAdminMapSettings = async function (e) {
   if (btn) btn.disabled = true;
 
   const payload = {
-    map_primary_provider: document.getElementById('setting-map-primary-provider')?.value || 'osm',
-    map_fallback_provider: document.getElementById('setting-map-fallback-provider')?.value || 'osm',
+    map_primary_provider: document.getElementById('setting-map-primary-provider')?.value || 'google',
+    map_fallback_provider: document.getElementById('setting-map-fallback-provider')?.value || 'mapbox',
     map_provider_routing_mode: document.getElementById('setting-map-provider-routing-mode')?.value || 'priority_fallback',
     map_db_cache_enabled: Boolean(document.getElementById('setting-map-db-cache')?.checked),
     map_log_cache_hits: Boolean(document.getElementById('setting-map-log-cache-hits')?.checked),
@@ -20311,8 +20321,8 @@ window.saveAdminMapSettings = async function (e) {
     if (res.ok && data.success) {
       showToast(data.message || 'Map settings saved!', 'success');
       const cfg = data.map_settings || {};
-      if (window.PLATFORM_SETTINGS && cfg.map_active_provider) {
-        window.PLATFORM_SETTINGS.map_active_provider = cfg.map_active_provider;
+      if (window.PLATFORM_SETTINGS) {
+        window.PLATFORM_SETTINGS.map_active_provider = cfg.map_active_provider || 'none';
       }
       if (typeof window.refreshBookingLocatorTileLayer === 'function') {
         window.refreshBookingLocatorTileLayer();
@@ -20346,9 +20356,13 @@ window.saveAdminMapSettings = async function (e) {
       window.syncAdminMapProviderCardUi('google');
       const ovLbl = document.getElementById('overview-map-provider-label');
       if (ovLbl) {
-        const p = String(cfg.map_primary_provider || 'osm').toUpperCase();
-        const fb = String(cfg.map_fallback_provider || 'osm').toUpperCase();
-        ovLbl.textContent = (fb !== 'NONE' && fb !== p) ? `${p} → ${fb} (DB Cache First)` : `${p} (DB Cache First)`;
+        const activeChainParts = [];
+        if (cfg.google_maps_enabled === '1' && cfg.google_maps_key_configured === '1') activeChainParts.push('GOOGLE');
+        if (cfg.mapbox_enabled === '1' && cfg.mapbox_token_configured === '1') activeChainParts.push('MAPBOX');
+        if (cfg.osm_enabled === '1') activeChainParts.push('OSM');
+        ovLbl.textContent = activeChainParts.length > 0
+          ? `${activeChainParts.join(' → ')} (DB Cache First)`
+          : 'NONE (All Providers Inactive)';
       }
       const mbInput = document.getElementById('setting-mapbox-token');
       if (mbInput) mbInput.value = '';

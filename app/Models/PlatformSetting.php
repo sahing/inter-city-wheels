@@ -781,8 +781,8 @@ class PlatformSetting extends Model
     public static function mapDefaults(): array
     {
         return [
-            'map_primary_provider' => (string) (config('services.maps.primary_provider', 'osm') ?: 'osm'),
-            'map_fallback_provider' => (string) (config('services.maps.fallback_provider', 'osm') ?: 'osm'),
+            'map_primary_provider' => (string) (config('services.maps.primary_provider', 'google') ?: 'google'),
+            'map_fallback_provider' => (string) (config('services.maps.fallback_provider', 'mapbox') ?: 'mapbox'),
             'map_provider_routing_mode' => 'priority_fallback',
             'map_db_cache_enabled' => config('services.maps.cache_first', true) ? '1' : '0',
             'map_route_ttl_days' => (string) max(0, (int) config('services.osm.route_ttl_days', 30)),
@@ -849,20 +849,9 @@ class PlatformSetting extends Model
         $mapboxActive = $resolved['mapbox_enabled'] === '1' && $resolved['mapbox_token_configured'] === '1';
         $googleActive = $resolved['google_maps_enabled'] === '1' && $resolved['google_maps_key_configured'] === '1';
         $osmActive = $resolved['osm_enabled'] === '1';
-        $primaryChoice = $resolved['map_primary_provider'];
-        $activeProvider = 'osm';
-        if ($primaryChoice === 'mapbox' && $mapboxActive) {
-            $activeProvider = 'mapbox';
-        } elseif ($primaryChoice === 'google' && $googleActive) {
-            $activeProvider = 'google';
-        } elseif ($primaryChoice === 'osm' && $osmActive) {
-            $activeProvider = 'osm';
-        } elseif ($mapboxActive) {
-            $activeProvider = 'mapbox';
-        } elseif ($googleActive) {
-            $activeProvider = 'google';
-        }
-        $resolved['map_active_provider'] = $activeProvider;
+        $resolved['map_active_provider'] = $googleActive
+            ? 'google'
+            : ($mapboxActive ? 'mapbox' : ($osmActive ? 'osm' : 'none'));
 
         return $resolved;
     }

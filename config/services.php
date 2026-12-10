@@ -108,8 +108,8 @@ return [
     */
 
     'maps' => [
-        'primary_provider' => env('MAP_PRIMARY_PROVIDER', 'osm'),
-        'fallback_provider' => env('MAP_FALLBACK_PROVIDER', 'osm'),
+        'primary_provider' => env('MAP_PRIMARY_PROVIDER', 'google'),
+        'fallback_provider' => env('MAP_FALLBACK_PROVIDER', 'mapbox'),
         'cache_first' => (bool) env('MAP_CACHE_FIRST', true),
         'log_cache_hits' => (bool) env('MAP_LOG_CACHE_HITS', true),
     ],

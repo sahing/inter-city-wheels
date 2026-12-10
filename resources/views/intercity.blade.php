@@ -6220,10 +6220,18 @@
                                             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                                                 <strong id="overview-map-provider-label">
                                                     @php
-                                                        $ovMapPrimary = strtoupper((string) ($platformSettings['map_primary_provider'] ?? 'osm'));
-                                                        $ovMapFallback = strtoupper((string) ($platformSettings['map_fallback_provider'] ?? 'osm'));
+                                                        $ovChain = [];
+                                                        if (($platformSettings['google_maps_enabled'] ?? '0') === '1' && ($platformSettings['google_maps_key_configured'] ?? '0') === '1') {
+                                                            $ovChain[] = 'GOOGLE';
+                                                        }
+                                                        if (($platformSettings['mapbox_enabled'] ?? '0') === '1' && ($platformSettings['mapbox_token_configured'] ?? '0') === '1') {
+                                                            $ovChain[] = 'MAPBOX';
+                                                        }
+                                                        if (($platformSettings['osm_enabled'] ?? '1') === '1') {
+                                                            $ovChain[] = 'OSM';
+                                                        }
                                                     @endphp
-                                                    {{ $ovMapPrimary }} @if($ovMapFallback !== 'NONE' && $ovMapFallback !== $ovMapPrimary) → {{ $ovMapFallback }} @endif (DB Cache First)
+                                                    {{ $ovChain !== [] ? implode(' → ', $ovChain).' (DB Cache First)' : 'NONE (All Providers Inactive)' }}
                                                 </strong>
                                                 <button type="button" class="btn btn-xs btn-outline" onclick="switchSystemSubTab('maps')">Configure / Shuffle</button>
                                             </div>

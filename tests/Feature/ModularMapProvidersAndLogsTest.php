@@ -827,4 +827,116 @@ class ModularMapProvidersAndLogsTest extends TestCase
         $this->assertStringContainsString('function resolvePickerCityContext', $js);
         $this->assertStringContainsString('city-picker-item-city', $js);
     }
+
+    public function test_map_provider_sequence_is_google_then_mapbox_then_osm_else_no_result(): void
+    {
+        // Even if legacy setting saved 'osm' as primary, active sequence must be Google -> Mapbox -> OSM -> none.
+        PlatformSetting::set('map_primary_provider', 'osm');
+        PlatformSetting::set('map_fallback_provider', 'osm');
+        PlatformSetting::set('map_provider_routing_mode', 'priority_fallback');
+
+        config([
+            'services.google_maps.enabled' => true,
+            'services.google_maps.api_key' => 'AIzaSyPriorityTestKey',
+            'services.mapbox.enabled' => true,
+            'services.mapbox.access_token' => 'pk.priority_test_token',
+            'services.osm.enabled' => true,
+            'services.osm.throttle' => false,
+        ]);
+
+        // 1. All 3 active -> Google first, then Mapbox, then OSM
+        $gateway1 = new MapGateway;
+        $this->assertSame(['google', 'mapbox', 'osm'], $gateway1->configuredChain());
+        $this->assertSame('google', PlatformSetting::mapSettings()['map_active_provider']);
+
+        // 2. Google deactivated -> Mapbox first, then OSM
+        config(['services.google_maps.enabled' => false]);
+        $gateway2 = new MapGateway;
+        $this->assertSame(['mapbox', 'osm'], $gateway2->configuredChain());
+        $this->assertSame('mapbox', PlatformSetting::mapSettings()['map_active_provider']);
+
+        // 3. Google & Mapbox deactivated -> OSM only
+        config(['services.mapbox.enabled' => false]);
+        $gateway3 = new MapGateway;
+        $this->assertSame(['osm'], $gateway3->configuredChain());
+        $this->assertSame('osm', PlatformSetting::mapSettings()['map_active_provider']);
+
+        // 4. All 3 deactivated -> empty chain & no result from MapGateway
+        config(['services.osm.enabled' => false]);
+        $gateway4 = new MapGateway;
+        $this->assertSame([], $gateway4->configuredChain());
+        $this->assertFalse($gateway4->geocodingEnabled());
+        $this->assertFalse($gateway4->routingEnabled());
+        $this->assertSame('none', PlatformSetting::mapSettings()['map_active_provider']);
+        $this->assertSame([], $gateway4->search('UnresolvedCustomVillage'));
+        $this->assertNull($gateway4->reverse(22.8744, 87.8561));
+        $this->assertNull($gateway4->route(22.8744, 87.8561, 21.6266, 87.5074));
+    }
+
+    public function test_mapbox_overrides_stale_osrm_cache_and_stays_consistent_with_geometry(): void
+    {
+        // Pre-seed a stale OSRM route cache row with a different KM and no geometry.
+        GeoRouteCache::create([
+            'route_key' => \App\Services\GeoCacheService::routeKey(22.8744, 87.8561, 21.6266, 87.5074),
+            'from_name' => 'Arambagh',
+            'to_name' => 'Digha',
+            'from_lat' => 22.8744,
+            'from_lng' => 87.8561,
+            'to_lat' => 21.6266,
+            'to_lng' => 87.5074,
+            'distance_km' => 119,
+            'duration_min' => 140,
+            'base_toll' => 109,
+            'engine' => 'osrm',
+            'resolved_at' => now(),
+            'expires_at' => now()->addDays(10),
+        ]);
+
+        config([
+            'services.google_maps.enabled' => false,
+            'services.mapbox.enabled' => true,
+            'services.mapbox.access_token' => 'pk.mapbox_override_test',
+            'services.osm.enabled' => true,
+        ]);
+
+        Http::fake([
+            'api.mapbox.com/directions/v5/mapbox/driving/*' => Http::response([
+                'code' => 'Ok',
+                'routes' => [[
+                    'distance' => 136400.0,
+                    'duration' => 9300.0,
+                    'geometry' => [
+                        'type' => 'LineString',
+                        'coordinates' => [
+                            [87.8561, 22.8744],
+                            [87.6800, 22.2500],
+                            [87.5074, 21.6266],
+                        ],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $baseParams = [
+            'from' => 'Arambagh',
+            'to' => 'Digha',
+            'from_lat' => 22.8744,
+            'from_lng' => 87.8561,
+            'to_lat' => 21.6266,
+            'to_lng' => 87.5074,
+            'trip_type' => 'oneway',
+            'fleet' => 'sedan',
+        ];
+
+        $initial = $this->getJson('/api/routes/calculate?'.http_build_query($baseParams))->assertOk();
+        $mapView = $this->getJson('/api/routes/calculate?'.http_build_query($baseParams + ['include_geometry' => 1]))->assertOk();
+
+        // Both initial quote and map view report the exact same Mapbox KM (136) instead of conflicting with stale OSRM (119).
+        $initial->assertJsonPath('route.distance_km', 136)
+            ->assertJsonPath('route.route_engine', 'mapbox');
+        $mapView->assertJsonPath('route.distance_km', 136)
+            ->assertJsonPath('route.route_engine', 'mapbox');
+        $this->assertCount(3, $mapView->json('route.geometry') ?? []);
+        Http::assertSentCount(1);
+    }
 }

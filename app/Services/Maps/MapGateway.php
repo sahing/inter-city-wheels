@@ -51,9 +51,9 @@ class MapGateway
                 $this->registerProvider($provider);
             }
         } else {
-            $this->registerProvider(new OsmMapProvider);
-            $this->registerProvider(new MapboxMapProvider);
             $this->registerProvider(new GoogleMapsProvider);
+            $this->registerProvider(new MapboxMapProvider);
+            $this->registerProvider(new OsmMapProvider);
         }
     }
 
@@ -94,62 +94,49 @@ class MapGateway
     public function configuredChain(): array
     {
         $primary = strtolower(trim((string) (PlatformSetting::safeGet('map_primary_provider')
-            ?: config('services.maps.primary_provider', 'osm'))));
+            ?: config('services.maps.primary_provider', 'google'))));
         $fallback = strtolower(trim((string) (PlatformSetting::safeGet('map_fallback_provider')
-            ?: config('services.maps.fallback_provider', 'osm'))));
+            ?: config('services.maps.fallback_provider', 'mapbox'))));
         $routingMode = strtolower(trim((string) (PlatformSetting::safeGet('map_provider_routing_mode', 'priority_fallback')
             ?: 'priority_fallback')));
 
+        $priorityOrder = ['google', 'mapbox', 'osm'];
         $baseOrder = [];
-        if ($primary !== '' && $primary !== 'none' && isset($this->providers[$primary])) {
+        // Keep any custom registered driver (e.g. non-builtin test/extension driver) ahead if selected as primary.
+        if ($primary !== '' && $primary !== 'none' && ! in_array($primary, $priorityOrder, true) && isset($this->providers[$primary])) {
             $baseOrder[] = $primary;
         }
-        if ($fallback !== '' && $fallback !== 'none' && isset($this->providers[$fallback]) && ! in_array($fallback, $baseOrder, true)) {
-            $baseOrder[] = $fallback;
+        foreach ($priorityOrder as $builtInKey) {
+            if (isset($this->providers[$builtInKey]) && ! in_array($builtInKey, $baseOrder, true)) {
+                $baseOrder[] = $builtInKey;
+            }
+        }
+        foreach (array_keys($this->providers) as $key) {
+            if (! in_array($key, $baseOrder, true)) {
+                $baseOrder[] = $key;
+            }
         }
 
         if ($routingMode === 'priority_fallback' || ! in_array($routingMode, ['round_robin', 'time_window', 'random_shuffle'], true)) {
-            $primaryEnabled = $primary !== '' && $primary !== 'none' && isset($this->providers[$primary])
-                && ($this->providers[$primary]->geocodingEnabled() || $this->providers[$primary]->routingEnabled());
-
-            // Unless admin explicitly set primary (enabled) + fallback=none, also append any
-            // other currently active providers so deactivating the primary or getting an empty
-            // result (e.g. Nominatim missing a West Bengal village) automatically falls back.
-            if ($fallback !== 'none' || ! $primaryEnabled) {
-                foreach ($this->providers as $key => $prov) {
-                    if (in_array($key, $baseOrder, true)) {
-                        continue;
-                    }
-                    if ($prov->geocodingEnabled() || $prov->routingEnabled()) {
-                        $baseOrder[] = $key;
-                    }
-                }
-            }
-
             $enabledOnly = array_values(array_filter(
                 $baseOrder,
                 fn (string $key): bool => isset($this->providers[$key])
                     && ($this->providers[$key]->geocodingEnabled() || $this->providers[$key]->routingEnabled())
             ));
 
-            return $enabledOnly !== [] ? $enabledOnly : $baseOrder;
+            return $enabledOnly;
         }
 
-        // Collect all registered & currently enabled providers (putting primary/fallback first so order is predictable).
-        $activeProviders = [];
-        foreach (array_merge($baseOrder, array_keys($this->providers)) as $key) {
-            if (! isset($this->providers[$key]) || in_array($key, $activeProviders, true)) {
-                continue;
-            }
-            $prov = $this->providers[$key];
-            if ($prov->geocodingEnabled() || $prov->routingEnabled()) {
-                $activeProviders[] = $key;
-            }
-        }
+        // Collect all registered & currently enabled providers in canonical priority order.
+        $activeProviders = array_values(array_filter(
+            $baseOrder,
+            fn (string $key): bool => isset($this->providers[$key])
+                && ($this->providers[$key]->geocodingEnabled() || $this->providers[$key]->routingEnabled())
+        ));
 
         $count = count($activeProviders);
         if ($count <= 1) {
-            return $activeProviders !== [] ? $activeProviders : $baseOrder;
+            return $activeProviders;
         }
 
         if ($routingMode === 'random_shuffle') {
@@ -594,6 +581,8 @@ class MapGateway
             : sprintf('%.4f,%.4f → %.4f,%.4f', $fromLat, $fromLng, $toLat, $toLng);
 
         $chain = $this->configuredChain();
+        $routingMode = strtolower(trim((string) (PlatformSetting::safeGet('map_provider_routing_mode', 'priority_fallback')
+            ?: 'priority_fallback')));
         $activeKey = '';
         foreach ($chain as $provKey) {
             if ($this->providers[$provKey]->routingEnabled()) {
@@ -601,6 +590,7 @@ class MapGateway
                 break;
             }
         }
+        $expectedEngine = $activeKey !== '' ? $this->providers[$activeKey]->routeEngine() : null;
         $cacheKey = 'maps:route:'.md5($fromLat.','.$fromLng.'|'.$toLat.','.$toLng.'|'.$activeKey);
         $fallbackCached = null;
 
@@ -608,7 +598,10 @@ class MapGateway
             $httpCached = Cache::get($cacheKey);
             if (is_array($httpCached) && isset($httpCached['distance_km'])) {
                 $hasGeom = ! empty($httpCached['geometry']) && is_array($httpCached['geometry']);
-                if (! $requireGeometry || $hasGeom) {
+                $engineMatches = $expectedEngine === null
+                    || $routingMode !== 'priority_fallback'
+                    || (($httpCached['engine'] ?? '') === $expectedEngine);
+                if ($engineMatches && (! $requireGeometry || $hasGeom)) {
                     $this->logger->record([
                         'provider' => 'db_cache',
                         'engine' => (string) ($httpCached['engine'] ?? 'http_cache'),
@@ -623,7 +616,9 @@ class MapGateway
 
                     return $httpCached;
                 }
-                $fallbackCached = $httpCached;
+                if ($engineMatches) {
+                    $fallbackCached = $httpCached;
+                }
             }
         } catch (\Throwable $e) {
             Log::warning('MapGateway route cache read failed: '.$e->getMessage());
@@ -633,7 +628,10 @@ class MapGateway
             $stored = $this->geoCache->route($fromLat, $fromLng, $toLat, $toLng);
             if ($stored !== null) {
                 $hasGeom = ! empty($stored['geometry']) && is_array($stored['geometry']);
-                if (! $requireGeometry || $hasGeom) {
+                $engineMatches = $expectedEngine === null
+                    || $routingMode !== 'priority_fallback'
+                    || (($stored['engine'] ?? '') === $expectedEngine);
+                if ($engineMatches && (! $requireGeometry || $hasGeom)) {
                     $this->logger->record([
                         'provider' => 'db_cache',
                         'engine' => (string) ($stored['engine'] ?? 'geo_route_cache'),
@@ -653,7 +651,9 @@ class MapGateway
 
                     return $stored;
                 }
-                $fallbackCached = $fallbackCached ?? $stored;
+                if ($engineMatches) {
+                    $fallbackCached = $fallbackCached ?? $stored;
+                }
             }
         }
 

@@ -1,8 +1,8 @@
                             <div id="admin-system-panel-maps" class="admin-system-tab-panel" style="display:none;">
                                 @php
                                     $mapCfg = $platformSettings ?? \App\Models\PlatformSetting::allAdminSettings();
-                                    $mapPrimary = $mapCfg['map_primary_provider'] ?? 'osm';
-                                    $mapFallback = $mapCfg['map_fallback_provider'] ?? 'osm';
+                                    $mapPrimary = $mapCfg['map_primary_provider'] ?? 'google';
+                                    $mapFallback = $mapCfg['map_fallback_provider'] ?? 'mapbox';
                                     $mapRoutingMode = $mapCfg['map_provider_routing_mode'] ?? 'priority_fallback';
                                     $mapDbCacheOn = ($mapCfg['map_db_cache_enabled'] ?? '1') === '1';
                                     $mapLogCacheHitsOn = ($mapCfg['map_log_cache_hits'] ?? '1') === '1';
@@ -38,7 +38,7 @@
                                                 <span class="material-symbols-outlined" style="color:#0284c7; font-size:20px;">route</span>
                                                 <span>Modular Map API Providers &amp; DB Cache Strategy</span>
                                             </h3>
-                                            <p class="card-subtitle">Always reads your local database cache (<code>geo_route_cache</code> &amp; <code>geo_place_cache</code>) first. External map APIs are only called as fallback when a route or city is not cached.</p>
+                                            <p class="card-subtitle">Always reads your local database cache (<code>geo_route_cache</code> &amp; <code>geo_place_cache</code>) first. Fixed provider sequence: <strong>Google Maps (if active) → Mapbox (if active) → OpenStreetMap (if active) → No Result</strong>.</p>
                                         </div>
                                         <span class="admin-badge badge-success" id="setting-map-cache-badge">
                                             {{ $mapDbCacheOn ? '⚡ DB Cache First Active' : 'DB Cache Bypassed' }}
