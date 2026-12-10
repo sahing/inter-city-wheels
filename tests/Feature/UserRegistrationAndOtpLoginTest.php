@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\DriverVehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -149,6 +151,10 @@ class UserRegistrationAndOtpLoginTest extends TestCase
             ->assertSee('name="seating_capacity"', false)
             ->assertSee('name="fuel_type"', false)
             ->assertSee('name="model_year"', false)
+            ->assertSee('id="portal-veh-photo-input"', false)
+            ->assertSee('id="portal-veh-cropper-box"', false)
+            ->assertSee('id="portal-veh-crop-canvas"', false)
+            ->assertSee('id="portal-veh-crop-attach-btn"', false)
             ->assertDontSee('value="Toyota Innova Crysta"', false);
         $this->get('/admin')->assertOk()->assertSee('Platform Admin Sign In')->assertDontSee('portal-signup-form', false);
     }
@@ -323,5 +329,50 @@ class UserRegistrationAndOtpLoginTest extends TestCase
         $response->assertSee('signup-phone', false);
         $response->assertSee('signup-email', false);
         $response->assertSee('signup-password', false);
+    }
+
+    public function test_driver_registration_can_upload_crop_and_compress_car_photo_under_30kb(): void
+    {
+        $savedPath = null;
+        try {
+            $largeCarPhoto = UploadedFile::fake()->image('driver-car.jpg', 1200, 900);
+
+            $response = $this->post('/driver/register', [
+                'name' => 'Rohan Partner',
+                'email' => 'rohan.photo.driver@example.com',
+                'phone' => '9811122233',
+                'password' => 'driverpass123',
+                'vehicle_model' => 'Hyundai Aura',
+                'vehicle_plate' => 'MH 14 RX 9090',
+                'fleet_category' => 'sedan',
+                'seating_capacity' => 4,
+                'fuel_type' => 'CNG',
+                'model_year' => 2024,
+                'crop_x' => 100,
+                'crop_y' => 75,
+                'crop_w' => 800,
+                'crop_h' => 500,
+                'photos' => [$largeCarPhoto],
+            ], [
+                'Accept' => 'application/json',
+            ]);
+
+            $response->assertOk()
+                ->assertJsonPath('success', true)
+                ->assertJsonPath('target_tab', 'bidding');
+
+            $vehicle = DriverVehicle::where('vehicle_plate', 'MH 14 RX 9090')->firstOrFail();
+            $photos = $vehicle->photoUrls();
+            $this->assertCount(1, $photos);
+            $this->assertStringStartsWith('/uploads/driver-vehicles/', $photos[0]);
+
+            $savedPath = public_path(ltrim($photos[0], '/'));
+            $this->assertFileExists($savedPath);
+            $this->assertLessThanOrEqual(30720, filesize($savedPath));
+        } finally {
+            if ($savedPath && is_file($savedPath)) {
+                @unlink($savedPath);
+            }
+        }
     }
 }

@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Models\CarType;
 use App\Models\Driver;
+use App\Models\DriverVehicle;
 use App\Models\User;
+use App\Models\WalletTransaction;
+use App\Services\DriverPaymentHistoryService;
 use App\Support\DriverDirectoryHelper;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -371,6 +375,155 @@ class UserAdminController extends Controller
             ],
             'driver' => $driverPayload,
             'bookings' => $bookings,
+        ]);
+    }
+
+    /**
+     * Dedicated Driver Details & Full Management page (/admin/drivers/{id}).
+     */
+    public function manageDriverPage($id)
+    {
+        $driver = Driver::findOrFail($id);
+        $linkedUser = $this->findLinkedDriverUser($driver);
+        $resolvedAvatar = $this->resolveDriverAvatar($linkedUser, $driver);
+
+        $vehicles = DriverVehicle::query()
+            ->where('driver_id', $driver->id)
+            ->orderByRaw("CASE status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 ELSE 2 END")
+            ->latest('id')
+            ->get();
+
+        $assignedTrips = Booking::with(['assignedBid', 'customer'])
+            ->where('assigned_driver_id', $driver->id)
+            ->latest('id')
+            ->take(40)
+            ->get();
+
+        $paymentHistory = app(DriverPaymentHistoryService::class)->buildForDriver($driver, 30);
+        $allCarTypes = CarType::orderBy('order_index')->get();
+
+        return view('admin.driver-manage', [
+            'driver' => $driver,
+            'linkedUser' => $linkedUser,
+            'resolvedAvatar' => $resolvedAvatar,
+            'vehicles' => $vehicles,
+            'assignedTrips' => $assignedTrips,
+            'paymentHistory' => $paymentHistory,
+            'allCarTypes' => $allCarTypes,
+        ]);
+    }
+
+    /**
+     * Update a driver profile, compliance toggles, payout account, and optional wallet adjustment.
+     */
+    public function updateDriver(Request $request, $id)
+    {
+        $driver = Driver::findOrFail($id);
+        $linkedUser = $this->findLinkedDriverUser($driver);
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:120',
+            'phone' => 'required|string|max:24',
+            'email' => 'nullable|email|max:160'.($linkedUser ? '|unique:users,email,'.$linkedUser->id : ''),
+            'city' => 'nullable|string|max:120',
+            'driving_licence_number' => 'nullable|string|max:50',
+            'vehicle_model' => 'nullable|string|max:120',
+            'vehicle_plate' => 'nullable|string|max:30',
+            'fleet_category' => 'nullable|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'rating' => 'nullable|numeric|min:0|max:5',
+            'is_verified' => 'sometimes|boolean',
+            'is_online' => 'sometimes|boolean',
+            'preferred_payout_method' => 'nullable|string|in:upi,bank',
+            'payout_upi_id' => 'nullable|string|max:120',
+            'payout_upi_name' => 'nullable|string|max:120',
+            'bank_account_holder' => 'nullable|string|max:120',
+            'bank_name' => 'nullable|string|max:120',
+            'bank_account_number' => 'nullable|string|max:40',
+            'bank_ifsc' => 'nullable|string|max:20',
+            'wallet_adjustment' => 'nullable|numeric|min:-100000|max:100000',
+            'wallet_adjustment_note' => 'nullable|string|max:220',
+        ]);
+
+        $cleanName = trim((string) $validated['name']);
+        $cleanPhone = trim((string) $validated['phone']);
+        $dl = strtoupper(trim((string) ($validated['driving_licence_number'] ?? '')));
+        $city = trim((string) ($validated['city'] ?? ''));
+
+        $driverUpdate = [
+            'name' => $cleanName,
+            'phone' => $cleanPhone,
+            'city' => $city !== '' ? $city : null,
+            'driving_licence_number' => $dl !== '' ? $dl : null,
+            'is_verified' => $request->has('is_verified') ? $request->boolean('is_verified') : $driver->is_verified,
+            'is_online' => $request->has('is_online') ? $request->boolean('is_online') : $driver->is_online,
+            'preferred_payout_method' => $validated['preferred_payout_method'] ?? $driver->preferred_payout_method ?? 'upi',
+            'payout_upi_id' => trim((string) ($validated['payout_upi_id'] ?? '')) ?: null,
+            'payout_upi_name' => trim((string) ($validated['payout_upi_name'] ?? '')) ?: null,
+            'bank_account_holder' => trim((string) ($validated['bank_account_holder'] ?? '')) ?: null,
+            'bank_name' => trim((string) ($validated['bank_name'] ?? '')) ?: null,
+            'bank_account_number' => trim((string) ($validated['bank_account_number'] ?? '')) ?: null,
+            'bank_ifsc' => strtoupper(trim((string) ($validated['bank_ifsc'] ?? ''))) ?: null,
+        ];
+
+        if (! empty($validated['vehicle_model'])) {
+            $driverUpdate['vehicle_model'] = trim((string) $validated['vehicle_model']);
+        }
+        if (! empty($validated['vehicle_plate'])) {
+            $driverUpdate['vehicle_plate'] = strtoupper(trim((string) $validated['vehicle_plate']));
+        }
+        if (! empty($validated['fleet_category'])) {
+            $driverUpdate['fleet_category'] = strtolower(trim((string) $validated['fleet_category']));
+        }
+        if (array_key_exists('rating', $validated) && $validated['rating'] !== null) {
+            $driverUpdate['rating'] = round((float) $validated['rating'], 2);
+        }
+
+        $adjustment = round((float) ($validated['wallet_adjustment'] ?? 0), 2);
+        $adjustmentNote = trim((string) ($validated['wallet_adjustment_note'] ?? ''));
+
+        DB::transaction(function () use ($driver, $linkedUser, $driverUpdate, $validated, $cleanName, $cleanPhone, $adjustment, $adjustmentNote): void {
+            $driver->update($driverUpdate);
+
+            DriverVehicle::where('driver_id', $driver->id)->update([
+                'driver_name' => $cleanName,
+                'driver_phone' => $cleanPhone,
+            ]);
+
+            if ($linkedUser) {
+                $userFields = [
+                    'name' => $cleanName,
+                    'phone' => $cleanPhone,
+                ];
+                if (! empty($validated['email'])) {
+                    $userFields['email'] = strtolower(trim((string) $validated['email']));
+                }
+                $linkedUser->update($userFields);
+            }
+
+            if (abs($adjustment) >= 0.01) {
+                $locked = Driver::whereKey($driver->id)->lockForUpdate()->firstOrFail();
+                $nextBalance = round((float) ($locked->wallet_balance ?? 0) + $adjustment, 2);
+                $locked->update(['wallet_balance' => $nextBalance]);
+
+                WalletTransaction::create([
+                    'driver_id' => $locked->id,
+                    'booking_id' => null,
+                    'type' => $adjustment >= 0 ? WalletTransaction::TYPE_CREDIT : WalletTransaction::TYPE_DEBIT,
+                    'reason' => WalletTransaction::REASON_ADJUSTMENT,
+                    'amount' => abs($adjustment),
+                    'balance_after' => $nextBalance,
+                    'description' => $adjustmentNote !== ''
+                        ? "Admin Adjustment: {$adjustmentNote}"
+                        : 'Admin manual wallet adjustment',
+                ]);
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Driver #{$driver->id} ({$driver->name}) updated successfully.",
+            'driver' => $driver->fresh(),
+            'user' => $linkedUser?->fresh(),
         ]);
     }
 

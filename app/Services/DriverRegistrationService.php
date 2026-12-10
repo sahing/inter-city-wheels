@@ -47,6 +47,7 @@ class DriverRegistrationService
             'model_year' => (string) $details['model_year'],
             'rc_number' => $details['rc_number'] ?? null,
             'features' => [],
+            'vehicle_photos' => array_values((array) ($details['vehicle_photos'] ?? [])),
             'status' => 'Pending',
             'is_active' => false,
         ]);

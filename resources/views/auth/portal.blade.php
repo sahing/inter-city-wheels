@@ -193,6 +193,56 @@
                                 <input type="number" name="model_year" class="form-control" min="1950" max="{{ now()->year + 1 }}" placeholder="{{ now()->year }}" required>
                             </div>
                         </div>
+
+                        <!-- Car Photo Upload with Interactive Crop & <= 30 KB Compression -->
+                        <div style="margin-top:12px; padding-top:12px; border-top:1px dashed #cbd5e1;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                                <label class="form-label" for="portal-veh-photo-input" style="font-size:11.5px; margin:0; display:inline-flex; align-items:center; gap:5px;">
+                                    <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">add_a_photo</span>
+                                    <span>Car Photos (Optional &bull; Crop &amp; Compress &le; 30 KB)</span>
+                                </label>
+                                <span id="portal-veh-photos-count" class="admin-badge badge-secondary" style="font-size:10px;">0 / 4 attached</span>
+                            </div>
+
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <input type="file" id="portal-veh-photo-input" accept="image/png,image/jpeg,image/webp,image/gif" class="form-control" style="flex:1; min-width:200px; font-size:12px; padding:6px 8px;" onchange="onPortalVehPhotoSelected(this)">
+                            </div>
+                            <p id="portal-veh-photo-help" style="font-size:11px; color:#64748b; margin:6px 0 0;">Select a car photo to crop, rotate, zoom, and compress automatically under 30 KB before submitting.</p>
+
+                            <div id="portal-veh-photos-preview" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;"></div>
+
+                            <div id="portal-veh-cropper-box" style="display:none; background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:12px; margin-top:10px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+                                    <strong style="font-size:12px; color:#0f172a; display:inline-flex; align-items:center; gap:5px;">
+                                        <span class="material-symbols-outlined" style="font-size:16px; color:var(--primary);">crop</span>
+                                        <span>Crop &amp; Compress Car Photo (&le; 30 KB)</span>
+                                    </strong>
+                                    <span id="portal-veh-crop-size-badge" class="admin-badge badge-success" style="font-size:10.5px;">Estimating&hellip;</span>
+                                </div>
+                                <div style="text-align:center; background:#0f172a; border-radius:8px; padding:8px; overflow:hidden;">
+                                    <canvas id="portal-veh-crop-canvas" width="360" height="225" style="max-width:100%; border-radius:6px; cursor:grab; touch-action:none; background:#1e293b;"></canvas>
+                                </div>
+                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;">
+                                    <label for="portal-veh-crop-zoom" style="font-size:11px; color:#475569; font-weight:600;">Zoom:</label>
+                                    <input type="range" id="portal-veh-crop-zoom" min="1" max="3" step="0.05" value="1" oninput="updatePortalVehCropZoom(this.value)" style="flex:1; min-width:100px;">
+                                    <select id="portal-veh-crop-aspect" class="form-control" onchange="setPortalVehCropAspect(this.value)" style="width:auto; height:30px; font-size:11px; padding:2px 8px;">
+                                        <option value="16:10">16:10 Wide</option>
+                                        <option value="4:3">4:3 Standard</option>
+                                        <option value="1:1">1:1 Square</option>
+                                    </select>
+                                    <button type="button" class="btn btn-xs btn-outline" onclick="rotatePortalVehCrop()" title="Rotate 90 degrees">↻ Rotate</button>
+                                    <button type="button" class="btn btn-xs btn-outline" onclick="resetPortalVehCropTransform()">Reset</button>
+                                </div>
+                                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                                    <button type="button" class="btn btn-xs btn-outline" onclick="cancelPortalVehCropper()">Cancel</button>
+                                    <button type="button" id="portal-veh-crop-attach-btn" class="btn btn-xs btn-primary" onclick="attachCroppedPortalVehPhoto()">
+                                        <span class="material-symbols-outlined" style="font-size:14px;">check_circle</span>
+                                        <span>Crop &amp; Attach (&le; 30 KB)</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
                         <p style="font-size:11px; color:#64748b; margin:10px 0 0;">Your vehicle remains inactive until an admin approves it.</p>
                     </div>
                     @endif
@@ -249,6 +299,206 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+@if($portalRole === 'driver')
+const portalVehCropState = {
+    img: null,
+    zoom: 1,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    aspect: '16:10',
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+    listenersBound: false,
+};
+const portalAttachedCarPhotos = [];
+
+function bindPortalVehCanvasDrag() {
+    const canvas = document.getElementById('portal-veh-crop-canvas');
+    if (!canvas || portalVehCropState.listenersBound) return;
+    portalVehCropState.listenersBound = true;
+
+    const pt = (e) => {
+        const t = e.touches && e.touches[0] ? e.touches[0] : e;
+        return { x: t.clientX, y: t.clientY };
+    };
+    const onDown = (e) => {
+        if (!portalVehCropState.img) return;
+        portalVehCropState.dragging = true;
+        const p = pt(e);
+        portalVehCropState.lastX = p.x;
+        portalVehCropState.lastY = p.y;
+        canvas.style.cursor = 'grabbing';
+    };
+    const onMove = (e) => {
+        if (!portalVehCropState.dragging || !portalVehCropState.img) return;
+        const p = pt(e);
+        portalVehCropState.offsetX += p.x - portalVehCropState.lastX;
+        portalVehCropState.offsetY += p.y - portalVehCropState.lastY;
+        portalVehCropState.lastX = p.x;
+        portalVehCropState.lastY = p.y;
+        renderPortalVehCropCanvas();
+    };
+    const onUp = () => {
+        if (!portalVehCropState.dragging) return;
+        portalVehCropState.dragging = false;
+        canvas.style.cursor = 'grab';
+        estimatePortalVehCompressedBlob();
+    };
+
+    canvas.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    canvas.addEventListener('touchstart', onDown, { passive: true });
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('touchend', onUp);
+}
+
+function renderPortalVehCropCanvas() {
+    const canvas = document.getElementById('portal-veh-crop-canvas');
+    if (!canvas || !portalVehCropState.img || !window.ICW_Cropper30Kb) return;
+    const dims = window.ICW_Cropper30Kb.getTargetDims(portalVehCropState.aspect);
+    if (canvas.width !== dims.w || canvas.height !== dims.h) {
+        canvas.width = dims.w;
+        canvas.height = dims.h;
+    }
+    window.ICW_Cropper30Kb.drawToCanvas(canvas, portalVehCropState.img, portalVehCropState);
+}
+
+async function estimatePortalVehCompressedBlob() {
+    const badge = document.getElementById('portal-veh-crop-size-badge');
+    const canvas = document.getElementById('portal-veh-crop-canvas');
+    if (!canvas || !portalVehCropState.img || !window.ICW_Cropper30Kb) return null;
+    if (badge) badge.textContent = 'Compressing…';
+    const res = await window.ICW_Cropper30Kb.compressUnder30Kb(canvas, portalVehCropState);
+    if (badge && res && res.blob) {
+        const kb = (res.blob.size / 1024).toFixed(1);
+        badge.textContent = `${res.width}×${res.height} · ${kb} KB / 30 KB (${res.ext.toUpperCase()})`;
+        badge.className = `admin-badge ${res.blob.size <= window.ICW_Cropper30Kb.maxBytes ? 'badge-success' : 'badge-warning'}`;
+    }
+    return res;
+}
+
+function renderPortalAttachedCarPhotos() {
+    const preview = document.getElementById('portal-veh-photos-preview');
+    const countEl = document.getElementById('portal-veh-photos-count');
+    if (countEl) countEl.textContent = `${portalAttachedCarPhotos.length} / 4 attached`;
+    if (!preview) return;
+    preview.innerHTML = portalAttachedCarPhotos.map((item, idx) => `
+        <div style="position:relative; width:78px; height:58px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; background:#f8fafc;">
+            <img src="${item.previewUrl}" alt="Car photo ${idx + 1}" style="width:100%; height:100%; object-fit:cover; display:block;">
+            <span style="position:absolute; left:2px; bottom:2px; background:rgba(15,23,42,0.82); color:#fff; font-size:9px; font-weight:700; padding:1px 4px; border-radius:4px;">${(item.blob.size / 1024).toFixed(1)} KB</span>
+            <button type="button" onclick="removePortalAttachedCarPhoto(${idx})" aria-label="Remove car photo ${idx + 1}" style="position:absolute; top:2px; right:2px; width:18px; height:18px; border-radius:50%; border:none; background:rgba(220,38,38,0.9); color:#fff; font-size:12px; line-height:1; cursor:pointer;">×</button>
+        </div>
+    `).join('');
+}
+
+function removePortalAttachedCarPhoto(idx) {
+    const removed = portalAttachedCarPhotos.splice(idx, 1)[0];
+    if (removed && removed.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+    renderPortalAttachedCarPhotos();
+}
+
+function onPortalVehPhotoSelected(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    if (portalAttachedCarPhotos.length >= 4) {
+        if (typeof showToast === 'function') showToast('Maximum 4 car photos allowed.', 'warning');
+        input.value = '';
+        return;
+    }
+    bindPortalVehCanvasDrag();
+    const reader = new FileReader();
+    reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+            portalVehCropState.img = img;
+            portalVehCropState.zoom = 1;
+            portalVehCropState.offsetX = 0;
+            portalVehCropState.offsetY = 0;
+            portalVehCropState.rotation = 0;
+            const zoomEl = document.getElementById('portal-veh-crop-zoom');
+            if (zoomEl) zoomEl.value = '1';
+            const box = document.getElementById('portal-veh-cropper-box');
+            if (box) box.style.display = 'block';
+            renderPortalVehCropCanvas();
+            estimatePortalVehCompressedBlob();
+        };
+        img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function updatePortalVehCropZoom(val) {
+    portalVehCropState.zoom = parseFloat(val) || 1;
+    renderPortalVehCropCanvas();
+    estimatePortalVehCompressedBlob();
+}
+
+function setPortalVehCropAspect(aspect) {
+    portalVehCropState.aspect = aspect || '16:10';
+    portalVehCropState.offsetX = 0;
+    portalVehCropState.offsetY = 0;
+    renderPortalVehCropCanvas();
+    estimatePortalVehCompressedBlob();
+}
+
+function rotatePortalVehCrop() {
+    portalVehCropState.rotation = (portalVehCropState.rotation + 90) % 360;
+    portalVehCropState.offsetX = 0;
+    portalVehCropState.offsetY = 0;
+    renderPortalVehCropCanvas();
+    estimatePortalVehCompressedBlob();
+}
+
+function resetPortalVehCropTransform() {
+    portalVehCropState.zoom = 1;
+    portalVehCropState.offsetX = 0;
+    portalVehCropState.offsetY = 0;
+    portalVehCropState.rotation = 0;
+    const zoomEl = document.getElementById('portal-veh-crop-zoom');
+    if (zoomEl) zoomEl.value = '1';
+    renderPortalVehCropCanvas();
+    estimatePortalVehCompressedBlob();
+}
+
+function cancelPortalVehCropper() {
+    const box = document.getElementById('portal-veh-cropper-box');
+    if (box) box.style.display = 'none';
+    const fileIn = document.getElementById('portal-veh-photo-input');
+    if (fileIn) fileIn.value = '';
+    portalVehCropState.img = null;
+}
+
+async function attachCroppedPortalVehPhoto() {
+    const canvas = document.getElementById('portal-veh-crop-canvas');
+    if (!canvas || !portalVehCropState.img || !window.ICW_Cropper30Kb) return false;
+    const btn = document.getElementById('portal-veh-crop-attach-btn');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await window.ICW_Cropper30Kb.compressUnder30Kb(canvas, portalVehCropState);
+        if (!res || !res.blob) {
+            if (typeof showToast === 'function') showToast('Could not compress car photo under 30 KB.', 'danger');
+            return false;
+        }
+        portalAttachedCarPhotos.push({
+            blob: res.blob,
+            ext: res.ext,
+            previewUrl: URL.createObjectURL(res.blob),
+        });
+        renderPortalAttachedCarPhotos();
+        cancelPortalVehCropper();
+        if (typeof showToast === 'function') {
+            showToast(`Car photo cropped & compressed to ${(res.blob.size / 1024).toFixed(1)} KB (≤ 30 KB)!`, 'success');
+        }
+        return true;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+@endif
+
 async function submitPortalForm(event, endpoint, btnId) {
     event.preventDefault();
     const form = event.target;
@@ -256,17 +506,42 @@ async function submitPortalForm(event, endpoint, btnId) {
     const origHtml = btn ? btn.innerHTML : '';
     if (btn) btn.disabled = true;
 
-    const payload = Object.fromEntries(new FormData(form).entries());
-
     try {
-        const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify(payload)
-        });
+        const isDriverSignup = Boolean(form.dataset && form.dataset.role === 'driver') || Boolean(document.getElementById('portal-veh-photo-input'));
+        if (isDriverSignup && typeof portalVehCropState !== 'undefined' && portalVehCropState.img && portalAttachedCarPhotos.length < 4) {
+            await attachCroppedPortalVehPhoto();
+        }
+
+        const hasAttachedPhotos = isDriverSignup && typeof portalAttachedCarPhotos !== 'undefined' && portalAttachedCarPhotos.length > 0;
+        let fetchOptions;
+
+        if (hasAttachedPhotos) {
+            const fd = new FormData(form);
+            portalAttachedCarPhotos.forEach((item, idx) => {
+                fd.append('photos[]', item.blob, `driver-car-${idx + 1}.${item.ext}`);
+            });
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            fetchOptions = {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+                },
+                body: fd,
+            };
+        } else {
+            const payload = Object.fromEntries(new FormData(form).entries());
+            fetchOptions = {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            };
+        }
+
+        const res = await fetch(endpoint, fetchOptions);
         const data = await res.json();
         if (res.ok && data.success) {
             if (typeof showToast === 'function') showToast(data.message || 'Authenticated!', 'success');

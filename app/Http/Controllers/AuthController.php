@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AlternateAuthService;
 use App\Services\DriverRegistrationService;
 use App\Services\Fast2SmsService;
+use App\Services\ImageCompressionService;
 use App\Services\NotificationService;
 use App\Services\OtpService;
 use App\Support\IndianPhone;
@@ -200,6 +201,12 @@ class AuthController extends Controller
             'rc_number' => 'nullable|string|max:60',
             'driving_licence_number' => 'nullable|string|max:50',
             'referral_code' => 'nullable|string|max:30',
+            'photos' => 'nullable|array|max:4',
+            'photos.*' => 'file|mimes:png,jpg,jpeg,webp,gif|max:5120',
+            'crop_x' => 'nullable|numeric|min:0',
+            'crop_y' => 'nullable|numeric|min:0',
+            'crop_w' => 'nullable|numeric|min:1',
+            'crop_h' => 'nullable|numeric|min:1',
         ]);
 
         $rawReferralCode = strtoupper(trim((string) ($validated['referral_code'] ?? '')));
@@ -213,7 +220,34 @@ class AuthController extends Controller
 
         $phone = IndianPhone::format($validated['phone']);
 
-        [$user, $vehicle] = DB::transaction(function () use ($validated, $phone, $role, $rawReferralCode) {
+        $uploadedPhotoUrls = [];
+        $savedPhotoPaths = [];
+        if ($role === 'driver' && $request->hasFile('photos')) {
+            $dir = public_path('uploads/driver-vehicles');
+            $cropRect = ($request->filled('crop_w') && $request->filled('crop_h')) ? [
+                'x' => (float) $request->input('crop_x', 0),
+                'y' => (float) $request->input('crop_y', 0),
+                'w' => (float) $request->input('crop_w'),
+                'h' => (float) $request->input('crop_h'),
+            ] : null;
+            $compressor = app(ImageCompressionService::class);
+            foreach (array_slice((array) $request->file('photos'), 0, 4) as $idx => $file) {
+                $baseName = 'reg-'.time().'-'.$idx.'-'.substr(bin2hex(random_bytes(4)), 0, 8);
+                $saved = $compressor->storeUnderLimit(
+                    $file,
+                    $dir,
+                    $baseName,
+                    ImageCompressionService::MAX_UNDER_30KB,
+                    $idx === 0 ? $cropRect : null
+                );
+                $uploadedPhotoUrls[] = '/uploads/driver-vehicles/'.$saved['filename'];
+                $savedPhotoPaths[] = $saved['path'];
+            }
+        }
+        $validated['vehicle_photos'] = $uploadedPhotoUrls;
+
+        try {
+            [$user, $vehicle] = DB::transaction(function () use ($validated, $phone, $role, $rawReferralCode) {
             $user = User::create([
                 'name' => trim($validated['name']),
                 'email' => strtolower(trim($validated['email'])),
@@ -257,6 +291,14 @@ class AuthController extends Controller
 
             return [$user, $vehicle];
         });
+        } catch (\Throwable $e) {
+            foreach ($savedPhotoPaths as $path) {
+                if (is_file($path)) {
+                    @unlink($path);
+                }
+            }
+            throw $e;
+        }
 
         if ($vehicle instanceof DriverVehicle) {
             app(NotificationService::class)->vehicleSubmitted($vehicle);

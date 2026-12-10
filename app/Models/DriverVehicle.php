@@ -49,6 +49,7 @@ class DriverVehicle extends Model
         'model_year',
         'rc_number',
         'features',
+        'vehicle_photos',
         'status',
         'admin_notes',
         'is_active',
@@ -58,8 +59,49 @@ class DriverVehicle extends Model
         'seating_capacity' => 'integer',
         'berth_capacity' => 'integer',
         'features' => 'array',
+        'vehicle_photos' => 'array',
         'is_active' => 'boolean',
     ];
+
+    /**
+     * Stored car photo URLs as a clean, de-duplicated list (max 4).
+     *
+     * @return array<int, string>
+     */
+    public function photoUrls(): array
+    {
+        $photos = $this->vehicle_photos;
+
+        if (is_string($photos)) {
+            $photos = json_decode($photos, true) ?: [];
+        }
+
+        if (! is_array($photos)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($photos as $url) {
+            if (! is_string($url)) {
+                continue;
+            }
+            $trimmed = trim($url);
+            if ($trimmed === '' || str_contains($trimmed, '..')) {
+                continue;
+            }
+            if (! str_starts_with($trimmed, '/uploads/') && ! preg_match('#^https?://#i', $trimmed)) {
+                continue;
+            }
+            if (! in_array($trimmed, $clean, true)) {
+                $clean[] = $trimmed;
+            }
+            if (count($clean) >= 4) {
+                break;
+            }
+        }
+
+        return $clean;
+    }
 
     /**
      * Stored feature labels as a clean, de-duplicated list.

@@ -6696,15 +6696,54 @@ function showDriverDetailsScreen(title, icon, rows, note, extraActionsHtml = '')
 function openDriverVehicleDetails(v) {
   if (!v) return;
   const berths = Number(v.berth_capacity || 0) > 0 ? ', ' + v.berth_capacity + ' Berths' : '';
+  const photos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
   showDriverDetailsScreen(v.vehicle_model || 'Vehicle Details', 'directions_car', [
     { label: 'Registration Plate', value: v.vehicle_plate || '—' },
     { label: 'Approval Status', value: v.status || 'Pending' },
     { label: 'Fleet Class', value: (v.fleet_category || '—').toUpperCase() },
     { label: 'Capacity', value: (v.seating_capacity || 0) + ' Seats' + berths },
     { label: 'Fuel Type', value: v.fuel_type || 'Diesel' },
-    { label: 'Year', value: v.manufacturing_year || '—' },
+    { label: 'Year', value: v.model_year || v.manufacturing_year || '—' },
     { label: 'RC Number', value: v.rc_number || '—' }
   ], v.admin_notes ? 'Admin Note: ' + v.admin_notes : '');
+
+  const bodyEl = document.getElementById('driver-details-body');
+  if (bodyEl) {
+    const galleryHtml = photos.length
+      ? `<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(100px, 1fr)); gap:8px; margin-top:8px;">
+          ${photos.map((url, idx) => `
+            <div class="driver-veh-photo-tile">
+              <img src="${auctionEscape(url)}" alt="${auctionEscape(v.vehicle_model || 'Vehicle')} photo ${idx + 1}">
+              <button type="button" class="driver-veh-photo-remove" aria-label="Remove car photo ${idx + 1}" onclick="removeExistingDriverVehiclePhoto(${Number(v.id)}, ${idx})">×</button>
+            </div>
+          `).join('')}
+        </div>`
+      : '<div style="font-size:11.5px; color:#64748b; margin-top:6px;">No car photos uploaded yet.</div>';
+
+    const photoSection = document.createElement('div');
+    photoSection.id = `driver-details-photos-box-${v.id}`;
+    photoSection.style.cssText = 'margin-top:12px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;';
+    photoSection.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <strong style="font-size:12px; color:#0f172a;">Car Photos (${photos.length}/4)</strong>
+        ${photos.length < 4 ? `
+          <label for="driver-existing-veh-photos-input-${v.id}" class="btn btn-xs btn-outline" style="cursor:pointer; margin:0; position:relative;">
+            <span class="material-symbols-outlined" style="font-size:14px;">add_a_photo</span>
+            <span>Add Photo(s)</span>
+            <input type="file" id="driver-existing-veh-photos-input-${v.id}" accept="image/png,image/jpeg,image/webp,image/gif" multiple class="visually-hidden" onchange="uploadExistingDriverVehiclePhotos(${Number(v.id)}, this)">
+          </label>
+        ` : ''}
+      </div>
+      ${galleryHtml}
+    `;
+    const noteOrFooter = bodyEl.querySelector('div[style*="border-top"]') || bodyEl.lastElementChild;
+    if (noteOrFooter) {
+      bodyEl.insertBefore(photoSection, noteOrFooter);
+    } else {
+      bodyEl.append(photoSection);
+    }
+    window._currentDriverVehicleDetails = { ...v, vehicle_photos: photos };
+  }
 }
 
 function computeDriverCollectDue(dt) {
@@ -14454,22 +14493,23 @@ function getCarTypeTargetDims(aspectKey) {
   return { w: 360, h: 225 };
 }
 
-function drawCarTypeToCanvas(canvas, img) {
+function drawCarTypeToCanvas(canvas, img, customState) {
+  const st = customState || carTypeCropState;
   const ctx = canvas.getContext('2d');
   const cw = canvas.width;
   const ch = canvas.height;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, cw, ch);
 
-  const rotated = carTypeCropState.rotation % 180 !== 0;
+  const rotated = (st.rotation || 0) % 180 !== 0;
   const iw = rotated ? img.height : img.width;
   const ih = rotated ? img.width : img.height;
   const baseScale = Math.max(cw / iw, ch / ih);
-  const scale = baseScale * carTypeCropState.zoom;
+  const scale = baseScale * (st.zoom || 1);
 
   ctx.save();
-  ctx.translate(cw / 2 + carTypeCropState.offsetX, ch / 2 + carTypeCropState.offsetY);
-  ctx.rotate((carTypeCropState.rotation * Math.PI) / 180);
+  ctx.translate(cw / 2 + (st.offsetX || 0), ch / 2 + (st.offsetY || 0));
+  ctx.rotate(((st.rotation || 0) * Math.PI) / 180);
   ctx.scale(scale, scale);
   ctx.drawImage(img, -img.width / 2, -img.height / 2);
   ctx.restore();
@@ -14483,31 +14523,30 @@ function renderCarTypeCropCanvas() {
     canvas.width = dims.w;
     canvas.height = dims.h;
   }
-  drawCarTypeToCanvas(canvas, carTypeCropState.img);
+  drawCarTypeToCanvas(canvas, carTypeCropState.img, carTypeCropState);
 }
 
 function canvasToBlobPromise(canvas, mime, quality) {
   return new Promise(resolve => canvas.toBlob(blob => resolve(blob), mime, quality));
 }
 
-async function compressCanvasUnder30Kb() {
-  const sourceCanvas = document.getElementById('car-type-crop-canvas');
-  if (!sourceCanvas || !carTypeCropState.img) return null;
+async function compressCanvasStateUnder30Kb(sourceCanvas, st, maxBytes = CAR_TYPE_MAX_IMAGE_BYTES) {
+  if (!sourceCanvas || !st || !st.img) return null;
 
-  const scales = [1, 0.85, 0.72, 0.6];
+  const scales = [1, 0.85, 0.72, 0.6, 0.48];
   const mimes = ['image/webp', 'image/jpeg'];
-  const qualities = [0.85, 0.72, 0.6, 0.48, 0.36, 0.25];
+  const qualities = [0.85, 0.72, 0.6, 0.48, 0.36, 0.25, 0.16];
 
   for (const sc of scales) {
     const tmp = document.createElement('canvas');
     tmp.width = Math.max(120, Math.round(sourceCanvas.width * sc));
     tmp.height = Math.max(80, Math.round(sourceCanvas.height * sc));
-    drawCarTypeToCanvas(tmp, carTypeCropState.img);
+    drawCarTypeToCanvas(tmp, st.img, st);
 
     for (const mime of mimes) {
       for (const q of qualities) {
         const blob = await canvasToBlobPromise(tmp, mime, q);
-        if (blob && blob.type === mime && blob.size <= CAR_TYPE_MAX_IMAGE_BYTES) {
+        if (blob && blob.type === mime && blob.size <= maxBytes) {
           return {
             blob,
             ext: mime === 'image/webp' ? 'webp' : 'jpg',
@@ -14519,11 +14558,22 @@ async function compressCanvasUnder30Kb() {
     }
   }
 
-  // Fallback smallest JPEG
   const fallbackBlob = await canvasToBlobPromise(sourceCanvas, 'image/jpeg', 0.2);
   return fallbackBlob
     ? { blob: fallbackBlob, ext: 'jpg', width: sourceCanvas.width, height: sourceCanvas.height }
     : null;
+}
+
+window.ICW_Cropper30Kb = {
+  maxBytes: CAR_TYPE_MAX_IMAGE_BYTES,
+  getTargetDims: getCarTypeTargetDims,
+  drawToCanvas: drawCarTypeToCanvas,
+  compressUnder30Kb: compressCanvasStateUnder30Kb,
+};
+
+async function compressCanvasUnder30Kb() {
+  const sourceCanvas = document.getElementById('car-type-crop-canvas');
+  return compressCanvasStateUnder30Kb(sourceCanvas, carTypeCropState, CAR_TYPE_MAX_IMAGE_BYTES);
 }
 
 async function estimateCarTypeCompressedBlob() {
@@ -15868,14 +15918,18 @@ window.deleteBerth = function (id) {
 // 4. DRIVER VEHICLE LISTING & FLEET APPROVALS (Admin + Driver)
 // ========================================================
 function updateVehiclePendingBadgeInDOM() {
-  const pendingCount = document.querySelectorAll('.admin-veh-row[data-status="Pending"]').length;
+  const pendingItems = document.querySelectorAll('.admin-driver-veh-item[data-status="Pending"], tr.admin-veh-row[data-status="Pending"]:not(.admin-driver-group-row)');
+  const pendingCount = pendingItems.length > 0
+    ? pendingItems.length
+    : document.querySelectorAll('.admin-driver-group-row[data-has-pending="1"]').length;
   const badge = document.getElementById('admin-badge-pending-vehicles');
   if (badge) {
     if (pendingCount > 0) {
       badge.className = 'admin-badge badge-danger';
       badge.textContent = `${pendingCount} Pending`;
     } else {
-      const totalCount = document.querySelectorAll('.admin-veh-row').length;
+      const totalItems = document.querySelectorAll('.admin-driver-veh-item').length;
+      const totalCount = totalItems > 0 ? totalItems : document.querySelectorAll('.admin-veh-row').length;
       badge.className = 'admin-badge badge-success';
       badge.textContent = `${totalCount} Cars`;
     }
@@ -15884,16 +15938,18 @@ function updateVehiclePendingBadgeInDOM() {
 
 function updateVehicleRowStatusInDOM(id, status, notes) {
   const row = document.getElementById(`admin-veh-row-${id}`);
+  const isCompactGroupItem = Boolean(row && row.classList.contains('admin-driver-veh-item'));
   if (row) {
     row.dataset.status = status;
     const statusCell = document.getElementById(`admin-veh-status-cell-${id}`);
     if (statusCell) {
+      const badgeSize = isCompactGroupItem ? ' style="font-size:9.5px; padding:1px 6px;"' : '';
       if (status === 'Approved') {
-        statusCell.innerHTML = `<span class="admin-badge badge-success">Approved</span>`;
+        statusCell.innerHTML = `<span class="admin-badge badge-success"${badgeSize}>${isCompactGroupItem ? 'Approved' : 'Approved'}</span>`;
       } else if (status === 'Pending') {
-        statusCell.innerHTML = `<span class="admin-badge badge-warning">Pending Approval</span>`;
+        statusCell.innerHTML = `<span class="admin-badge badge-warning"${badgeSize}>${isCompactGroupItem ? 'Pending' : 'Pending Approval'}</span>`;
       } else {
-        statusCell.innerHTML = `<span class="admin-badge badge-danger">Rejected</span>`;
+        statusCell.innerHTML = `<span class="admin-badge badge-danger"${badgeSize}>Rejected</span>`;
       }
     }
 
@@ -15902,6 +15958,13 @@ function updateVehicleRowStatusInDOM(id, status, notes) {
     const rejectBtn = row.querySelector(`.btn-veh-reject-${id}`);
     if (approveBtn) approveBtn.remove();
     if (rejectBtn) rejectBtn.remove();
+
+    const parentGroupRow = row.closest('.admin-driver-group-row');
+    if (parentGroupRow) {
+      const groupKey = parentGroupRow.dataset.groupKey;
+      syncVehicleInGroupStore(groupKey, id, { status, ...(notes !== undefined ? { admin_notes: notes } : {}) });
+      refreshDriverGroupRowSummary(parentGroupRow, groupKey);
+    }
   }
 
   // Update driver dashboard card if present
@@ -15945,7 +16008,282 @@ window.vehicleFeatureChips = function (features, limit = 3) {
   return `<div style="display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; max-width:200px;">${chips.join('')}</div>`;
 };
 
+let driverNewVehiclePhotos = [];
+let adminEditingVehiclePhotos = [];
+let adminPhotoModalVehicle = null;
+
+function buildAdminVehiclePhotoStripHtml(vehicleId, vehicleModel, vehiclePlate, photos) {
+  const list = Array.isArray(photos) ? photos.filter(Boolean) : [];
+  if (!list.length) {
+    return '<span style="font-size:10px; color:#94a3b8;">No car photos</span>';
+  }
+  const thumbs = list.slice(0, 2).map(url => `
+    <button type="button" class="admin-veh-thumb-btn" onclick="openAdminVehiclePhotoModal(${Number(vehicleId)})" title="Inspect car photos for ${escapeHtml(vehiclePlate || '')}">
+      <img src="${escapeHtml(url)}" alt="${escapeHtml(vehicleModel || 'Vehicle')} photo">
+    </button>
+  `).join('');
+  const countLabel = `${list.length} ${list.length === 1 ? 'Photo' : 'Photos'}`;
+  return `${thumbs}<button type="button" class="admin-veh-photo-count-btn" onclick="openAdminVehiclePhotoModal(${Number(vehicleId)})">${countLabel}</button>`;
+}
+
+window.renderDriverNewVehiclePhotosPreview = function () {
+  const grid = document.getElementById('driver-new-veh-photos-preview');
+  const statusEl = document.getElementById('driver-new-veh-photos-status');
+  if (grid) {
+    grid.innerHTML = driverNewVehiclePhotos.map((url, idx) => `
+      <div class="driver-veh-photo-tile">
+        <img src="${escapeHtml(url)}" alt="Car photo ${idx + 1}">
+        <button type="button" class="driver-veh-photo-remove" aria-label="Remove car photo ${idx + 1}" onclick="removeDriverNewVehiclePhoto(${idx})">×</button>
+      </div>
+    `).join('');
+  }
+  if (statusEl) {
+    statusEl.textContent = driverNewVehiclePhotos.length
+      ? `${driverNewVehiclePhotos.length} / 4 car photo${driverNewVehiclePhotos.length === 1 ? '' : 's'} attached for Admin review.`
+      : 'Upload front, side, plate or interior (JPG, PNG, WebP).';
+  }
+};
+
+window.removeDriverNewVehiclePhoto = function (index) {
+  driverNewVehiclePhotos.splice(index, 1);
+  window.renderDriverNewVehiclePhotosPreview();
+};
+
+window.handleDriverNewVehiclePhotosSelected = async function (input) {
+  const files = Array.from(input?.files || []);
+  if (!files.length) return;
+  const remainingSlots = Math.max(0, 4 - driverNewVehiclePhotos.length);
+  if (remainingSlots === 0) {
+    showToast('Maximum 4 car photos allowed per vehicle.', 'warning');
+    if (input) input.value = '';
+    return;
+  }
+
+  const statusEl = document.getElementById('driver-new-veh-photos-status');
+  const toUpload = files.slice(0, remainingSlots);
+  if (files.length > remainingSlots) {
+    showToast(`Only ${remainingSlots} more photo slot(s) remaining (max 4).`, 'info');
+  }
+
+  for (let i = 0; i < toUpload.length; i += 1) {
+    const file = toUpload[i];
+    if (statusEl) statusEl.textContent = `Uploading photo ${i + 1} of ${toUpload.length}...`;
+    const formData = new FormData();
+    formData.append('image', file);
+
+    try {
+      const res = await fetch('/api/driver/vehicles/upload-photo', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'X-CSRF-TOKEN': getAdminCsrfToken(),
+        },
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.photo_url) {
+        driverNewVehiclePhotos.push(data.photo_url);
+        window.renderDriverNewVehiclePhotosPreview();
+      } else {
+        showToast(data.message || 'Could not upload car photo.', 'warning');
+      }
+    } catch (err) {
+      console.error('Vehicle photo upload failed:', err);
+      showToast('Network error uploading car photo.', 'warning');
+    }
+  }
+
+  if (input) input.value = '';
+  window.renderDriverNewVehiclePhotosPreview();
+};
+
+window.setDriverProfileFleetView = function (mode) {
+  const isTable = mode === 'table';
+  const grid = document.getElementById('driver-profile-vehicles-grid');
+  const tableWrap = document.getElementById('driver-profile-vehicles-table-wrap');
+  if (grid) grid.hidden = isTable;
+  if (tableWrap) tableWrap.hidden = !isTable;
+
+  document.querySelectorAll('#driver-profile-vehicles-card [data-fleet-view]').forEach((btn) => {
+    const active = btn.dataset.fleetView === (isTable ? 'table' : 'cards');
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+};
+
+function buildDriverProfileVehicleCardElement(v) {
+  const vPhotos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+  const status = v.status || 'Pending';
+  const statusCls = status === 'Approved' ? 'badge-success' : (status === 'Rejected' ? 'badge-danger' : 'badge-warning');
+  const berths = Number(v.berth_capacity || 0) > 0 ? `, ${Number(v.berth_capacity)} Berths` : '';
+  const serialized = JSON.stringify(v).replace(/'/g, '&#39;');
+
+  const card = document.createElement('article');
+  card.id = `driver-profile-veh-card-${v.id}`;
+  card.className = 'driver-fleet-photo-card';
+  card.innerHTML = `
+    <div class="driver-fleet-card-media" onclick='openDriverVehicleDetails(${serialized})' role="button" tabindex="0" aria-label="Inspect ${escapeHtml(v.vehicle_model || 'vehicle')} photos and details">
+      ${vPhotos.length
+        ? `<img src="${escapeHtml(vPhotos[0])}" alt="${escapeHtml(v.vehicle_model || 'Vehicle')}">`
+        : `<div class="driver-fleet-card-placeholder"><span class="material-symbols-outlined" aria-hidden="true">directions_car</span><span>No Car Photo</span></div>`}
+      <div class="driver-fleet-card-badges">
+        <span class="admin-badge ${statusCls}" style="font-size:10px; padding:2px 8px;">${escapeHtml(String(status).toUpperCase())}</span>
+        ${vPhotos.length ? `<span class="driver-fleet-photo-count-pill"><span class="material-symbols-outlined" style="font-size:12px;" aria-hidden="true">photo_camera</span><span>${vPhotos.length}</span></span>` : ''}
+      </div>
+    </div>
+    <div class="driver-fleet-card-body">
+      <div class="driver-fleet-card-title" title="${escapeHtml(v.vehicle_model || '')}">${escapeHtml(v.vehicle_model || '')}</div>
+      <div class="driver-fleet-card-plate-row">
+        <span class="driver-plate-pill">${escapeHtml(v.vehicle_plate || '')}</span>
+        <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(String(v.fleet_category || '').toUpperCase())}</span>
+      </div>
+      <div class="driver-fleet-card-meta">
+        <span>${Number(v.seating_capacity || 4)} Seats${berths}</span>
+        <span>&bull;</span>
+        <span>${escapeHtml(v.fuel_type || 'Diesel')}</span>
+        ${v.model_year ? `<span>&bull;</span><span>${escapeHtml(v.model_year)}</span>` : ''}
+      </div>
+    </div>
+    <div class="driver-fleet-card-footer">
+      <button type="button" class="btn btn-sm btn-outline driver-item-details-btn" style="width:100%; justify-content:center;" onclick='openDriverVehicleDetails(${serialized})'>
+        <span class="material-symbols-outlined" style="font-size:15px;" aria-hidden="true">${vPhotos.length ? 'visibility' : 'add_a_photo'}</span>
+        <span>${vPhotos.length ? 'Details & Photos' : 'Details / Add Photo'}</span>
+      </button>
+    </div>
+  `;
+  return card;
+}
+
+function buildDriverProfileVehicleRowElement(v) {
+  const vPhotos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+  const status = v.status || 'Pending';
+  const statusCls = status === 'Approved' ? 'badge-success' : (status === 'Rejected' ? 'badge-danger' : 'badge-warning');
+  const berths = Number(v.berth_capacity || 0) > 0 ? `, ${Number(v.berth_capacity)} Berths` : '';
+  const serialized = JSON.stringify(v).replace(/'/g, '&#39;');
+
+  const tr = document.createElement('tr');
+  tr.id = `driver-profile-veh-row-${v.id}`;
+  tr.innerHTML = `
+    <td data-col-label="Car & Image">
+      <div style="display:flex; align-items:center; gap:10px;">
+        ${vPhotos.length
+          ? `<img src="${escapeHtml(vPhotos[0])}" alt="${escapeHtml(v.vehicle_model || 'Vehicle')}" class="driver-veh-thumb-sm">`
+          : `<div class="driver-veh-thumb-placeholder" aria-hidden="true"><span class="material-symbols-outlined">directions_car</span></div>`}
+        <div style="min-width:0;">
+          <div style="font-weight:700; font-size:12.5px; color:#0f172a;">${escapeHtml(v.vehicle_model || '')}</div>
+          <div style="font-size:11px; color:#64748b;">${vPhotos.length ? `${vPhotos.length} photo${vPhotos.length === 1 ? '' : 's'} uploaded` : 'No photo uploaded'}</div>
+        </div>
+      </div>
+    </td>
+    <td data-col-label="Plate Number"><span class="driver-plate-pill">${escapeHtml(v.vehicle_plate || '')}</span></td>
+    <td data-col-label="Class & Seats">
+      <div><span class="admin-badge badge-primary" style="font-size:10px;">${escapeHtml(String(v.fleet_category || '').toUpperCase())}</span></div>
+      <div style="font-size:11px; color:#475569; margin-top:3px;">${Number(v.seating_capacity || 4)} Seats${berths}</div>
+    </td>
+    <td data-col-label="Fuel / Year / RC">
+      <div style="font-size:12px; color:#0f172a;">${escapeHtml(v.fuel_type || 'Diesel')} &bull; ${escapeHtml(v.model_year || '—')}</div>
+      <div style="font-size:11px; font-family:monospace; color:#64748b;">RC: ${escapeHtml(v.rc_number || 'Pending')}</div>
+    </td>
+    <td data-col-label="Status"><span class="admin-badge ${statusCls}" style="font-size:10px;">${escapeHtml(String(status).toUpperCase())}</span></td>
+    <td data-col-label="Action" style="text-align:right;">
+      <button type="button" class="btn btn-xs btn-outline driver-item-details-btn" onclick='openDriverVehicleDetails(${serialized})'><span>Details</span></button>
+    </td>
+  `;
+  return tr;
+}
+
+function syncDriverProfileVehicleViews(v) {
+  if (!v || !v.id) return;
+  const profileGrid = document.getElementById('driver-profile-vehicles-grid');
+  if (profileGrid) {
+    const emptyEl = profileGrid.querySelector('div[style*="grid-column:1 / -1"]');
+    if (emptyEl) emptyEl.remove();
+    const existingCard = document.getElementById(`driver-profile-veh-card-${v.id}`);
+    const nextCard = buildDriverProfileVehicleCardElement(v);
+    if (existingCard) {
+      existingCard.replaceWith(nextCard);
+    } else {
+      profileGrid.prepend(nextCard);
+    }
+  }
+
+  const profileTbody = document.getElementById('driver-profile-vehicles-tbody');
+  if (profileTbody) {
+    const emptyRow = profileTbody.querySelector('tr td[colspan="6"]')?.closest('tr');
+    if (emptyRow) emptyRow.remove();
+    const existingRow = document.getElementById(`driver-profile-veh-row-${v.id}`);
+    const nextRow = buildDriverProfileVehicleRowElement(v);
+    if (existingRow) {
+      existingRow.replaceWith(nextRow);
+    } else {
+      profileTbody.prepend(nextRow);
+    }
+  }
+}
+
+window.uploadExistingDriverVehiclePhotos = async function (vehicleId, input) {
+  const files = Array.from(input?.files || []);
+  if (!files.length) return;
+
+  const formData = new FormData();
+  files.slice(0, 4).forEach(file => formData.append('photos[]', file));
+
+  try {
+    const res = await fetch(`/api/driver/vehicles/${vehicleId}/photos`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success && data.vehicle) {
+      showToast(data.message || 'Car photos updated.', 'success');
+      syncDriverProfileVehicleViews(data.vehicle);
+      openDriverVehicleDetails(data.vehicle);
+    } else {
+      showToast(data.message || 'Could not upload car photos.', 'warning');
+    }
+  } catch (err) {
+    console.error('Existing vehicle photo upload failed:', err);
+    showToast('Network error uploading car photos.', 'warning');
+  } finally {
+    if (input) input.value = '';
+  }
+};
+
+window.removeExistingDriverVehiclePhoto = async function (vehicleId, idx) {
+  const current = window._currentDriverVehicleDetails;
+  if (!current || Number(current.id) !== Number(vehicleId)) return;
+  const nextPhotos = (Array.isArray(current.vehicle_photos) ? current.vehicle_photos : []).filter((_, i) => i !== idx);
+
+  try {
+    const res = await fetch(`/api/driver/vehicles/${vehicleId}/photos`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-CSRF-TOKEN': getAdminCsrfToken(),
+      },
+      body: JSON.stringify({ vehicle_photos: nextPhotos }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success && data.vehicle) {
+      showToast('Car photo removed.', 'info');
+      syncDriverProfileVehicleViews(data.vehicle);
+      openDriverVehicleDetails(data.vehicle);
+    } else {
+      showToast(data.message || 'Could not remove photo.', 'warning');
+    }
+  } catch (err) {
+    showToast('Network error removing photo.', 'warning');
+  }
+};
+
 window.openDriverListVehicleModal = function () {
+  driverNewVehiclePhotos = [];
+  window.renderDriverNewVehiclePhotosPreview();
   const modal = document.getElementById('driver-list-vehicle-modal');
   if (modal) modal.classList.add('active');
 };
@@ -15962,6 +16300,7 @@ window.submitDriverNewVehicle = async function (e) {
     model_year: document.getElementById('driver-new-veh-year').value.trim(),
     rc_number: document.getElementById('driver-new-veh-rc').value.trim(),
     features: Array.from(document.querySelectorAll('#driver-new-veh-features input[type="checkbox"]:checked')).map((cb) => cb.value),
+    vehicle_photos: driverNewVehiclePhotos.slice(0, 4),
   };
 
   try {
@@ -15979,9 +16318,15 @@ window.submitDriverNewVehicle = async function (e) {
       showToast(data.message, 'success');
       closeModal('driver-list-vehicle-modal');
       document.getElementById('driver-list-vehicle-form')?.reset();
+      driverNewVehiclePhotos = [];
+      window.renderDriverNewVehiclePhotosPreview();
 
       const v = data.vehicle;
       if (v) {
+        const vPhotos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+        const thumbHtml = vPhotos.length
+          ? `<img src="${escapeHtml(vPhotos[0])}" alt="${escapeHtml(v.vehicle_model)}" class="driver-veh-thumb-sm">`
+          : '';
         // Prepend card to driver vehicle grid
         const grid = document.getElementById('driver-my-vehicles-grid');
         if (grid) {
@@ -15990,51 +16335,27 @@ window.submitDriverNewVehicle = async function (e) {
 
           const card = document.createElement('div');
           card.id = `driver-my-veh-card-${v.id}`;
-          card.style.cssText = 'border:1px solid #e2e8f0; border-radius:8px; padding:12px; background:#f8fafc; display:flex; justify-content:space-between; align-items:center;';
+          card.className = 'driver-compact-item-card';
           card.innerHTML = `
-              <div>
-                <div style="font-weight:700; font-size:13px; color:#0f172a;" id="driver-veh-title-${v.id}">${v.vehicle_model}</div>
-                <div style="font-size:11.5px; color:#64748b; margin-top:2px;">
-                  <span style="font-family:monospace; font-weight:700; color:#8c5d1e;">${v.vehicle_plate}</span> &bull; 
-                  <span>${v.fleet_category.toUpperCase()} (${v.seating_capacity} Seats${v.berth_capacity > 0 ? ', ' + v.berth_capacity + ' Berths' : ''})</span>
+              ${thumbHtml}
+              <div style="min-width:0; flex:1;">
+                <div style="font-weight:700; font-size:13px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="driver-veh-title-${v.id}">${escapeHtml(v.vehicle_model)}</div>
+                <div style="font-size:11.5px; color:#64748b; margin-top:3px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span class="driver-plate-pill">${escapeHtml(v.vehicle_plate)}</span>
+                  <span class="admin-badge badge-warning" style="font-size:10px; padding:2px 7px;">Pending</span>
+                  ${vPhotos.length ? `<span class="admin-badge badge-primary" style="font-size:9.5px; padding:1px 6px;">${vPhotos.length} ${vPhotos.length === 1 ? 'Photo' : 'Photos'}</span>` : ''}
                 </div>
                 ${window.vehicleFeatureChips(v.features, 4)}
               </div>
               <div id="driver-my-veh-badge-${v.id}">
-                <span class="admin-badge badge-warning" style="font-size:10.5px; padding:4px 8px;">⏳ Pending Approval</span>
+                <button type="button" class="btn btn-sm btn-outline driver-item-details-btn" onclick='openDriverVehicleDetails(${JSON.stringify(v).replace(/'/g, '&#39;')})'><span>Details</span></button>
               </div>
             `;
           grid.prepend(card);
         }
 
-        // Prepend card to driver profile fleet grid as well
-        const profileGrid = document.getElementById('driver-profile-vehicles-grid');
-        if (profileGrid) {
-          const emptyEl = profileGrid.querySelector('div[style*="grid-column:1 / -1"]');
-          if (emptyEl) emptyEl.remove();
-
-          const pcard = document.createElement('div');
-          pcard.id = `driver-profile-veh-card-${v.id}`;
-          pcard.style.cssText = 'border:1px solid #e2e8f0; border-radius:8px; padding:12px; background:#f8fafc; display:flex; justify-content:space-between; align-items:flex-start;';
-          pcard.innerHTML = `
-              <div>
-                <div style="font-weight:700; font-size:13.5px; color:#0f172a;">${v.vehicle_model}</div>
-                <div style="font-size:11.5px; color:#64748b; margin-top:3px;">
-                  <span style="font-family:monospace; font-weight:700; color:var(--primary);">${v.vehicle_plate}</span> &bull; 
-                  <span>${v.fleet_category.toUpperCase()}</span>
-                </div>
-                <div style="font-size:11px; color:#64748b; margin-top:2px;">
-                  <span>${v.seating_capacity} Seats${v.berth_capacity > 0 ? ', ' + v.berth_capacity + ' Berths' : ''}</span> &bull; 
-                  <span>${v.fuel_type || 'Diesel'}</span>
-                </div>
-                ${window.vehicleFeatureChips(v.features, 4)}
-              </div>
-              <div>
-                <span class="admin-badge badge-warning" style="font-size:10px; padding:3px 7px;">⏳ Pending</span>
-              </div>
-            `;
-          profileGrid.prepend(pcard);
-        }
+        // Prepend card & row to driver profile fleet views as well
+        syncDriverProfileVehicleViews(v);
 
         // Also prepend to admin table if visible
         const tbody = document.getElementById('admin-vehicles-tbody');
@@ -16045,27 +16366,30 @@ window.submitDriverNewVehicle = async function (e) {
           tr.id = `admin-veh-row-${v.id}`;
           tr.innerHTML = `
               <td>
-                <div style="font-weight:700; color:#0f172a;">${v.driver_name || 'Partner Chauffeur'}</div>
-                <div style="font-size:11px; color:#64748b;">${v.driver_phone || '+91 Verified'}</div>
+                <div style="font-weight:700; color:#0f172a;">${escapeHtml(v.driver_name || 'Partner Chauffeur')}</div>
+                <div style="font-size:11px; color:#64748b;">${escapeHtml(v.driver_phone || '+91 Verified')}</div>
               </td>
               <td>
-                <div style="font-weight:600; color:#0f172a;">${v.vehicle_model}</div>
-                <div style="font-size:11px; color:#64748b;">Year: ${v.model_year} &bull; Fuel: ${v.fuel_type}</div>
+                <div style="font-weight:600; color:#0f172a;">${escapeHtml(v.vehicle_model)}</div>
+                <div style="font-size:11px; color:#64748b;">Year: ${escapeHtml(v.model_year)} &bull; Fuel: ${escapeHtml(v.fuel_type)}</div>
+                <div class="admin-veh-photo-strip" id="admin-veh-photos-strip-${v.id}">
+                  ${buildAdminVehiclePhotoStripHtml(v.id, v.vehicle_model, v.vehicle_plate, vPhotos)}
+                </div>
               </td>
               <td>
-                <span class="admin-badge badge-gold" style="font-family:monospace; font-size:11.5px;">${v.vehicle_plate}</span>
+                <span class="admin-badge badge-gold" style="font-family:monospace; font-size:11.5px;">${escapeHtml(v.vehicle_plate)}</span>
               </td>
               <td>
-                <span class="admin-badge badge-primary">${v.fleet_category.toUpperCase()}</span>
+                <span class="admin-badge badge-primary">${escapeHtml(String(v.fleet_category || '').toUpperCase())}</span>
               </td>
               <td>
-                <div>${v.seating_capacity} Seats</div>
-                ${v.berth_capacity > 0 ? `<div style="font-size:10.5px; color:#16a34a; font-weight:700;">${v.berth_capacity} Berths Fitted</div>` : ''}
+                <div>${Number(v.seating_capacity || 4)} Seats</div>
+                ${Number(v.berth_capacity || 0) > 0 ? `<div style="font-size:10.5px; color:#16a34a; font-weight:700;">${Number(v.berth_capacity)} Berths Fitted</div>` : ''}
               </td>
               <td>
                 ${window.vehicleFeatureChips(v.features, 3) || '<span style="font-size:10.5px; color:#94a3b8;">Not listed</span>'}
               </td>
-              <td style="font-family:monospace; font-size:11px;" id="admin-veh-rc-${v.id}">${v.rc_number || 'Pending Upload'}</td>
+              <td style="font-family:monospace; font-size:11px;" id="admin-veh-rc-${v.id}">${escapeHtml(v.rc_number || 'Pending Upload')}</td>
               <td id="admin-veh-status-cell-${v.id}">
                 <span class="admin-badge badge-warning">Pending Approval</span>
               </td>
@@ -16078,6 +16402,9 @@ window.submitDriverNewVehicle = async function (e) {
                   <button type="button" class="btn btn-xs btn-outline btn-veh-reject-${v.id}" style="color:#ef4444; border-color:#fca5a5;" onclick="rejectDriverVehicle(${v.id})" title="Reject Vehicle">
                     <span class="material-symbols-outlined" style="font-size:13px;">close</span>
                     <span>Reject</span>
+                  </button>
+                  <button type="button" class="admin-btn-action btn-action-view" onclick="openAdminVehiclePhotoModal(${v.id})" title="View Car Photos & Review" aria-label="View car photos" data-mobile-label="Photos">
+                    <span class="material-symbols-outlined">photo_library</span>
                   </button>
                   <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal(${v.id})" title="Edit Vehicle" aria-label="Edit vehicle" data-mobile-label="Edit">
                     <span class="material-symbols-outlined">edit</span>
@@ -16105,8 +16432,14 @@ window.filterAdminVehicles = function (status) {
   const searchQuery = (document.getElementById('admin-vehicle-search-mobile')?.value || '').trim().toLowerCase();
   const rows = document.querySelectorAll('.admin-veh-row');
   rows.forEach(r => {
-    const matchesStatus = statusFilter === 'all' || r.dataset.status === statusFilter;
-    const matchesSearch = !searchQuery || r.textContent.toLowerCase().includes(searchQuery);
+    let matchesStatus = statusFilter === 'all' || r.dataset.status === statusFilter;
+    if (r.classList.contains('admin-driver-group-row') && statusFilter !== 'all') {
+      if (statusFilter === 'Pending') matchesStatus = r.dataset.hasPending === '1';
+      else if (statusFilter === 'Approved') matchesStatus = r.dataset.hasApproved === '1';
+      else if (statusFilter === 'Rejected') matchesStatus = r.dataset.hasRejected === '1';
+    }
+    const searchable = (r.dataset.search || r.textContent || '').toLowerCase();
+    const matchesSearch = !searchQuery || searchable.includes(searchQuery);
     if (matchesStatus && matchesSearch) {
       r.style.display = '';
     } else {
@@ -16131,6 +16464,128 @@ window.reloadAdminVehicles = async function () {
   }
 };
 
+function renderAdminVehicleModalPhotos() {
+  const gallery = document.getElementById('admin-veh-photos-gallery');
+  const countPill = document.getElementById('admin-veh-photos-count-pill');
+  if (countPill) {
+    countPill.textContent = `${adminEditingVehiclePhotos.length} photo${adminEditingVehiclePhotos.length === 1 ? '' : 's'}`;
+  }
+  if (!gallery) return;
+
+  if (!adminEditingVehiclePhotos.length) {
+    gallery.innerHTML = '<div style="grid-column:1 / -1; font-size:11.5px; color:#64748b; padding:6px 2px;">No car photos uploaded by the driver yet.</div>';
+    return;
+  }
+
+  gallery.innerHTML = adminEditingVehiclePhotos.map((url, idx) => `
+    <div class="admin-veh-photo-card">
+      <img src="${escapeHtml(url)}" alt="Submitted car photo ${idx + 1}" onclick="openAdminVehiclePhotoModal(window.currentEditingVehicleId, ${idx})">
+    </div>
+  `).join('');
+}
+
+window.openAdminVehiclePhotoModal = async function (id, initialIndex = 0) {
+  if (!id) return;
+  try {
+    const res = await fetch(`/api/admin/vehicles/${id}`);
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.vehicle) {
+      showToast('Could not load vehicle photos.', 'warning');
+      return;
+    }
+
+    const v = data.vehicle;
+    adminPhotoModalVehicle = v;
+    const photos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+
+    const setTxt = (elId, txt) => {
+      const el = document.getElementById(elId);
+      if (el) el.textContent = txt;
+    };
+    setTxt('admin-veh-photo-title', `${v.vehicle_model || 'Vehicle'} (${v.model_year || ''} · ${v.fuel_type || ''})`);
+    setTxt('admin-veh-photo-plate', v.vehicle_plate || '—');
+    setTxt('admin-veh-photo-meta', `Driver: ${v.driver_name || '—'} (${v.driver_phone || '—'}) • Class: ${String(v.fleet_category || '').toUpperCase()} • RC: ${v.rc_number || 'Pending Upload'}`);
+
+    const badge = document.getElementById('admin-veh-photo-status-badge');
+    if (badge) {
+      badge.textContent = v.status || 'Pending';
+      badge.className = 'admin-badge ' + (v.status === 'Approved' ? 'badge-success' : (v.status === 'Rejected' ? 'badge-danger' : 'badge-warning'));
+    }
+
+    const approveBtn = document.getElementById('admin-veh-photo-approve-btn');
+    const rejectBtn = document.getElementById('admin-veh-photo-reject-btn');
+    if (approveBtn) approveBtn.style.display = v.status === 'Approved' ? 'none' : 'inline-flex';
+    if (rejectBtn) rejectBtn.style.display = v.status === 'Rejected' ? 'none' : 'inline-flex';
+
+    const stage = document.getElementById('admin-veh-photo-stage');
+    const thumbs = document.getElementById('admin-veh-photo-thumbs');
+    if (!photos.length) {
+      if (stage) stage.innerHTML = '<div style="text-align:center; padding:36px 16px; color:#cbd5e1; font-size:13px;">No car photos submitted by driver for this vehicle yet.</div>';
+      if (thumbs) thumbs.innerHTML = '';
+    } else {
+      const safeIdx = Math.max(0, Math.min(Number(initialIndex) || 0, photos.length - 1));
+      if (thumbs) {
+        thumbs.innerHTML = photos.map((url, idx) => `
+          <button type="button" class="admin-veh-photo-thumb ${idx === safeIdx ? 'is-active' : ''}" onclick="selectAdminVehiclePhotoThumb(${idx})" aria-label="View car photo ${idx + 1}">
+            <img src="${escapeHtml(url)}" alt="Car thumbnail ${idx + 1}">
+          </button>
+        `).join('');
+      }
+      window.selectAdminVehiclePhotoThumb(safeIdx);
+    }
+
+    const modal = document.getElementById('admin-vehicle-photo-modal');
+    if (modal) modal.classList.add('active');
+  } catch (err) {
+    console.error('openAdminVehiclePhotoModal', err);
+    showToast('Failed to load vehicle photos.', 'warning');
+  }
+};
+
+window.selectAdminVehiclePhotoThumb = function (index) {
+  const v = adminPhotoModalVehicle;
+  const photos = v && Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+  const stage = document.getElementById('admin-veh-photo-stage');
+  if (!stage || !photos.length) return;
+  const idx = Math.max(0, Math.min(Number(index) || 0, photos.length - 1));
+  stage.innerHTML = `<img src="${escapeHtml(photos[idx])}" alt="${escapeHtml(v.vehicle_model || 'Vehicle')} photo ${idx + 1}">`;
+  document.querySelectorAll('#admin-veh-photo-thumbs .admin-veh-photo-thumb').forEach((btn, i) => {
+    btn.classList.toggle('is-active', i === idx);
+  });
+};
+
+window.openEditFromPhotoModal = function () {
+  if (adminPhotoModalVehicle && adminPhotoModalVehicle.id) {
+    const id = adminPhotoModalVehicle.id;
+    closeModal('admin-vehicle-photo-modal');
+    window.openEditVehicleModal(id);
+  }
+};
+
+window.approveVehicleFromPhotoModal = async function () {
+  if (!adminPhotoModalVehicle || !adminPhotoModalVehicle.id) return;
+  await window.approveDriverVehicle(adminPhotoModalVehicle.id);
+  closeModal('admin-vehicle-photo-modal');
+};
+
+window.rejectVehicleFromPhotoModal = async function () {
+  if (!adminPhotoModalVehicle || !adminPhotoModalVehicle.id) return;
+  await window.rejectDriverVehicle(adminPhotoModalVehicle.id);
+  closeModal('admin-vehicle-photo-modal');
+};
+
+window.approveVehicleFromModal = async function () {
+  if (!window.currentEditingVehicleId) return;
+  await window.approveDriverVehicle(window.currentEditingVehicleId);
+  closeModal('admin-vehicle-modal');
+};
+
+window.rejectVehicleFromModal = async function () {
+  if (!window.currentEditingVehicleId) return;
+  await window.rejectDriverVehicle(window.currentEditingVehicleId);
+  closeModal('admin-vehicle-modal');
+};
+
 window.openEditVehicleModal = async function (id) {
   window.currentEditingVehicleId = id;
   try {
@@ -16139,6 +16594,9 @@ window.openEditVehicleModal = async function (id) {
     if (!data.success || !data.vehicle) return;
 
     const v = data.vehicle;
+    adminEditingVehiclePhotos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+    renderAdminVehicleModalPhotos();
+
     document.getElementById('admin-veh-id').value = v.id;
     document.getElementById('admin-veh-driver-name').value = v.driver_name;
     document.getElementById('admin-veh-driver-phone').value = v.driver_phone;
@@ -16154,6 +16612,11 @@ window.openEditVehicleModal = async function (id) {
     document.getElementById('admin-veh-status').value = v.status;
     document.getElementById('admin-veh-notes').value = v.admin_notes || '';
     document.getElementById('admin-veh-active').checked = Boolean(v.is_active);
+
+    const approveBtn = document.getElementById('admin-veh-modal-approve-btn');
+    const rejectBtn = document.getElementById('admin-veh-modal-reject-btn');
+    if (approveBtn) approveBtn.style.display = v.status === 'Approved' ? 'none' : 'inline-flex';
+    if (rejectBtn) rejectBtn.style.display = v.status === 'Rejected' ? 'none' : 'inline-flex';
 
     const features = Array.isArray(v.features) ? v.features : [];
     document.querySelectorAll('#admin-veh-features input[type="checkbox"]').forEach((cb) => {
@@ -16206,14 +16669,46 @@ window.saveAdminVehicle = async function (e) {
       if (v) {
         updateVehicleRowStatusInDOM(v.id, v.status, v.admin_notes || '');
         const row = document.getElementById(`admin-veh-row-${v.id}`);
-        if (row) {
-          row.cells[0].innerHTML = `<div style="font-weight:700; color:#0f172a;">${v.driver_name}</div><div style="font-size:11px; color:#64748b;">${v.driver_phone}</div>`;
-          row.cells[1].innerHTML = `<div style="font-weight:600; color:#0f172a;">${v.vehicle_model}</div><div style="font-size:11px; color:#64748b;">Year: ${v.model_year} &bull; Fuel: ${v.fuel_type}</div>`;
-          row.cells[2].innerHTML = `<span class="admin-badge badge-gold" style="font-family:monospace; font-size:11.5px;">${v.vehicle_plate}</span>`;
-          row.cells[3].innerHTML = `<span class="admin-badge badge-primary">${v.fleet_category.toUpperCase()}</span>`;
-          row.cells[4].innerHTML = `<div>${v.seating_capacity} Seats</div>${v.berth_capacity > 0 ? `<div style="font-size:10.5px; color:#16a34a; font-weight:700;">${v.berth_capacity} Berths Fitted</div>` : ''}`;
-          const rcCell = document.getElementById(`admin-veh-rc-${v.id}`);
-          if (rcCell) rcCell.textContent = v.rc_number || 'Pending Upload';
+        const parentGroupRow = row?.closest('.admin-driver-group-row');
+        if (parentGroupRow) {
+          const groupKey = parentGroupRow.dataset.groupKey;
+          syncVehicleInGroupStore(groupKey, v.id, {
+            vehicle_model: v.vehicle_model,
+            vehicle_plate: v.vehicle_plate,
+            fleet_category: v.fleet_category,
+            seating_capacity: v.seating_capacity,
+            berth_capacity: v.berth_capacity,
+            fuel_type: v.fuel_type,
+            model_year: v.model_year,
+            rc_number: v.rc_number,
+            status: v.status,
+            admin_notes: v.admin_notes || '',
+          });
+          refreshDriverGroupRowSummary(parentGroupRow, groupKey);
+        } else if (row && !row.classList.contains('admin-driver-veh-item') && row.cells && row.cells.length >= 5) {
+          const vPhotos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+          if (row.classList.contains('admin-driver-manage-veh-row')) {
+            const titleEl = document.getElementById(`admin-manage-veh-model-${v.id}`);
+            const plateEl = document.getElementById(`admin-manage-veh-plate-${v.id}`);
+            const catEl = document.getElementById(`admin-manage-veh-cat-${v.id}`);
+            const metaEl = document.getElementById(`admin-manage-veh-meta-${v.id}`);
+            const stripEl = document.getElementById(`admin-veh-photos-strip-${v.id}`);
+            const rcCell = document.getElementById(`admin-veh-rc-${v.id}`);
+            if (titleEl) titleEl.textContent = v.vehicle_model || '';
+            if (plateEl) plateEl.textContent = v.vehicle_plate || '';
+            if (catEl) catEl.textContent = String(v.fleet_category || '').toUpperCase();
+            if (metaEl) metaEl.textContent = `${Number(v.seating_capacity || 4)} Seats • ${v.fuel_type || 'Diesel'} • ${v.model_year || ''}`;
+            if (stripEl) stripEl.innerHTML = buildAdminVehiclePhotoStripHtml(v.id, v.vehicle_model, v.vehicle_plate, vPhotos);
+            if (rcCell) rcCell.textContent = v.rc_number || 'Pending Upload';
+          } else {
+            row.cells[0].innerHTML = `<div style="font-weight:700; color:#0f172a;">${escapeHtml(v.driver_name)}</div><div style="font-size:11px; color:#64748b;">${escapeHtml(v.driver_phone)}</div>`;
+            row.cells[1].innerHTML = `<div style="font-weight:600; color:#0f172a;">${escapeHtml(v.vehicle_model)}</div><div style="font-size:11px; color:#64748b;">Year: ${escapeHtml(v.model_year)} &bull; Fuel: ${escapeHtml(v.fuel_type)}</div><div class="admin-veh-photo-strip" id="admin-veh-photos-strip-${v.id}">${buildAdminVehiclePhotoStripHtml(v.id, v.vehicle_model, v.vehicle_plate, vPhotos)}</div>`;
+            row.cells[2].innerHTML = `<span class="admin-badge badge-gold" style="font-family:monospace; font-size:11.5px;">${escapeHtml(v.vehicle_plate)}</span>`;
+            row.cells[3].innerHTML = `<span class="admin-badge badge-primary">${escapeHtml(String(v.fleet_category || '').toUpperCase())}</span>`;
+            row.cells[4].innerHTML = `<div>${Number(v.seating_capacity || 4)} Seats</div>${Number(v.berth_capacity || 0) > 0 ? `<div style="font-size:10.5px; color:#16a34a; font-weight:700;">${Number(v.berth_capacity)} Berths Fitted</div>` : ''}`;
+            const rcCell = document.getElementById(`admin-veh-rc-${v.id}`);
+            if (rcCell) rcCell.textContent = v.rc_number || 'Pending Upload';
+          }
         }
       }
     } else {
@@ -16265,7 +16760,14 @@ window.deleteVehicle = function (id) {
     networkErrorMessage: 'Failed to delete vehicle.',
     successMessage: (data) => data.message,
     onSuccess: () => {
+      const existingEl = document.getElementById(`admin-veh-row-${id}`);
+      const parentGroupRow = existingEl?.closest('.admin-driver-group-row');
+      const groupKey = parentGroupRow?.dataset.groupKey;
       ICW.admin.removeRows(`admin-veh-row-${id}`);
+      if (parentGroupRow && groupKey) {
+        removeVehicleFromGroupStore(groupKey, id);
+        refreshDriverGroupRowSummary(parentGroupRow, groupKey);
+      }
       updateVehiclePendingBadgeInDOM();
     },
   });
@@ -23917,6 +24419,389 @@ window.saveAdminInvoiceTemplate = async function (e) {
       }
     } catch (_) { }
   };
+
+  window.submitAdminDriverManageForm = async function (event, driverId) {
+    event.preventDefault();
+    const btn = document.getElementById('dm-save-profile-btn');
+    if (btn) btn.disabled = true;
+
+    const val = (id) => document.getElementById(id)?.value ?? '';
+    const adjRaw = parseFloat(val('dm-wallet-adjustment') || '0');
+    const payload = {
+      name: val('dm-name').trim(),
+      phone: val('dm-phone').trim(),
+      email: val('dm-email').trim() || null,
+      driving_licence_number: val('dm-dl').trim() || null,
+      city: val('dm-city').trim() || null,
+      rating: val('dm-rating') !== '' ? parseFloat(val('dm-rating')) : null,
+      fleet_category: val('dm-category'),
+      vehicle_model: val('dm-vehicle-model').trim() || null,
+      vehicle_plate: val('dm-vehicle-plate').trim() || null,
+      is_verified: Boolean(document.getElementById('dm-is-verified')?.checked),
+      is_online: Boolean(document.getElementById('dm-is-online')?.checked),
+      preferred_payout_method: val('dm-payout-method') || 'upi',
+      payout_upi_id: val('dm-upi-id').trim() || null,
+      payout_upi_name: val('dm-upi-name').trim() || null,
+      bank_account_holder: val('dm-bank-holder').trim() || null,
+      bank_name: val('dm-bank-name').trim() || null,
+      bank_account_number: val('dm-bank-account').trim() || null,
+      bank_ifsc: val('dm-bank-ifsc').trim() || null,
+      wallet_adjustment: Number.isFinite(adjRaw) && Math.abs(adjRaw) >= 0.01 ? adjRaw : 0,
+      wallet_adjustment_note: val('dm-wallet-note').trim() || null,
+    };
+
+    try {
+      const res = await fetch(`/api/admin/drivers/${driverId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-CSRF-TOKEN': getAdminCsrfToken(),
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showToast(data.message || 'Driver profile saved!', 'success');
+        const drv = data.driver || {};
+        const nameEl = document.getElementById('driver-manage-hero-name');
+        if (nameEl && drv.name) nameEl.textContent = drv.name;
+        const verEl = document.getElementById('driver-manage-verified-badge');
+        if (verEl) {
+          verEl.className = 'admin-badge ' + (drv.is_verified ? 'badge-success' : 'badge-warning');
+          verEl.textContent = drv.is_verified ? 'Verified Partner' : 'Verification Pending';
+        }
+        const onEl = document.getElementById('driver-manage-online-badge');
+        if (onEl) {
+          onEl.className = 'admin-badge ' + (drv.is_online ? 'badge-info' : 'badge-secondary');
+          onEl.textContent = drv.is_online ? 'Online' : 'Offline';
+        }
+        const walletEl = document.getElementById('driver-manage-wallet-kpi');
+        if (walletEl && drv.wallet_balance !== undefined) {
+          const bal = Number(drv.wallet_balance || 0);
+          walletEl.style.color = bal < 0 ? '#dc2626' : '#16a34a';
+          walletEl.textContent = `₹${bal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        if (Math.abs(payload.wallet_adjustment || 0) >= 0.01) {
+          setTimeout(() => window.location.reload(), 650);
+        }
+      } else {
+        showToast(data.message || 'Failed to update driver.', 'danger');
+      }
+    } catch (err) {
+      showToast('Network error updating driver.', 'warning');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.submitAdminDriverAddVehicleForm = async function (event, driverId) {
+    event.preventDefault();
+    const formData = new FormData();
+    formData.append('vehicle_model', (document.getElementById('dm-add-veh-model')?.value || '').trim());
+    formData.append('vehicle_plate', (document.getElementById('dm-add-veh-plate')?.value || '').trim().toUpperCase());
+    formData.append('fleet_category', document.getElementById('dm-add-veh-cat')?.value || 'sedan');
+    formData.append('seating_capacity', document.getElementById('dm-add-veh-seats')?.value || '4');
+    formData.append('fuel_type', document.getElementById('dm-add-veh-fuel')?.value || 'Diesel');
+    formData.append('model_year', document.getElementById('dm-add-veh-year')?.value || String(new Date().getFullYear()));
+    formData.append('rc_number', (document.getElementById('dm-add-veh-rc')?.value || '').trim());
+    formData.append('status', document.getElementById('dm-add-veh-status')?.value || 'Approved');
+
+    const files = Array.from(document.getElementById('dm-add-veh-photos')?.files || []).slice(0, 4);
+    files.forEach((f) => formData.append('photos[]', f));
+
+    try {
+      const res = await fetch(`/api/admin/drivers/${driverId}/vehicles`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'X-CSRF-TOKEN': getAdminCsrfToken(),
+        },
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showToast(data.message || 'Vehicle added!', 'success');
+        setTimeout(() => window.location.reload(), 550);
+      } else {
+        showToast(data.message || 'Could not add vehicle.', 'danger');
+      }
+    } catch (err) {
+      showToast('Network error adding vehicle.', 'warning');
+    }
+  };
+
+  window.processDriverPagePayout = async function (payoutId, action) {
+    const note = action === 'reject'
+      ? prompt('Reason for rejecting payout request (wallet will be refunded):', 'Invalid UPI/bank details')
+      : prompt('Optional UTR / reference note:', 'Processed by Admin');
+    if (note === null) return;
+    try {
+      const res = await fetch(`/api/admin/payout-requests/${payoutId}/process`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': getAdminCsrfToken() },
+        body: JSON.stringify({ action, admin_notes: note, transaction_reference: note }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showToast(data.message || 'Payout updated!', 'success');
+        setTimeout(() => window.location.reload(), 550);
+      } else {
+        showToast(data.message || 'Could not update payout request.', 'danger');
+      }
+    } catch (err) {
+      showToast('Network error processing payout.', 'warning');
+    }
+  };
+
+  window.processDriverPageSettlement = async function (settlementId, action) {
+    const note = prompt(action === 'approve' ? 'Verification note (optional):' : 'Reason for rejection:', '');
+    if (note === null) return;
+    try {
+      const res = await fetch(`/api/admin/due-settlements/${settlementId}/process`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': getAdminCsrfToken() },
+        body: JSON.stringify({ action, admin_notes: note }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showToast(data.message || 'Settlement updated!', 'success');
+        setTimeout(() => window.location.reload(), 550);
+      } else {
+        showToast(data.message || 'Could not process due settlement.', 'danger');
+      }
+    } catch (err) {
+      showToast('Network error processing due settlement.', 'warning');
+    }
+  };
+
+  let activeAdminCarsGroupKey = null;
+
+  function readGroupStoreVehicles(groupKey) {
+    if (!groupKey) return [];
+    const store = document.getElementById(`admin-driver-cars-store-${groupKey}`);
+    if (!store) return [];
+    try {
+      const parsed = JSON.parse(store.dataset.vehicles || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeGroupStoreVehicles(groupKey, vehicles) {
+    const store = document.getElementById(`admin-driver-cars-store-${groupKey}`);
+    if (store) {
+      store.dataset.vehicles = JSON.stringify(Array.isArray(vehicles) ? vehicles : []);
+    }
+    if (activeAdminCarsGroupKey && activeAdminCarsGroupKey === groupKey) {
+      const modal = document.getElementById('admin-driver-cars-modal');
+      if (modal && modal.classList.contains('active')) {
+        window.renderAdminDriverCarsModalCards();
+      }
+    }
+  }
+
+  window.syncVehicleInGroupStore = function (groupKey, vehicleId, patch) {
+    const list = readGroupStoreVehicles(groupKey);
+    const next = list.map((item) => (Number(item.id) === Number(vehicleId) ? { ...item, ...patch } : item));
+    writeGroupStoreVehicles(groupKey, next);
+  };
+
+  window.removeVehicleFromGroupStore = function (groupKey, vehicleId) {
+    const list = readGroupStoreVehicles(groupKey).filter((item) => Number(item.id) !== Number(vehicleId));
+    writeGroupStoreVehicles(groupKey, list);
+  };
+
+  window.refreshDriverGroupRowSummary = function (parentGroupRow, groupKey) {
+    if (!parentGroupRow || !groupKey) return;
+    const list = readGroupStoreVehicles(groupKey);
+    const pendingCount = list.filter((v) => v.status === 'Pending').length;
+    const approvedCount = list.filter((v) => v.status === 'Approved').length;
+    const rejectedCount = list.filter((v) => v.status === 'Rejected').length;
+
+    parentGroupRow.dataset.hasPending = pendingCount > 0 ? '1' : '0';
+    parentGroupRow.dataset.hasApproved = approvedCount > 0 ? '1' : '0';
+    parentGroupRow.dataset.hasRejected = rejectedCount > 0 ? '1' : '0';
+    parentGroupRow.dataset.status = pendingCount > 0 ? 'Pending' : (approvedCount > 0 ? 'Approved' : 'Rejected');
+
+    const viewBtn = document.getElementById(`icw-view-cars-btn-${groupKey}`);
+    if (viewBtn) {
+      viewBtn.classList.toggle('has-pending', pendingCount > 0);
+      const labelSpan = viewBtn.querySelector('span:last-child');
+      if (labelSpan) labelSpan.textContent = `View Cars (${list.length})`;
+    }
+
+    const summaryCell = document.getElementById(`admin-driver-fleet-summary-${groupKey}`);
+    if (summaryCell) {
+      const parts = [];
+      if (pendingCount > 0) parts.push(`<span class="admin-badge badge-warning" style="font-size:10px;">${pendingCount} Pending Review</span>`);
+      if (approvedCount > 0) parts.push(`<span style="font-size:11.5px; font-weight:700; color:#15803d;">${approvedCount} Approved</span>`);
+      if (rejectedCount > 0) parts.push(`<span style="font-size:11px; font-weight:600; color:#dc2626;">${rejectedCount} Rejected</span>`);
+      if (!list.length) parts.push('<span style="font-size:11px; color:#94a3b8;">0 Cars</span>');
+      summaryCell.innerHTML = `<div style="display:flex; flex-direction:column; gap:3px; align-items:flex-start;">${parts.join('')}</div>`;
+    }
+  };
+
+  window.openAdminDriverCarsModal = function (groupKey) {
+    activeAdminCarsGroupKey = groupKey;
+    const row = document.querySelector(`.admin-driver-group-row[data-group-key="${CSS.escape(groupKey)}"]`);
+    const store = document.getElementById(`admin-driver-cars-store-${groupKey}`);
+    const driverName = row?.dataset.driverName || 'Partner Chauffeur';
+    const driverPhone = row?.dataset.driverPhone || '';
+    const driverId = row?.dataset.driverId || '';
+    const manageUrl = store?.dataset.manageUrl || '';
+
+    const titleEl = document.getElementById('admin-driver-cars-modal-title');
+    if (titleEl) titleEl.textContent = `${driverName} — Registered Fleet`;
+
+    const idPill = document.getElementById('admin-driver-cars-modal-id-pill');
+    if (idPill) {
+      idPill.textContent = driverId ? `ID #${driverId}` : 'Unlinked';
+    }
+
+    const subEl = document.getElementById('admin-driver-cars-modal-subtitle');
+    if (subEl) {
+      subEl.textContent = `${driverPhone} • Review vehicles, car photos, Car Features, RC permits, and approvals.`;
+    }
+
+    const manageLink = document.getElementById('admin-driver-cars-manage-link');
+    if (manageLink) {
+      if (manageUrl) {
+        manageLink.href = manageUrl;
+        manageLink.style.display = 'inline-flex';
+      } else {
+        manageLink.style.display = 'none';
+      }
+    }
+
+    const filterSel = document.getElementById('admin-driver-cars-modal-filter');
+    if (filterSel) filterSel.value = 'all';
+
+    window.renderAdminDriverCarsModalCards();
+    const modal = document.getElementById('admin-driver-cars-modal');
+    if (modal) modal.classList.add('active');
+  };
+
+  window.filterAdminDriverCarsModal = function () {
+    window.renderAdminDriverCarsModalCards();
+  };
+
+  window.renderAdminDriverCarsModalCards = function () {
+    const listEl = document.getElementById('admin-driver-cars-modal-list');
+    const summaryEl = document.getElementById('admin-driver-cars-modal-summary');
+    const filterVal = document.getElementById('admin-driver-cars-modal-filter')?.value || 'all';
+    if (!listEl || !activeAdminCarsGroupKey) return;
+
+    const vehicles = readGroupStoreVehicles(activeAdminCarsGroupKey);
+    const pendingCount = vehicles.filter((v) => v.status === 'Pending').length;
+    const approvedCount = vehicles.filter((v) => v.status === 'Approved').length;
+    const rejectedCount = vehicles.filter((v) => v.status === 'Rejected').length;
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <span class="admin-badge badge-secondary">${vehicles.length} Total</span>
+        <span class="admin-badge badge-success">${approvedCount} Approved</span>
+        ${pendingCount > 0 ? `<span class="admin-badge badge-warning">${pendingCount} Pending</span>` : ''}
+        ${rejectedCount > 0 ? `<span class="admin-badge badge-danger">${rejectedCount} Rejected</span>` : ''}
+      `;
+    }
+
+    const filtered = filterVal === 'all'
+      ? vehicles
+      : vehicles.filter((v) => v.status === filterVal);
+
+    if (!filtered.length) {
+      listEl.innerHTML = '<div style="grid-column:1 / -1; text-align:center; padding:24px; color:#64748b; font-size:13px;">No vehicles match the selected filter.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map((v) => {
+      const photos = Array.isArray(v.vehicle_photos) ? v.vehicle_photos.filter(Boolean) : [];
+      const features = Array.isArray(v.features) ? v.features.filter(Boolean) : [];
+      const statusCls = v.status === 'Approved' ? 'badge-success' : (v.status === 'Pending' ? 'badge-warning' : 'badge-danger');
+      const isPending = v.status === 'Pending';
+
+      return `
+        <article class="icw-driver-car-popup-card ${isPending ? 'is-pending' : ''}">
+          <div class="icw-driver-car-popup-top">
+            <div style="display:flex; gap:10px; align-items:flex-start; min-width:0; flex:1;">
+              <button type="button" class="icw-driver-car-popup-thumb" onclick="openAdminVehiclePhotoModal(${Number(v.id)})" title="${photos.length ? 'Inspect car photos' : 'No car photos uploaded'}">
+                ${photos.length
+                  ? `<img src="${escapeHtml(photos[0])}" alt="${escapeHtml(v.vehicle_model || 'Car')}">`
+                  : '<span class="material-symbols-outlined" style="color:#94a3b8; font-size:22px;">directions_car</span>'}
+              </button>
+              <div style="min-width:0; flex:1;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <strong style="font-size:13.5px; color:#0f172a;">${escapeHtml(v.vehicle_model || 'Vehicle')}</strong>
+                  <span class="admin-badge badge-gold" style="font-family:monospace; font-size:10px; padding:1px 6px;">${escapeHtml(v.vehicle_plate || '—')}</span>
+                </div>
+                <div style="font-size:11px; color:#64748b; margin-top:3px;">
+                  ${escapeHtml(String(v.fleet_category || '').toUpperCase())} &bull; ${Number(v.seating_capacity || 4)} Seats
+                  ${Number(v.berth_capacity || 0) > 0 ? ` &bull; ${Number(v.berth_capacity)} Berths` : ''}
+                  &bull; ${escapeHtml(v.fuel_type || 'Diesel')} ${v.model_year ? `(${escapeHtml(v.model_year)})` : ''}
+                </div>
+                <div style="font-size:10.5px; font-family:monospace; color:#475569; margin-top:2px;">
+                  RC: ${escapeHtml(v.rc_number || 'Pending Upload')} &bull; ${photos.length} ${photos.length === 1 ? 'Photo' : 'Photos'}
+                </div>
+              </div>
+            </div>
+            <span class="admin-badge ${statusCls}" style="font-size:10px; flex-shrink:0;">${escapeHtml(v.status || 'Pending')}</span>
+          </div>
+
+          ${features.length ? `
+            <div>
+              <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:4px;">Car Features</div>
+              <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                ${features.slice(0, 5).map((f) => `<span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(f)}</span>`).join('')}
+                ${features.length > 5 ? `<span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 6px;">+${features.length - 5}</span>` : ''}
+              </div>
+            </div>
+          ` : ''}
+
+          ${v.admin_notes ? `<div style="font-size:11px; color:#475569; background:#f8fafc; padding:6px 8px; border-radius:6px; border:1px solid #e2e8f0;">Note: ${escapeHtml(v.admin_notes)}</div>` : ''}
+
+          <div class="icw-driver-car-popup-footer">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${v.status !== 'Approved' ? `
+                <button type="button" class="btn btn-xs btn-primary" onclick="approveDriverVehicle(${Number(v.id)})">
+                  <span class="material-symbols-outlined" style="font-size:13px;">check</span>
+                  <span>Approve</span>
+                </button>` : ''}
+              ${v.status !== 'Rejected' ? `
+                <button type="button" class="btn btn-xs btn-outline" style="color:#dc2626; border-color:#fca5a5;" onclick="rejectDriverVehicle(${Number(v.id)})">
+                  <span class="material-symbols-outlined" style="font-size:13px;">close</span>
+                  <span>Reject</span>
+                </button>` : ''}
+            </div>
+            <div style="display:flex; gap:5px;">
+              <button type="button" class="admin-btn-action btn-action-view" onclick="openAdminVehiclePhotoModal(${Number(v.id)})" title="Inspect Car Photos">
+                <span class="material-symbols-outlined">photo_library</span>
+              </button>
+              <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal(${Number(v.id)})" title="Edit Vehicle">
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle(${Number(v.id)})" title="Delete Vehicle">
+                <span class="material-symbols-outlined">delete</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+  };
+
+  // Dismiss any open badge tooltips cleanly on Escape or outside click (WCAG 1.4.13)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.icw-tip-wrap.is-open').forEach((el) => el.classList.remove('is-open'));
+    }
+  });
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('.icw-tip-wrap.is-open').forEach((el) => {
+      if (!el.contains(e.target)) el.classList.remove('is-open');
+    });
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootstrapEnhancements);

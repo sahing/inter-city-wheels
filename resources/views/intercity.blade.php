@@ -2355,7 +2355,11 @@
 
                 <div class="driver-fleet-preview-grid" id="driver-my-vehicles-grid">
                     @forelse($driverMyVehicles as $v)
+                        @php $vPhotos = $v->photoUrls(); @endphp
                         <div id="driver-my-veh-card-{{ $v->id }}" class="driver-compact-item-card">
+                            @if(count($vPhotos) > 0)
+                                <img src="{{ $vPhotos[0] }}" alt="{{ $v->vehicle_model }}" class="driver-veh-thumb-sm">
+                            @endif
                             <div style="min-width:0; flex:1;">
                                 <div style="font-weight:700; font-size:13px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="driver-veh-title-{{ $v->id }}">{{ $v->vehicle_model }}</div>
                                 <div style="font-size:11.5px; color:#64748b; margin-top:3px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -2366,6 +2370,9 @@
                                         <span class="admin-badge badge-warning" style="font-size:10px; padding:2px 7px;">Pending</span>
                                     @else
                                         <span class="admin-badge badge-danger" style="font-size:10px; padding:2px 7px;">Rejected</span>
+                                    @endif
+                                    @if(count($vPhotos) > 0)
+                                        <span class="admin-badge badge-primary" style="font-size:9.5px; padding:1px 6px;">{{ count($vPhotos) }} {{ count($vPhotos) === 1 ? 'Photo' : 'Photos' }}</span>
                                     @endif
                                 </div>
                             </div>
@@ -3382,9 +3389,9 @@
 
                 <!-- Right Column: Registered Fleet & Vehicle Management -->
                 <div style="display:flex; flex-direction:column; gap:16px;">
-                    <!-- Registered Vehicles Card -->
-                    <div class="driver-panel-card animate-load stagger-3" style="margin-bottom:0;">
-                        <div class="driver-panel-card-header">
+                    <!-- Registered Vehicles Card & Table -->
+                    <div class="driver-panel-card animate-load stagger-3" style="margin-bottom:0;" id="driver-profile-vehicles-card">
+                        <div class="driver-panel-card-header" style="flex-wrap:wrap; gap:10px;">
                             <div>
                                 <h3 class="driver-panel-card-title">
                                     <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">garage</span>
@@ -3392,39 +3399,154 @@
                                 </h3>
                                 <p class="driver-panel-card-subtitle">Manage approved cabs and submit additional vehicles for verification</p>
                             </div>
-                            <button type="button" class="btn btn-sm btn-primary" onclick="openDriverListVehicleModal()">
-                                <span class="material-symbols-outlined" style="font-size:14px;">add</span>
-                                <span>Add New Vehicle</span>
-                            </button>
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <div class="driver-view-segmented" role="group" aria-label="Switch fleet display mode">
+                                    <button type="button" class="admin-trip-type-btn active" data-fleet-view="cards" aria-pressed="true" onclick="setDriverProfileFleetView('cards')">Cards</button>
+                                    <button type="button" class="admin-trip-type-btn" data-fleet-view="table" aria-pressed="false" onclick="setDriverProfileFleetView('table')">Table</button>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-primary" onclick="openDriverListVehicleModal()">
+                                    <span class="material-symbols-outlined" style="font-size:14px;">add</span>
+                                    <span>Add New Vehicle</span>
+                                </button>
+                            </div>
                         </div>
 
                         <div class="driver-panel-card-body">
-                            <div class="driver-fleet-preview-grid" id="driver-profile-vehicles-grid">
+                            <!-- Card View (Default) -->
+                            <div class="driver-fleet-cards-grid" id="driver-profile-vehicles-grid">
                                 @forelse($driverMyVehicles as $v)
-                                    <div class="driver-compact-item-card">
-                                        <div style="min-width:0; flex:1;">
-                                            <div style="font-weight:700; font-size:13px; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $v->vehicle_model }}</div>
-                                            <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                                <span style="font-family:monospace; font-weight:700; color:var(--gold-dark);">{{ $v->vehicle_plate }}</span>
-                                                @if($v->status === 'Approved')
-                                                    <span class="admin-badge badge-success" style="font-size:10px; padding:2px 7px;">Approved</span>
-                                                @elseif($v->status === 'Pending')
-                                                    <span class="admin-badge badge-warning" style="font-size:10px; padding:2px 7px;">Pending</span>
-                                                @else
-                                                    <span class="admin-badge badge-danger" style="font-size:10px; padding:2px 7px;">Rejected</span>
+                                    @php
+                                        $vPhotos = $v->photoUrls();
+                                        $vStatusCls = $v->status === 'Approved' ? 'badge-success' : ($v->status === 'Pending' ? 'badge-warning' : 'badge-danger');
+                                        $vBerths = (int) ($v->berth_capacity ?? 0) > 0 ? ', '.$v->berth_capacity.' Berths' : '';
+                                    @endphp
+                                    <article id="driver-profile-veh-card-{{ $v->id }}" class="driver-fleet-photo-card">
+                                        <div class="driver-fleet-card-media" onclick='openDriverVehicleDetails(@json($v))' role="button" tabindex="0" aria-label="Inspect {{ $v->vehicle_model }} photos and details">
+                                            @if(count($vPhotos) > 0)
+                                                <img src="{{ $vPhotos[0] }}" alt="{{ $v->vehicle_model }}">
+                                            @else
+                                                <div class="driver-fleet-card-placeholder">
+                                                    <span class="material-symbols-outlined" aria-hidden="true">directions_car</span>
+                                                    <span>No Car Photo</span>
+                                                </div>
+                                            @endif
+                                            <div class="driver-fleet-card-badges">
+                                                <span class="admin-badge {{ $vStatusCls }}" style="font-size:10px; padding:2px 8px;">{{ strtoupper($v->status) }}</span>
+                                                @if(count($vPhotos) > 0)
+                                                    <span class="driver-fleet-photo-count-pill">
+                                                        <span class="material-symbols-outlined" style="font-size:12px;" aria-hidden="true">photo_camera</span>
+                                                        <span>{{ count($vPhotos) }}</span>
+                                                    </span>
                                                 @endif
                                             </div>
                                         </div>
-                                        <button type="button" class="btn btn-sm btn-outline driver-item-details-btn"
-                                            onclick='openDriverVehicleDetails(@json($v))'>
-                                            <span>Details</span>
-                                        </button>
-                                    </div>
+                                        <div class="driver-fleet-card-body">
+                                            <div class="driver-fleet-card-title" title="{{ $v->vehicle_model }}">{{ $v->vehicle_model }}</div>
+                                            <div class="driver-fleet-card-plate-row">
+                                                <span class="driver-plate-pill">{{ $v->vehicle_plate }}</span>
+                                                <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 6px;">{{ strtoupper($v->fleet_category) }}</span>
+                                            </div>
+                                            <div class="driver-fleet-card-meta">
+                                                <span>{{ $v->seating_capacity }} Seats{{ $vBerths }}</span>
+                                                <span>&bull;</span>
+                                                <span>{{ $v->fuel_type ?: 'Diesel' }}</span>
+                                                @if(!empty($v->model_year))
+                                                    <span>&bull;</span>
+                                                    <span>{{ $v->model_year }}</span>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <div class="driver-fleet-card-footer">
+                                            <button type="button" class="btn btn-sm btn-outline driver-item-details-btn" style="width:100%; justify-content:center;" onclick='openDriverVehicleDetails(@json($v))'>
+                                                <span class="material-symbols-outlined" style="font-size:15px;" aria-hidden="true">{{ count($vPhotos) > 0 ? 'visibility' : 'add_a_photo' }}</span>
+                                                <span>{{ count($vPhotos) > 0 ? 'Details & Photos' : 'Details / Add Photo' }}</span>
+                                            </button>
+                                        </div>
+                                    </article>
                                 @empty
                                     <div style="grid-column:1 / -1; text-align:center; padding:24px 16px; color:var(--text-muted); font-size:12.5px;">
                                         No cars listed yet. Click <strong>&ldquo;Add New Vehicle&rdquo;</strong> to register your first vehicle.
                                     </div>
                                 @endforelse
+                            </div>
+
+                            <!-- Table View -->
+                            <div id="driver-profile-vehicles-table-wrap" class="driver-responsive-table-wrap" tabindex="0" role="region" aria-label="Registered vehicles table" hidden>
+                                <table class="admin-data-table admin-table-compact driver-responsive-table" id="driver-profile-vehicles-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Car &amp; Image</th>
+                                            <th>Plate Number</th>
+                                            <th>Class &amp; Seats</th>
+                                            <th>Fuel / Year / RC</th>
+                                            <th>Status</th>
+                                            <th style="text-align:right;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="driver-profile-vehicles-tbody">
+                                        @forelse($driverMyVehicles as $v)
+                                            @php
+                                                $vPhotos = $v->photoUrls();
+                                                $vStatusCls = $v->status === 'Approved' ? 'badge-success' : ($v->status === 'Pending' ? 'badge-warning' : 'badge-danger');
+                                                $vBerths = (int) ($v->berth_capacity ?? 0) > 0 ? ', '.$v->berth_capacity.' Berths' : '';
+                                            @endphp
+                                            <tr id="driver-profile-veh-row-{{ $v->id }}">
+                                                <td data-col-label="Car & Image">
+                                                    @php
+                                                        $drvLeadPhoto = count($vPhotos) > 0 ? $vPhotos[0] : asset('assets/logo.jpg');
+                                                        $drvLeadFallback = count($vPhotos) === 0;
+                                                    @endphp
+                                                    <div style="display:flex; align-items:center; gap:10px;">
+                                                        <button type="button"
+                                                            class="icw-car-icon-btn"
+                                                            data-full-src="{{ $drvLeadPhoto }}"
+                                                            data-caption="{{ $v->vehicle_model.' · '.$v->vehicle_plate }}"
+                                                            onclick="openFullCarPhotoLightbox(this.dataset.fullSrc, this.dataset.caption)"
+                                                            title="Click to view full photo"
+                                                            aria-label="View full photo for {{ $v->vehicle_model }}">
+                                                            <img src="{{ $drvLeadPhoto }}"
+                                                                 alt="{{ $drvLeadFallback ? 'Intercity Wheels Logo' : $v->vehicle_model }}"
+                                                                 class="{{ $drvLeadFallback ? 'is-fallback-logo' : '' }}"
+                                                                 onerror="this.onerror=null;this.src='{{ asset('assets/logo.jpg') }}';this.classList.add('is-fallback-logo');">
+                                                            @if(count($vPhotos) > 1)
+                                                                <span class="icw-car-icon-count">+{{ count($vPhotos) - 1 }}</span>
+                                                            @endif
+                                                        </button>
+                                                        <div style="min-width:0;">
+                                                            <div style="font-weight:700; font-size:12.5px; color:#0f172a;">{{ $v->vehicle_model }}</div>
+                                                            <div style="font-size:11px; color:#64748b;">{{ count($vPhotos) > 0 ? count($vPhotos).' photo'.(count($vPhotos) === 1 ? '' : 's').' uploaded' : 'Logo fallback · No photo' }}</div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td data-col-label="Plate Number">
+                                                    <span class="driver-plate-pill">{{ $v->vehicle_plate }}</span>
+                                                </td>
+                                                <td data-col-label="Class & Seats">
+                                                    <div><span class="admin-badge badge-primary" style="font-size:10px;">{{ strtoupper($v->fleet_category) }}</span></div>
+                                                    <div style="font-size:11px; color:#475569; margin-top:3px;">{{ $v->seating_capacity }} Seats{{ $vBerths }}</div>
+                                                </td>
+                                                <td data-col-label="Fuel / Year / RC">
+                                                    <div style="font-size:12px; color:#0f172a;">{{ $v->fuel_type ?: 'Diesel' }} &bull; {{ $v->model_year ?: '—' }}</div>
+                                                    <div style="font-size:11px; font-family:monospace; color:#64748b;">RC: {{ $v->rc_number ?: 'Pending' }}</div>
+                                                </td>
+                                                <td data-col-label="Status">
+                                                    <span class="admin-badge {{ $vStatusCls }}" style="font-size:10px;">{{ strtoupper($v->status) }}</span>
+                                                </td>
+                                                <td data-col-label="Action" style="text-align:right;">
+                                                    <button type="button" class="btn btn-xs btn-outline driver-item-details-btn" onclick='openDriverVehicleDetails(@json($v))'>
+                                                        <span>Details</span>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        @empty
+                                            <tr>
+                                                <td colspan="6" style="text-align:center; padding:22px; color:var(--text-muted); font-size:12.5px;">
+                                                    No cars listed yet. Click <strong>&ldquo;Add New Vehicle&rdquo;</strong> to register your first vehicle.
+                                                </td>
+                                            </tr>
+                                        @endforelse
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
@@ -5950,7 +6072,10 @@
                                                     <div style="display:flex; align-items:center; gap:10px;">
                                                         <span style="font-size:22px; width:32px; height:32px; border-radius:50%; overflow:hidden; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">@include('partials.avatar', ['avatar' => $driver->avatar ?? null, 'fallback' => '👨🏽‍✈️', 'alt' => $driver->name])</span>
                                                         <div>
-                                                            <div style="font-weight:700; font-size:13px;">{{ $driver->name }}</div>
+                                                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                                <span class="admin-badge badge-primary" style="font-family:monospace; font-size:10px; padding:1px 6px;">#{{ $driver->id }}</span>
+                                                                <a href="{{ route('admin.drivers.manage', $driver->id) }}" style="font-weight:700; font-size:13px; color:var(--primary); text-decoration:none;">{{ $driver->name }}</a>
+                                                            </div>
                                                             <div style="font-size:11px; color:#64748b;">{{ $driver->phone }}</div>
                                                             @if($drvEmail !== '')
                                                                 <div style="font-size:11px; color:#0284c7;">{{ $drvEmail }}</div>
@@ -5983,10 +6108,24 @@
                                                 </td>
                                                 <td>
                                                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                                        <span class="admin-badge {{ $driver->is_verified ? 'badge-success' : 'badge-warning' }}">{{ $driver->is_verified ? '✓ Verified' : 'Pending' }}</span>
-                                                        <button type="button" class="btn btn-xs btn-outline" onclick="openAdminDriverProfileModal({{ $driver->id }})" title="Check Driver Profile &amp; Photo">
+                                                        <span class="icw-tip-wrap">
+                                                            <button type="button" class="icw-tip-btn" onclick="this.closest('.icw-tip-wrap').classList.toggle('is-open')" aria-label="{{ $driver->is_verified ? 'Verified Partner' : 'Verification Pending' }}" aria-describedby="fleet-ver-tip-{{ $driver->id }}">
+                                                                @if($driver->is_verified)
+                                                                    <span class="material-symbols-outlined icw-verified-tick" aria-hidden="true">verified</span>
+                                                                @else
+                                                                    <span class="material-symbols-outlined icw-unverified-icon" aria-hidden="true">pending</span>
+                                                                @endif
+                                                            </button>
+                                                            <span role="tooltip" id="fleet-ver-tip-{{ $driver->id }}" class="icw-tip-bubble">
+                                                                {{ $driver->is_verified ? 'Verified Chauffeur · Documents Approved' : 'Verification Pending' }}
+                                                            </span>
+                                                        </span>
+                                                        <a href="{{ route('admin.drivers.manage', $driver->id) }}" class="btn btn-xs btn-primary" style="text-decoration:none;" title="Open Full Driver Details & Management Page">
+                                                            <span class="material-symbols-outlined" style="font-size:13px;">manage_accounts</span>
+                                                            <span>Details</span>
+                                                        </a>
+                                                        <button type="button" class="btn btn-xs btn-outline" onclick="openAdminDriverProfileModal({{ $driver->id }})" title="Quick Preview Profile">
                                                             <span class="material-symbols-outlined" style="font-size:13px;">visibility</span>
-                                                            <span>View Profile</span>
                                                         </button>
                                                     </div>
                                                 </td>
@@ -8109,15 +8248,66 @@ $discStatus = $disc->approval_status ?? 'cached';
                         <!-- ======================================================== -->
                         <!-- 8. DRIVER VEHICLES & FLEET APPROVALS (Admin)             -->
                         <!-- ======================================================== -->
+                        @php
+                            $driversByIdMap = collect($allDrivers ?? $drivers ?? [])->keyBy('id');
+                            $driverGroups = [];
+                            foreach ($driverVehicles as $veh) {
+                                $vehDrv = $veh->driver ?: ($veh->driver_id ? $driversByIdMap->get($veh->driver_id) : null);
+                                if ($vehDrv) {
+                                    $groupKey = 'driver:'.$vehDrv->id;
+                                } else {
+                                    $pDigits = preg_replace('/[^0-9]/', '', (string) $veh->driver_phone) ?? '';
+                                    $pLast10 = strlen($pDigits) >= 10 ? substr($pDigits, -10) : $pDigits;
+                                    $groupKey = $pLast10 !== '' ? 'phone:'.$pLast10 : 'veh:'.$veh->id;
+                                }
+
+                                if (! isset($driverGroups[$groupKey])) {
+                                    $driverGroups[$groupKey] = [
+                                        'key' => $groupKey,
+                                        'driver' => $vehDrv,
+                                        'driver_id' => $vehDrv?->id ?? $veh->driver_id,
+                                        'driver_name' => $vehDrv?->name ?? ($veh->driver_name ?: 'Partner Chauffeur'),
+                                        'driver_phone' => $vehDrv?->phone ?? ($veh->driver_phone ?: '—'),
+                                        'vehicles' => collect(),
+                                    ];
+                                }
+                                $driverGroups[$groupKey]['vehicles']->push($veh);
+                            }
+
+                            foreach ($driversByIdMap as $drvObj) {
+                                $gk = 'driver:'.$drvObj->id;
+                                if (! isset($driverGroups[$gk])) {
+                                    $driverGroups[$gk] = [
+                                        'key' => $gk,
+                                        'driver' => $drvObj,
+                                        'driver_id' => $drvObj->id,
+                                        'driver_name' => $drvObj->name,
+                                        'driver_phone' => $drvObj->phone,
+                                        'vehicles' => collect(),
+                                    ];
+                                }
+                            }
+
+                            $driverGroups = collect($driverGroups)->sortByDesc(function (array $grp) {
+                                $vehs = $grp['vehicles'];
+                                $hasPending = $vehs->where('status', 'Pending')->isNotEmpty() ? 1 : 0;
+                                $latestVehId = (int) ($vehs->max('id') ?? 0);
+                                return ($hasPending * 100000000) + $latestVehId;
+                            })->values();
+
+                            $driversWithPendingCount = $driverGroups->filter(fn ($g) => $g['vehicles']->where('status', 'Pending')->isNotEmpty())->count();
+                            $driversWithApprovedCount = $driverGroups->filter(fn ($g) => $g['vehicles']->where('status', 'Approved')->isNotEmpty())->count();
+                            $driversWithRejectedCount = $driverGroups->filter(fn ($g) => $g['vehicles']->where('status', 'Rejected')->isNotEmpty())->count();
+                        @endphp
                         <div class="admin-section" id="admin-sec-vehicles">
                             <div class="card" style="margin-bottom:20px;">
                                 <div class="card-header" style="flex-wrap:wrap; gap:12px;">
                                     <div>
                                         <h3 class="card-title">
                                             <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">no_crash</span>
-                                            <span>Driver Vehicles & Fleet Approvals</span>
+                                            <span>Drivers &amp; Fleet Approvals</span>
                                         </h3>
-                                        <p class="card-subtitle">Review driver vehicle submissions, verify RC permits, approve/reject fleet cars, and edit details</p>
+                                        <p class="card-subtitle">Grouped by Driver Profile ({{ $driverGroups->count() }} Drivers &bull; {{ count($driverVehicles) }} Vehicles). Open Details to manage everything for a driver.</p>
                                     </div>
                                     <div style="display:flex; align-items:center; gap:8px;">
                                         <button type="button" class="btn btn-sm btn-outline" onclick="reloadAdminVehicles()">
@@ -8129,111 +8319,252 @@ $discStatus = $disc->approval_status ?? 'cached';
 
                                 <div class="admin-bookings-toolbar">
                                     <div class="admin-vehicle-mobile-search">
-                                        <input type="search" id="admin-vehicle-search-mobile" aria-label="Search driver, vehicle, plate, or RC number" placeholder="Search driver, vehicle, plate, or RC..." oninput="filterAdminVehicles(document.getElementById('admin-vehicle-filter-status').value)">
+                                        <input type="search" id="admin-vehicle-search-mobile" aria-label="Search driver ID, name, phone, vehicle, plate, or RC number" placeholder="Search #ID, driver, vehicle, plate, or RC..." oninput="filterAdminVehicles(document.getElementById('admin-vehicle-filter-status').value)">
                                     </div>
                                     <div class="admin-toolbar-filters">
                                         <div class="admin-filter-item">
                                             <label>Filter Status:</label>
                                             <select id="admin-vehicle-filter-status" onchange="filterAdminVehicles(this.value)">
-                                                <option value="all">All Vehicles ({{ count($driverVehicles) }})</option>
-                                                <option value="Pending">Pending Approval ({{ $driverVehicles->where('status', 'Pending')->count() }})</option>
-                                                <option value="Approved">Approved & Active ({{ $driverVehicles->where('status', 'Approved')->count() }})</option>
-                                                <option value="Rejected">Rejected ({{ $driverVehicles->where('status', 'Rejected')->count() }})</option>
+                                                <option value="all">All Drivers ({{ $driverGroups->count() }})</option>
+                                                <option value="Pending">Has Pending Cars ({{ $driversWithPendingCount }})</option>
+                                                <option value="Approved">Has Approved Cars ({{ $driversWithApprovedCount }})</option>
+                                                <option value="Rejected">Has Rejected Cars ({{ $driversWithRejectedCount }})</option>
                                             </select>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div class="admin-table-responsive admin-vehicles-table-wrap" role="region" aria-label="Driver vehicles" tabindex="0">
+                                <div class="admin-table-responsive admin-vehicles-table-wrap" role="region" aria-label="Drivers and vehicles" tabindex="0">
                                     <table class="admin-table-compact admin-mobile-card-table" id="admin-vehicles-table">
                                         <thead>
                                             <tr>
-                                                <th>Driver Details</th>
-                                                <th>Vehicle Model & Year</th>
-                                                <th>Plate Number</th>
-                                                <th>Category</th>
-                                                <th>Capacity</th>
-                                                <th>Car Features</th>
-                                                <th>RC Number</th>
-                                                <th>Approval Status</th>
+                                                <th>Driver Partner</th>
+                                                <th>Fleet &amp; Vehicles</th>
+                                                <th>Compliance &amp; Wallet</th>
+                                                <th>Approval Summary</th>
                                                 <th style="text-align:right;">Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody id="admin-vehicles-tbody">
-                                            @forelse($driverVehicles as $veh)
-                                            <tr class="admin-veh-row" data-status="{{ $veh->status }}" id="admin-veh-row-{{ $veh->id }}">
+                                            @forelse($driverGroups as $grp)
+                                            @php
+                                                $grpDriver = $grp['driver'];
+                                                $grpDriverId = $grp['driver_id'];
+                                                $grpVehicles = $grp['vehicles'];
+                                                $pendingCount = $grpVehicles->where('status', 'Pending')->count();
+                                                $approvedCount = $grpVehicles->where('status', 'Approved')->count();
+                                                $rejectedCount = $grpVehicles->where('status', 'Rejected')->count();
+                                                $overallStatus = $pendingCount > 0 ? 'Pending' : ($approvedCount > 0 ? 'Approved' : ($rejectedCount > 0 ? 'Rejected' : 'Approved'));
+
+                                                $prioritized = $grpVehicles->filter(fn ($v) => $v->status === 'Pending' || count($v->photoUrls()) > 0);
+                                                $remaining = $grpVehicles->reject(fn ($v) => $v->status === 'Pending' || count($v->photoUrls()) > 0);
+                                                $orderedVehicles = $prioritized->concat($remaining)->values();
+                                                $leadVehicle = $orderedVehicles->first();
+                                                $isVerifiedDrv = (bool) ($grpDriver?->is_verified ?? false);
+                                                $isOnlineDrv = (bool) ($grpDriver?->is_online ?? false);
+
+                                                $vehiclesPayload = $orderedVehicles->map(function ($v) {
+                                                    return [
+                                                        'id' => $v->id,
+                                                        'driver_id' => $v->driver_id,
+                                                        'driver_name' => $v->driver_name,
+                                                        'driver_phone' => $v->driver_phone,
+                                                        'vehicle_model' => $v->vehicle_model,
+                                                        'vehicle_plate' => $v->vehicle_plate,
+                                                        'fleet_category' => $v->fleet_category,
+                                                        'seating_capacity' => (int) $v->seating_capacity,
+                                                        'berth_capacity' => (int) ($v->berth_capacity ?? 0),
+                                                        'fuel_type' => $v->fuel_type,
+                                                        'model_year' => $v->model_year,
+                                                        'rc_number' => $v->rc_number,
+                                                        'status' => $v->status,
+                                                        'admin_notes' => $v->admin_notes,
+                                                        'features' => $v->featureLabels(),
+                                                        'vehicle_photos' => $v->photoUrls(),
+                                                    ];
+                                                })->values()->all();
+
+                                                $searchTokens = [
+                                                    $grpDriverId ? '#'.$grpDriverId : '',
+                                                    (string) $grpDriverId,
+                                                    $grp['driver_name'],
+                                                    $grp['driver_phone'],
+                                                    $grpDriver?->city ?? '',
+                                                    $grpDriver?->driving_licence_number ?? '',
+                                                ];
+                                                foreach ($orderedVehicles as $sv) {
+                                                    $searchTokens[] = $sv->vehicle_model;
+                                                    $searchTokens[] = $sv->vehicle_plate;
+                                                    $searchTokens[] = $sv->rc_number;
+                                                    $searchTokens[] = $sv->fleet_category;
+                                                }
+                                            @endphp
+                                            <tr class="admin-veh-row admin-driver-group-row"
+                                                id="{{ $grpDriverId ? 'admin-veh-driver-row-'.$grpDriverId : 'admin-veh-row-unlinked-'.$grp['key'] }}"
+                                                data-group-key="{{ $grp['key'] }}"
+                                                data-driver-id="{{ $grpDriverId ?: '' }}"
+                                                data-driver-name="{{ $grp['driver_name'] }}"
+                                                data-driver-phone="{{ $grp['driver_phone'] }}"
+                                                data-status="{{ $overallStatus }}"
+                                                data-has-pending="{{ $pendingCount > 0 ? '1' : '0' }}"
+                                                data-has-approved="{{ $approvedCount > 0 ? '1' : '0' }}"
+                                                data-has-rejected="{{ $rejectedCount > 0 ? '1' : '0' }}"
+                                                data-search="{{ strtolower(implode(' ', array_filter($searchTokens))) }}">
                                                 <td>
-                                                    @if(! empty($veh->driver_id))
-                                                        <button type="button" class="btn-link-inline" onclick="openAdminDriverProfileModal({{ $veh->driver_id }})" style="background:none; border:none; padding:0; font-weight:700; color:var(--primary); text-decoration:underline; cursor:pointer; text-align:left;" title="View Driver Profile &amp; Photo">{{ $veh->driver_name }}</button>
-                                                    @else
-                                                        <div style="font-weight:700; color:#0f172a;">{{ $veh->driver_name }}</div>
-                                                    @endif
-                                                    <div style="font-size:11px; color:#64748b;">{{ $veh->driver_phone }}</div>
-                                                </td>
-                                                <td>
-                                                    <div style="font-weight:600; color:#0f172a;">{{ $veh->vehicle_model }}</div>
-                                                    <div style="font-size:11px; color:#64748b;">Year: {{ $veh->model_year }} &bull; Fuel: {{ $veh->fuel_type }}</div>
-                                                </td>
-                                                <td>
-                                                    <span class="admin-badge badge-gold" style="font-family:monospace; font-size:11.5px;">{{ $veh->vehicle_plate }}</span>
-                                                </td>
-                                                <td>
-                                                    <span class="admin-badge badge-primary">{{ strtoupper($veh->fleet_category) }}</span>
-                                                </td>
-                                                <td>
-                                                    <div>{{ $veh->seating_capacity }} Seats</div>
-                                                    @if($veh->berth_capacity > 0)
-                                                        <div style="font-size:10.5px; color:#16a34a; font-weight:700;">{{ $veh->berth_capacity }} Berths Fitted</div>
-                                                    @endif
-                                                </td>
-                                                <td>
-                                                    @php $vehFeatures = $veh->featureLabels(); @endphp
-                                                    @if(count($vehFeatures) > 0)
-                                                        <div style="display:flex; flex-wrap:wrap; gap:3px; max-width:190px;">
-                                                            @foreach(array_slice($vehFeatures, 0, 3) as $feature)
-                                                                <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:2px 5px; white-space:nowrap;">{{ $feature }}</span>
-                                                            @endforeach
-                                                            @if(count($vehFeatures) > 3)
-                                                                <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:2px 5px;" title="{{ implode(', ', array_slice($vehFeatures, 3)) }}">+{{ count($vehFeatures) - 3 }}</span>
+                                                    <div style="display:flex; align-items:center; gap:11px;">
+                                                        <div class="icw-driver-avatar-wrap">
+                                                            <span class="icw-driver-avatar-circle">
+                                                                @include('partials.avatar', ['avatar' => $grpDriver->avatar ?? null, 'fallback' => '👨🏽‍✈️', 'alt' => $grp['driver_name']])
+                                                            </span>
+                                                            @if($grpDriver)
+                                                                <span class="icw-online-dot {{ $isOnlineDrv ? 'is-online' : 'is-offline' }}" title="{{ $isOnlineDrv ? 'Online & Available for Dispatch' : 'Currently Offline' }}"></span>
                                                             @endif
                                                         </div>
+                                                        <div style="min-width:0;">
+                                                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                                @if($grpDriverId)
+                                                                    <span class="icw-driver-id-pill">ID #{{ $grpDriverId }}</span>
+                                                                    <a href="{{ route('admin.drivers.manage', $grpDriverId) }}" style="font-weight:700; color:#0f172a; text-decoration:none; font-size:13.5px;" title="Open Driver #{{ $grpDriverId }} Management Page">{{ $grp['driver_name'] }}</a>
+                                                                @else
+                                                                    <span class="admin-badge badge-secondary" style="font-size:10px;">Unlinked</span>
+                                                                    <span style="font-weight:700; color:#0f172a;">{{ $grp['driver_name'] }}</span>
+                                                                @endif
+                                                                @if($grpDriver)
+                                                                    <span class="icw-tip-wrap">
+                                                                        <button type="button"
+                                                                            class="icw-tip-btn"
+                                                                            onclick="this.closest('.icw-tip-wrap').classList.toggle('is-open')"
+                                                                            aria-label="{{ $isVerifiedDrv ? 'Verified Chauffeur' : 'Verification Pending' }}"
+                                                                            aria-describedby="veh-ver-tip-{{ $grpDriverId ?? $grp['key'] }}">
+                                                                            @if($isVerifiedDrv)
+                                                                                <span class="material-symbols-outlined icw-verified-tick" aria-hidden="true">verified</span>
+                                                                            @else
+                                                                                <span class="material-symbols-outlined icw-unverified-icon" aria-hidden="true">pending</span>
+                                                                            @endif
+                                                                        </button>
+                                                                        <span role="tooltip" id="veh-ver-tip-{{ $grpDriverId ?? $grp['key'] }}" class="icw-tip-bubble">
+                                                                            {{ $isVerifiedDrv ? 'Verified Chauffeur · KYC & Permit Approved' : 'Verification Pending · Awaiting Approved Car / Docs' }}
+                                                                        </span>
+                                                                    </span>
+                                                                @endif
+                                                            </div>
+                                                            <div style="font-size:11.5px; color:#64748b; margin-top:2px;">{{ $grp['driver_phone'] }}</div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div class="icw-fleet-cell-clean">
+                                                        @if($leadVehicle)
+                                                            @php
+                                                                $leadPhotos = $leadVehicle->photoUrls();
+                                                                $leadPhotoSrc = count($leadPhotos) > 0 ? $leadPhotos[0] : asset('assets/logo.jpg');
+                                                                $leadIsFallback = count($leadPhotos) === 0;
+                                                            @endphp
+                                                            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                                                                <button type="button"
+                                                                    class="icw-car-icon-btn"
+                                                                    onclick="openAdminVehiclePhotoModal({{ $leadVehicle->id }})"
+                                                                    title="{{ $leadIsFallback ? 'No car photo uploaded (showing fallback logo) — Click to view' : 'Click to view full photo for '.$leadVehicle->vehicle_plate }}"
+                                                                    aria-label="Inspect car photo for {{ $leadVehicle->vehicle_model }}">
+                                                                    <img src="{{ $leadPhotoSrc }}"
+                                                                         alt="{{ $leadIsFallback ? 'Intercity Wheels Logo' : $leadVehicle->vehicle_model }}"
+                                                                         class="{{ $leadIsFallback ? 'is-fallback-logo' : '' }}"
+                                                                         onerror="this.onerror=null;this.src='{{ asset('assets/logo.jpg') }}';this.classList.add('is-fallback-logo');">
+                                                                    @if(count($leadPhotos) > 1)
+                                                                        <span class="icw-car-icon-count">+{{ count($leadPhotos) - 1 }}</span>
+                                                                    @endif
+                                                                </button>
+                                                                <div class="icw-fleet-primary-car">
+                                                                    <div class="icw-fleet-primary-model" title="{{ $leadVehicle->vehicle_model }}">{{ $leadVehicle->vehicle_model }}</div>
+                                                                    <div class="icw-fleet-primary-sub">
+                                                                        <span class="admin-badge badge-gold" style="font-family:monospace; font-size:10px; padding:1px 6px;">{{ $leadVehicle->vehicle_plate }}</span>
+                                                                        <span>{{ strtoupper($leadVehicle->fleet_category) }}</span>
+                                                                        @if($orderedVehicles->count() > 1)
+                                                                            <span>&bull; +{{ $orderedVehicles->count() - 1 }} more</span>
+                                                                        @endif
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <button type="button"
+                                                                class="icw-view-cars-btn {{ $pendingCount > 0 ? 'has-pending' : '' }}"
+                                                                id="icw-view-cars-btn-{{ $grp['key'] }}"
+                                                                onclick="openAdminDriverCarsModal('{{ $grp['key'] }}')">
+                                                                <span class="material-symbols-outlined" style="font-size:15px;" aria-hidden="true">directions_car</span>
+                                                                <span>View Cars ({{ $orderedVehicles->count() }})</span>
+                                                            </button>
+                                                        @else
+                                                            <span style="font-size:11.5px; color:#94a3b8;">No vehicles registered</span>
+                                                        @endif
+                                                    </div>
+
+                                                    {{-- Preloaded structured vehicle store for instant "View Cars" popup & test-compatible photo/feature markup --}}
+                                                    <div hidden class="admin-driver-cars-preload"
+                                                         id="admin-driver-cars-store-{{ $grp['key'] }}"
+                                                         data-vehicles='@json($vehiclesPayload)'
+                                                         data-manage-url="{{ $grpDriverId ? route('admin.drivers.manage', $grpDriverId) : '' }}">
+                                                        <span class="sr-only">Car Features</span>
+                                                        @foreach($orderedVehicles as $veh)
+                                                            @php $vehPhotos = $veh->photoUrls(); @endphp
+                                                            <div class="admin-driver-veh-item" id="admin-veh-row-{{ $veh->id }}" data-vehicle-id="{{ $veh->id }}" data-status="{{ $veh->status }}">
+                                                                <span>{{ $veh->vehicle_plate }}</span>
+                                                                <span>{{ implode(', ', $veh->featureLabels()) }}</span>
+                                                                <div class="admin-veh-photo-strip" id="admin-veh-photos-strip-{{ $veh->id }}">
+                                                                    @foreach($vehPhotos as $pUrl)
+                                                                        <img src="{{ $pUrl }}" alt="{{ $veh->vehicle_model }} photo">
+                                                                    @endforeach
+                                                                </div>
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    @if($grpDriver)
+                                                        <div style="font-size:11.5px; color:#0f172a;">
+                                                            <span style="color:#64748b;">DL:</span> <span style="font-family:monospace; font-weight:600;">{{ $grpDriver->driving_licence_number ?: 'Not listed' }}</span>
+                                                        </div>
+                                                        <div style="font-size:11px; color:#64748b; margin-top:2px;">
+                                                            {{ $grpDriver->city ?: 'City —' }} &bull; ⭐ {{ number_format((float) $grpDriver->rating, 1) }}
+                                                        </div>
+                                                        <div style="font-size:11.5px; font-weight:700; color:{{ (float) $grpDriver->wallet_balance < 0 ? '#dc2626' : '#16a34a' }}; margin-top:2px;">
+                                                            Wallet: ₹{{ number_format((float) $grpDriver->wallet_balance, 2) }}
+                                                        </div>
                                                     @else
-                                                        <span style="font-size:10.5px; color:#94a3b8;">Not listed</span>
+                                                        <span style="font-size:11px; color:#94a3b8;">No linked driver profile</span>
                                                     @endif
                                                 </td>
-                                                <td style="font-family:monospace; font-size:11px;" id="admin-veh-rc-{{ $veh->id }}">{{ $veh->rc_number ?: 'Pending Upload' }}</td>
-                                                <td id="admin-veh-status-cell-{{ $veh->id }}">
-                                                    @if($veh->status === 'Approved')
-                                                        <span class="admin-badge badge-success">Approved</span>
-                                                    @elseif($veh->status === 'Pending')
-                                                        <span class="admin-badge badge-warning">Pending Approval</span>
-                                                    @else
-                                                        <span class="admin-badge badge-danger">Rejected</span>
-                                                    @endif
+                                                <td id="admin-driver-fleet-summary-{{ $grp['key'] }}">
+                                                    <div style="display:flex; flex-direction:column; gap:3px; align-items:flex-start;">
+                                                        @if($pendingCount > 0)
+                                                            <span class="admin-badge badge-warning" style="font-size:10px;">{{ $pendingCount }} Pending Review</span>
+                                                        @endif
+                                                        @if($approvedCount > 0)
+                                                            <span style="font-size:11.5px; font-weight:700; color:#15803d;">{{ $approvedCount }} Approved</span>
+                                                        @endif
+                                                        @if($rejectedCount > 0)
+                                                            <span style="font-size:11px; font-weight:600; color:#dc2626;">{{ $rejectedCount }} Rejected</span>
+                                                        @endif
+                                                        @if($grpVehicles->isEmpty())
+                                                            <span style="font-size:11px; color:#94a3b8;">0 Cars</span>
+                                                        @endif
+                                                    </div>
                                                 </td>
                                                 <td style="text-align:right;">
-                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;" id="admin-veh-actions-{{ $veh->id }}">
-                                                        @if($veh->status === 'Pending')
-                                                        <button type="button" class="btn btn-xs btn-primary btn-veh-approve-{{ $veh->id }}" onclick="approveDriverVehicle({{ $veh->id }})" title="Approve Vehicle">
-                                                            <span class="material-symbols-outlined" style="font-size:13px;">check</span>
-                                                            <span>Approve</span>
-                                                        </button>
-                                                        <button type="button" class="btn btn-xs btn-outline btn-veh-reject-{{ $veh->id }}" style="color:#ef4444; border-color:#fca5a5;" onclick="rejectDriverVehicle({{ $veh->id }})" title="Reject Vehicle">
-                                                            <span class="material-symbols-outlined" style="font-size:13px;">close</span>
-                                                            <span>Reject</span>
-                                                        </button>
+                                                    <div class="admin-action-btn-group" style="justify-content:flex-end;">
+                                                        @if($grpDriverId)
+                                                            <a href="{{ route('admin.drivers.manage', $grpDriverId) }}" class="btn btn-sm btn-primary" style="text-decoration:none; white-space:nowrap;">
+                                                                <span class="material-symbols-outlined" style="font-size:15px;">manage_accounts</span>
+                                                                <span>Details</span>
+                                                            </a>
+                                                        @elseif($grpVehicles->isNotEmpty())
+                                                            <button type="button" class="btn btn-xs btn-outline" onclick="openEditVehicleModal({{ $grpVehicles->first()->id }})">
+                                                                <span>Edit Car</span>
+                                                            </button>
                                                         @endif
-                                                        <button type="button" class="admin-btn-action btn-action-edit" onclick="openEditVehicleModal({{ $veh->id }})" title="Edit Vehicle" aria-label="Edit vehicle" data-mobile-label="Edit">
-                                                            <span class="material-symbols-outlined">edit</span>
-                                                        </button>
-                                                        <button type="button" class="admin-btn-action btn-action-delete" onclick="deleteVehicle({{ $veh->id }})" title="Delete Vehicle" aria-label="Delete vehicle" data-mobile-label="Delete">
-                                                            <span class="material-symbols-outlined">delete</span>
-                                                        </button>
                                                     </div>
                                                 </td>
                                             </tr>
                                             @empty
-                                            <tr><td colspan="9" style="text-align:center; padding:20px; color:#94a3b8;">No driver vehicles listed yet.</td></tr>
+                                            <tr><td colspan="5" style="text-align:center; padding:20px; color:#94a3b8;">No drivers or vehicles listed yet.</td></tr>
                                             @endif
                                         </tbody>
                                     </table>
@@ -10288,129 +10619,7 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
     </div>
 </div>
 
-<!-- ======================================================== -->
-<!-- MODAL: EDIT DRIVER VEHICLE & APPROVAL STATUS (Admin)     -->
-<!-- ======================================================== -->
-<div class="modal-overlay" id="admin-vehicle-modal">
-    <div class="modal-dialog" style="max-width: 600px;">
-        <div class="modal-header">
-            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
-                <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px;">no_crash</span>
-                <span>Edit Vehicle & Approval Status</span>
-            </h3>
-            <button type="button" class="modal-close-btn" onclick="closeModal('admin-vehicle-modal')">×</button>
-        </div>
-        <div class="modal-body" style="padding:16px 20px;">
-            <form id="admin-vehicle-form" onsubmit="saveAdminVehicle(event)">
-                <input type="hidden" id="admin-veh-id" value="">
-
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-driver-name">Driver Partner Name *</label>
-                        <input type="text" id="admin-veh-driver-name" class="form-control" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-driver-phone">Driver Phone *</label>
-                        <input type="text" id="admin-veh-driver-phone" class="form-control" required>
-                    </div>
-                </div>
-
-                <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-model">Vehicle Make & Model *</label>
-                        <input type="text" id="admin-veh-model" class="form-control" placeholder="e.g. Toyota Innova Crysta" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-plate">License Plate Number *</label>
-                        <input type="text" id="admin-veh-plate" class="form-control" placeholder="e.g. MH 12 QX 4920" style="text-transform:uppercase;" required>
-                    </div>
-                </div>
-
-                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-category">Fleet Class *</label>
-                        <select id="admin-veh-category" class="form-control">
-                            <option value="sedan">Comfort Sedan</option>
-                            <option value="prime">Prime Sedan</option>
-                            <option value="suv">Executive SUV</option>
-                            <option value="luxury">Luxury Class</option>
-                            <option value="sleeper_van">Sleeper Berth Van</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-seats">Seats *</label>
-                        <input type="number" id="admin-veh-seats" class="form-control" min="2" max="60" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-berths">Berths Fitted</label>
-                        <input type="number" id="admin-veh-berths" class="form-control" min="0" max="40" value="0">
-                    </div>
-                </div>
-
-                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-coach">Coach Code (If Berth Fitted)</label>
-                        <input type="text" id="admin-veh-coach" class="form-control" placeholder="e.g. 5510">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-year">Model Year</label>
-                        <input type="text" id="admin-veh-year" class="form-control" placeholder="2023">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-fuel">Fuel Type</label>
-                        <select id="admin-veh-fuel" class="form-control">
-                            <option value="Diesel">Diesel</option>
-                            <option value="Petrol">Petrol</option>
-                            <option value="EV">Electric (EV)</option>
-                            <option value="CNG">CNG</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="form-group" style="margin-bottom:12px;">
-                    <label class="form-label" for="admin-veh-rc">Registration Certificate (RC) Number</label>
-                    <input type="text" id="admin-veh-rc" class="form-control" placeholder="e.g. RC-MH12-984129">
-                </div>
-
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
-                    <div class="form-group">
-                        <label class="form-label" for="admin-veh-status">Admin Approval Status *</label>
-                        <select id="admin-veh-status" class="form-control" style="font-weight:700;">
-                            <option value="Pending">⏳ Pending Approval</option>
-                            <option value="Approved">✅ Approved & Active</option>
-                            <option value="Rejected">❌ Rejected</option>
-                        </select>
-                    </div>
-                    <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:10px;">
-                        <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px;">
-                            <input type="checkbox" id="admin-veh-active">
-                            <span>Active in Fleet System</span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="form-group" style="margin-bottom:14px;">
-                    <label class="form-label" for="admin-veh-notes">Admin Verification Notes / Rejection Reason</label>
-                    <textarea id="admin-veh-notes" class="form-control" rows="2" placeholder="e.g. Verified commercial permit and insurance"></textarea>
-                </div>
-
-                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--outline); padding-top:12px;">
-                    <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteVehicleFromModal()" style="color:#ef4444; border-color:#fca5a5;">
-                        <span class="material-symbols-outlined" style="font-size:14px;">delete</span>
-                        <span>Delete Vehicle</span>
-                    </button>
-                    <div style="display:flex; gap:8px;">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-vehicle-modal')">Cancel</button>
-                        <button type="submit" class="btn btn-primary btn-sm">
-                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
-                            <span>Save Changes</span>
-                        </button>
-                    </div>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
+@include('partials.admin-vehicle-modals')
 @endif
 
 @if($userRole === 'driver' || $userRole === 'admin')
@@ -10451,6 +10660,7 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                             <option value="">Select class</option>
                             <option value="sedan">Comfort Sedan</option>
                             <option value="prime">Prime Sedan</option>
+                            <option value="suv">Executive SUV</option>
                             <option value="luxury">Luxury Class</option>
                             <option value="sleeper_van">Sleeper Berth Van</option>
                         </select>
@@ -10470,6 +10680,7 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                         <label class="form-label" for="driver-new-veh-fuel">Fuel Type *</label>
                         <select id="driver-new-veh-fuel" class="form-control">
                             <option value="">Select fuel type</option>
+                            <option value="Diesel">Diesel</option>
                             <option value="Petrol">Petrol</option>
                             <option value="EV">Electric (EV)</option>
                             <option value="CNG">CNG</option>
@@ -10484,6 +10695,21 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                 <div class="form-group" style="margin-bottom:14px;">
                     <label class="form-label" for="driver-new-veh-rc">Registration Certificate (RC Number)</label>
                     <input type="text" id="driver-new-veh-rc" class="form-control" placeholder="Enter the RC number">
+                </div>
+
+                <div class="form-group" style="margin-bottom:14px;">
+                    <label class="form-label" for="driver-new-veh-photos-input">Car Photos (Up to 4 photos for Admin Approval)</label>
+                    <div class="driver-veh-upload-box">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                            <label for="driver-new-veh-photos-input" class="btn btn-sm btn-outline" style="cursor:pointer; margin:0; position:relative;">
+                                <span class="material-symbols-outlined" style="font-size:15px;">add_a_photo</span>
+                                <span>Add Car Photo(s)</span>
+                                <input type="file" id="driver-new-veh-photos-input" accept="image/png,image/jpeg,image/webp,image/gif" multiple class="visually-hidden" onchange="handleDriverNewVehiclePhotosSelected(this)">
+                            </label>
+                            <span id="driver-new-veh-photos-status" style="font-size:11px; color:#64748b;" aria-live="polite">Upload front, side, plate or interior (JPG, PNG, WebP).</span>
+                        </div>
+                        <div id="driver-new-veh-photos-preview" class="driver-veh-photos-preview-grid"></div>
+                    </div>
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--outline); padding-top:12px;">

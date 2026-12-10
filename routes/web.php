@@ -303,6 +303,8 @@ Route::prefix('api')->middleware(['auth', 'role:driver,admin'])->group(function 
     Route::post('/driver/toggle-online', [DriverBiddingController::class, 'toggleOnlineStatus'])->name('api.driver.toggleOnline');
 
     Route::post('/driver/vehicles', [VehicleAdminController::class, 'driverStore'])->name('api.driver.vehicles.store');
+    Route::post('/driver/vehicles/upload-photo', [VehicleAdminController::class, 'uploadDriverPhoto'])->name('api.driver.vehicles.uploadPhoto');
+    Route::post('/driver/vehicles/{id}/photos', [VehicleAdminController::class, 'updateDriverPhotos'])->name('api.driver.vehicles.updatePhotos');
 });
 
 /*
@@ -313,6 +315,7 @@ Route::prefix('api')->middleware(['auth', 'role:driver,admin'])->group(function 
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/bookings/{id}', [BookingAdminController::class, 'editPage'])->name('admin.bookings.edit');
+    Route::get('/admin/drivers/{id}', [UserAdminController::class, 'manageDriverPage'])->name('admin.drivers.manage');
 });
 
 Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
@@ -334,6 +337,8 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/bookings/{id}/customer-profile', [UserAdminController::class, 'customerProfileByBooking'])->name('api.admin.bookings.customerProfile');
     Route::get('/admin/drivers/search', [UserAdminController::class, 'searchDrivers'])->name('api.admin.drivers.search');
     Route::get('/admin/drivers/{id}/profile', [UserAdminController::class, 'driverProfile'])->name('api.admin.drivers.profile');
+    Route::put('/admin/drivers/{id}', [UserAdminController::class, 'updateDriver'])->name('api.admin.drivers.update');
+    Route::post('/admin/drivers/{id}/vehicles', [VehicleAdminController::class, 'adminStoreForDriver'])->name('api.admin.drivers.vehicles.store');
     Route::put('/admin/users/{id}', [UserAdminController::class, 'update'])->name('api.admin.users.update');
     Route::patch('/admin/users/{id}/role', [UserAdminController::class, 'updateRole'])->name('api.admin.users.updateRole');
     Route::patch('/admin/users/bulk-role', [UserAdminController::class, 'bulkUpdateRole'])->name('api.admin.users.bulkUpdateRole');
