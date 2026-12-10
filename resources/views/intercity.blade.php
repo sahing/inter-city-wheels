@@ -2799,6 +2799,7 @@
                         <div id="dispatch-completed-card" style="display:none; background:#f0fdf4; border:1.5px solid #86efac; border-radius:14px; padding:18px; text-align:center;">
                             <div style="font-size:12px; font-weight:800; color:#15803d; text-transform:uppercase;">✓ Trip Completed &amp; Settled</div>
                             <p id="dispatch-completed-note" style="font-size:13px; color:#166534; margin:6px 0 14px;">Payout and collection details are recorded in your Payment History.</p>
+                            <div id="dispatch-completed-fare-breakdown" style="display:none; text-align:left; background:#ffffff; border:1px solid #bbf7d0; border-radius:10px; padding:12px 14px; margin:0 auto 14px; max-width:520px;"></div>
                             <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:10px;">
                                 <button type="button" id="dispatch-completed-invoice-btn" class="btn btn-outline" style="min-height:44px;" onclick="openActiveDispatchTripInvoice()">
                                     <span class="material-symbols-outlined" aria-hidden="true" style="font-size:17px;">receipt_long</span>
@@ -5917,8 +5918,23 @@
                                                 $drvDigits = preg_replace('/[^0-9]/', '', (string) $driver->phone) ?? '';
                                                 $drvLast10 = strlen($drvDigits) >= 10 ? substr($drvDigits, -10) : $drvDigits;
                                                 $drvEmail = $driverEmailsByLast10[$drvLast10] ?? '';
+                                                $driverCars = \App\Support\DriverDirectoryHelper::distinctCarsForDriver($driver);
+                                                $driverCats = array_values(array_unique(array_filter(array_map(
+                                                    static fn (array $car) => strtolower((string) ($car['fleet_category'] ?? '')),
+                                                    $driverCars
+                                                ))));
+                                                if ($driverCats === []) {
+                                                    $driverCats = [strtolower((string) ($driver->fleet_category ?? 'sedan'))];
+                                                }
+                                                $carSearchTokens = [];
+                                                foreach ($driverCars as $car) {
+                                                    $carSearchTokens[] = $car['vehicle_model'];
+                                                    $carSearchTokens[] = $car['vehicle_plate'];
+                                                    $carSearchTokens[] = preg_replace('/\s+/', '', (string) $car['vehicle_plate']) ?? '';
+                                                    $carSearchTokens[] = $car['fleet_category'];
+                                                }
                                                 $plateCompact = preg_replace('/\s+/', '', (string) $driver->vehicle_plate) ?? '';
-                                                $fleetSearchBlob = strtolower(trim(implode(' ', array_filter([
+                                                $fleetSearchBlob = strtolower(trim(implode(' ', array_filter(array_merge([
                                                     $driver->name,
                                                     $driver->phone,
                                                     $drvDigits,
@@ -5927,9 +5943,9 @@
                                                     $driver->vehicle_plate,
                                                     $plateCompact,
                                                     $driver->fleet_category,
-                                                ]))));
+                                                ], $carSearchTokens)))));
                     @endphp
-                                            <tr class="admin-fleet-row" data-search="{{ $fleetSearchBlob }}" data-category="{{ strtolower((string) $driver->fleet_category) }}">
+                                            <tr class="admin-fleet-row" data-search="{{ $fleetSearchBlob }}" data-category="{{ strtolower((string) $driver->fleet_category) }}" data-categories="{{ implode(',', $driverCats) }}">
                                                 <td>
                                                     <div style="display:flex; align-items:center; gap:10px;">
                                                         <span style="font-size:22px; width:32px; height:32px; border-radius:50%; overflow:hidden; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">@include('partials.avatar', ['avatar' => $driver->avatar ?? null, 'fallback' => '👨🏽‍✈️', 'alt' => $driver->name])</span>
@@ -5944,10 +5960,19 @@
                                                 </td>
                                                 <td>
                                                     <div style="font-weight:600; font-size:12.5px;">{{ $driver->vehicle_model }}</div>
-                                                    <div style="font-size:11px; font-family:monospace; color:#0f172a; font-weight:700;">{{ $driver->vehicle_plate }}</div>
+                                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                        <span style="font-size:11px; font-family:monospace; color:#0f172a; font-weight:700;">{{ $driver->vehicle_plate }}</span>
+                                                        @if(count($driverCars) > 1)
+                                                            <span class="admin-badge badge-primary" style="font-size:9.5px; padding:1px 6px;" title="{{ implode(' | ', array_map(fn ($c) => $c['vehicle_model'].' ('.$c['vehicle_plate'].')', $driverCars)) }}">{{ count($driverCars) }} Cars</span>
+                                                        @endif
+                                                    </div>
                                                 </td>
                                                 <td>
-                                                    <span class="admin-badge badge-secondary">{{ strtoupper($driver->fleet_category) }}</span>
+                                                    <div style="display:flex; flex-wrap:wrap; gap:3px;">
+                                                        @foreach($driverCats as $cat)
+                                                            <span class="admin-badge badge-secondary">{{ strtoupper($cat) }}</span>
+                                                        @endforeach
+                                                    </div>
                                                 </td>
                                                 <td>
                                                     <div style="font-weight:700; font-size:12px;">⭐ {{ number_format($driver->rating, 2) }}</div>
@@ -9079,14 +9104,14 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                     Copy driver link
                 </button>
             </div>
-            <div id="bidding-detail-reassign-wrap" style="display:none; margin-top:12px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
-                <div style="font-size:11.5px; font-weight:700; color:#334155; margin-bottom:6px;">Change Allotted Driver</div>
-                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                    <select id="bidding-detail-reassign-driver" class="form-control" style="flex:1; min-width:200px; height:34px; font-size:12.5px;">
-                        @foreach($allDrivers as $d)
-                            <option value="{{ $d->id }}">{{ $d->name }} — {{ $d->vehicle_model }} ({{ $d->vehicle_plate }})</option>
-                        @endforeach
-                    </select>
+            <div id="bidding-detail-reassign-wrap" style="display:none; margin-top:12px; padding:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+                <div style="font-size:12px; font-weight:700; color:#334155; margin-bottom:8px;">Change Allotted Driver</div>
+                @include('partials.admin_driver_allotment_picker', [
+                    'prefix' => 'bidding-reassign',
+                    'selectId' => 'bidding-detail-reassign-driver',
+                    'carTypes' => $allCarTypes ?? collect(),
+                ])
+                <div style="display:flex; justify-content:flex-end; margin-top:10px;">
                     <button type="button" class="btn btn-sm btn-primary" onclick="reassignAllottedDriverFromBidding()">
                         Update Allotted Driver
                     </button>
@@ -9101,7 +9126,7 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
 <!-- MODAL: ALLOT CHAUFFEUR / DRIVER (AdminLTE 3)             -->
 <!-- ======================================================== -->
 <div class="modal-overlay" id="admin-allot-driver-modal">
-    <div class="modal-dialog" style="max-width: 520px;">
+    <div class="modal-dialog" style="max-width: 560px;">
         <div class="modal-header">
             <h3 class="modal-title">
                 <span class="material-symbols-outlined" style="color:var(--primary); font-size:20px; vertical-align:middle;">local_taxi</span>
@@ -9125,31 +9150,12 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
 
             <form id="admin-allot-form" onsubmit="submitAllotDriver(event)">
                 <input type="hidden" id="allot-booking-id" value="">
-                
-                <div class="form-group" style="margin-bottom:12px;">
-                    <label class="form-label" for="allot-driver-search">Select Verified Chauffeur & Vehicle</label>
-                    <div class="allot-driver-picker">
-                        <input type="search" class="form-control" id="allot-driver-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="allot-driver-options" aria-label="Search drivers by number, name, phone, vehicle or DL number" placeholder="Choose or search by number, name, phone, vehicle or DL number..." autocomplete="off" onfocus="openAllotDriverOptions()" onblur="closeAllotDriverOptions()" oninput="searchAllotDrivers()">
-                        <div class="allot-driver-options" id="allot-driver-options" role="listbox" aria-label="Driver search results" hidden></div>
-                    </div>
-                    <div id="allot-driver-search-status" role="status" aria-live="polite" style="min-height:16px; margin-top:4px; font-size:11px; color:#64748b;"></div>
-                    <select id="allot-driver-select" aria-hidden="true" tabindex="-1" onchange="onAllotDriverSelectChange(this)" style="display:none;">
-                        <option value="">-- Choose Chauffeur --</option>
-                    </select>
-                </div>
 
-                <div id="allot-driver-preview" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
-                    <div style="font-weight:700; color:#166534; display:flex; justify-content:space-between;">
-                        <span id="allot-preview-name">Driver Name</span>
-                        <span id="allot-preview-rating">★4.90</span>
-                    </div>
-                    <div style="color:#15803d; font-size:11px; margin-top:2px;">
-                        <span id="allot-preview-vehicle">Toyota Innova</span> • Plate: <strong id="allot-preview-plate">MH 12 QX 4920</strong>
-                    </div>
-                    <div style="color:#166534; font-size:11px; margin-top:2px;">
-                        Phone: <span id="allot-preview-phone">+91 98220 11920</span>
-                    </div>
-                </div>
+                @include('partials.admin_driver_allotment_picker', [
+                    'prefix' => 'allot',
+                    'selectId' => 'allot-driver-select',
+                    'carTypes' => $allCarTypes ?? collect(),
+                ])
 
                 <div class="form-group" style="margin-bottom:14px;">
                     <label class="form-label" for="allot-status-select">Updated Booking Status</label>
@@ -9534,13 +9540,29 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                     <span style="font-size:16px; font-weight:800; color:var(--primary);" id="add-computed-total">₹6,980</span>
                 </div>
 
-                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Chauffeur Allotment (Optional)</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin:14px 0 8px;">
+                    <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Chauffeur Allotment (Optional)</div>
+                    <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; color:#334155; cursor:pointer;">
+                        <input type="checkbox" id="add-driver-match-cab" checked style="accent-color:var(--primary);">
+                        <span>Filter by selected Cab Type</span>
+                    </label>
+                </div>
                 <div class="form-group" style="margin-bottom:16px;">
-                    <select id="add-driver-id" class="form-control">
+                    <label class="visually-hidden" for="add-driver-search">Search optional chauffeur to allot</label>
+                    <div class="allot-driver-picker" id="add-driver-picker">
+                        <div class="allot-driver-input-wrap">
+                            <span class="material-symbols-outlined allot-driver-search-icon" aria-hidden="true">search</span>
+                            <input type="search" class="form-control allot-driver-search-input" id="add-driver-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="add-driver-options" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Allot later (or type driver name, phone, plate, DL...)">
+                            <button type="button" class="allot-driver-clear-btn" id="add-driver-clear-btn" aria-label="Clear selected driver" hidden>×</button>
+                            <button type="button" class="allot-driver-toggle-btn" id="add-driver-toggle-btn" aria-label="Browse matching chauffeurs">
+                                <span class="material-symbols-outlined" style="font-size:18px;" aria-hidden="true">expand_more</span>
+                            </button>
+                        </div>
+                        <div class="allot-driver-options" id="add-driver-options" role="listbox" aria-label="Matching chauffeurs" hidden></div>
+                    </div>
+                    <div id="add-driver-search-status" class="allot-driver-search-status" role="status" aria-live="polite">Leave blank to allot later, or search by driver/car.</div>
+                    <select id="add-driver-id" aria-hidden="true" tabindex="-1" style="display:none;">
                         <option value="">-- Allot Later / Unassigned --</option>
-                        @foreach($allDrivers as $d)
-                        <option value="{{ $d->id }}">{{ $d->name }} — {{ $d->vehicle_model }} ({{ $d->vehicle_plate }})</option>
-                        @endforeach
                     </select>
                 </div>
 

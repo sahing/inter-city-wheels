@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Driver;
 use App\Models\User;
+use App\Support\DriverDirectoryHelper;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -18,21 +20,69 @@ class UserAdminController extends Controller
         $validated = $request->validate([
             'search' => 'nullable|string|max:100',
             'selected_id' => 'nullable|integer',
+            'fleet_category' => 'nullable|string|max:50',
+            'car_type' => 'nullable|string|max:50',
+            'include_selected' => 'nullable|boolean',
+            'limit' => 'nullable|integer|min:1|max:50',
+            'offset' => 'nullable|integer|min:0|max:500',
         ]);
 
         $search = trim((string) ($validated['search'] ?? ''));
-        $query = Driver::query();
+        $category = DriverDirectoryHelper::normalizeCategory(
+            $validated['fleet_category'] ?? $validated['car_type'] ?? ''
+        );
+        $limit = (int) ($validated['limit'] ?? 15);
+        $offset = (int) ($validated['offset'] ?? 0);
+        $selectedId = (int) ($validated['selected_id'] ?? 0);
+        $includeSelected = $request->has('include_selected')
+            ? $request->boolean('include_selected')
+            : ($category === '' && $offset === 0);
+
+        $query = Driver::query()->with([
+            'vehicles' => static function ($vq): void {
+                $vq->where('status', 'Approved')
+                    ->where('is_active', true)
+                    ->orderByDesc('id');
+            },
+        ]);
+
+        if ($category !== '') {
+            $query->where(function (Builder $drivers) use ($category): void {
+                DriverDirectoryHelper::applyCategoryCondition($drivers, $category);
+
+                $drivers->orWhereHas('vehicles', static function (Builder $vq) use ($category): void {
+                    $vq->where('status', 'Approved')->where('is_active', true);
+                    DriverDirectoryHelper::applyCategoryCondition($vq, $category);
+                });
+            });
+        }
 
         if ($search !== '') {
-            $digits = preg_replace('/\D+/', '', $search);
+            $digits = preg_replace('/\D+/', '', $search) ?? '';
             $normalizedPlate = str_replace([' ', '-', '.'], '', $search);
 
-            $query->where(function ($drivers) use ($search, $digits, $normalizedPlate) {
+            $query->where(function (Builder $drivers) use ($search, $digits, $normalizedPlate): void {
                 $drivers->where('name', 'like', "%{$search}%")
                     ->orWhere('phone', 'like', "%{$search}%")
                     ->orWhere('vehicle_model', 'like', "%{$search}%")
                     ->orWhere('vehicle_plate', 'like', "%{$search}%")
-                    ->orWhere('driving_licence_number', 'like', "%{$search}%");
+                    ->orWhere('driving_licence_number', 'like', "%{$search}%")
+                    ->orWhereHas('vehicles', static function (Builder $vq) use ($search, $normalizedPlate): void {
+                        $vq->where('status', 'Approved')
+                            ->where('is_active', true)
+                            ->where(function (Builder $inner) use ($search, $normalizedPlate): void {
+                                $inner->where('vehicle_model', 'like', "%{$search}%")
+                                    ->orWhere('vehicle_plate', 'like', "%{$search}%")
+                                    ->orWhere('rc_number', 'like', "%{$search}%");
+
+                                if ($normalizedPlate !== '') {
+                                    $inner->orWhereRaw(
+                                        "REPLACE(REPLACE(REPLACE(vehicle_plate, ' ', ''), '-', ''), '.', '') LIKE ?",
+                                        ['%'.$normalizedPlate.'%']
+                                    );
+                                }
+                            });
+                    });
 
                 if ($digits !== '') {
                     $drivers->orWhereRaw(
@@ -54,33 +104,81 @@ class UserAdminController extends Controller
             });
         }
 
-        $columns = [
-            'id',
-            'name',
-            'phone',
-            'avatar',
-            'vehicle_model',
-            'vehicle_plate',
-            'fleet_category',
-            'rating',
-            'driving_licence_number',
-        ];
         if ($search !== '' && ctype_digit($search)) {
             $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [(int) $search]);
         }
-        $drivers = $query->orderBy('name')->limit(50)->get($columns);
-        $selectedId = (int) ($validated['selected_id'] ?? 0);
 
-        if ($selectedId > 0 && ! $drivers->contains('id', $selectedId)) {
-            $selectedDriver = Driver::query()->whereKey($selectedId)->first($columns);
+        $matched = $query
+            ->orderByDesc('is_verified')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get([
+                'id',
+                'name',
+                'phone',
+                'avatar',
+                'vehicle_model',
+                'vehicle_plate',
+                'fleet_category',
+                'rating',
+                'is_verified',
+                'is_online',
+                'driving_licence_number',
+            ]);
+
+        $deduped = DriverDirectoryHelper::deduplicateDrivers(
+            $matched,
+            $selectedId > 0 ? $selectedId : null
+        );
+
+        if ($includeSelected && $selectedId > 0 && ! $deduped->contains('id', $selectedId)) {
+            $selectedDriver = Driver::query()
+                ->with([
+                    'vehicles' => static function ($vq): void {
+                        $vq->where('status', 'Approved')
+                            ->where('is_active', true)
+                            ->orderByDesc('id');
+                    },
+                ])
+                ->whereKey($selectedId)
+                ->first([
+                    'id',
+                    'name',
+                    'phone',
+                    'avatar',
+                    'vehicle_model',
+                    'vehicle_plate',
+                    'fleet_category',
+                    'rating',
+                    'is_verified',
+                    'is_online',
+                    'driving_licence_number',
+                ]);
+
             if ($selectedDriver) {
-                $drivers->prepend($selectedDriver);
+                $selectedKey = DriverDirectoryHelper::canonicalDriverKey($selectedDriver);
+                if (! $deduped->contains(fn (Driver $d) => DriverDirectoryHelper::canonicalDriverKey($d) === $selectedKey)) {
+                    $deduped->prepend($selectedDriver);
+                }
             }
         }
 
+        $totalMatching = $deduped->count();
+        $sliced = $deduped->slice($offset, $limit)->values();
+        $hasMore = ($offset + $sliced->count()) < $totalMatching;
+
+        $driversPayload = $sliced
+            ->map(fn (Driver $driver) => DriverDirectoryHelper::formatDriverForAllotment($driver, $category, $search))
+            ->values();
+
         return response()->json([
             'success' => true,
-            'drivers' => $drivers,
+            'drivers' => $driversPayload,
+            'total_matching' => $totalMatching,
+            'has_more' => $hasMore,
+            'offset' => $offset,
+            'limit' => $limit,
+            'applied_fleet_category' => $category !== '' ? $category : null,
         ]);
     }
 

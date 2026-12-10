@@ -61,6 +61,25 @@ class DriverBiddingController extends Controller
         ]);
     }
 
+    public function tripInvoice(Request $request, $id)
+    {
+        $driver = $this->driverForUser($request->user());
+        $booking = Booking::with('driver')->findOrFail($id);
+
+        if (! $driver || (int) $booking->assigned_driver_id !== (int) $driver->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You are not assigned to this trip.',
+            ], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'invoice' => app(\App\Services\InvoiceService::class)->buildPayload($booking),
+            'booking' => $booking,
+        ]);
+    }
+
     public function paymentHistory(Request $request)
     {
         $driver = $this->driverForUser($request->user());

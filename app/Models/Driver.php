@@ -28,6 +28,11 @@ class Driver extends Model
         return $this->hasMany(Booking::class, 'assigned_driver_id');
     }
 
+    public function vehicles()
+    {
+        return $this->hasMany(DriverVehicle::class);
+    }
+
     public function walletTransactions()
     {
         return $this->hasMany(WalletTransaction::class)->latest('id');

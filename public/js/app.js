@@ -5989,9 +5989,16 @@ function auctionMatchesSearch(item, q) {
     item.drop_city,
     item.service_type,
     item.trip_type,
+    item.cab_type,
     item.departure_at ? auctionDateTime(item.departure_at) : ''
   ].join(' ').toLowerCase();
   return hay.includes(q);
+}
+
+function getAuctionCarTypeLabel(item) {
+  if (!item) return '';
+  if (item.cab_type) return String(item.cab_type).trim().toUpperCase();
+  return '';
 }
 
 function renderFilteredBiddingCards() {
@@ -6096,13 +6103,20 @@ function renderFilteredBiddingCards() {
       const myLatestVal = auction.my_latest_bid !== null && auction.my_latest_bid !== undefined
         ? auctionMoney(auction.my_latest_bid)
         : null;
+      const carTypeLabel = getAuctionCarTypeLabel(auction);
+      const carTypeBadge = carTypeLabel
+        ? '<span class="driver-card-car-chip" style="margin-left:6px;">' + auctionEscape(carTypeLabel) + '</span>'
+        : '';
       const isExpanded = expandedId === auctionId;
       const actionLabel = isExpanded ? 'Close' : (myBids > 0 ? 'Lower Bid' : 'Place Bid');
       const canPlaceHere = canBidNow && remainingBids > 0 && auction.is_open !== false;
 
       const mainRow = '<tr class="driver-auction-row">'
         + '<td data-col="booking">'
+        + '<div style="display:flex; align-items:center; flex-wrap:wrap; gap:4px;">'
         + '<a href="' + auctionEscape(auction.bid_url) + '" class="booking-ref-link">' + auctionEscape(auction.booking_reference) + '</a>'
+        + carTypeBadge
+        + '</div>'
         + '<div class="cell-subtext">' + auctionEscape(auctionTimeLeft(auction.closes_at)) + '</div>'
         + '</td>'
         + '<td data-col="route">'
@@ -6148,12 +6162,16 @@ function renderFilteredBiddingCards() {
         : '<span class="admin-badge badge-gold" style="font-size:10px;">Allotted</span>';
       const dist = item.distance_km ? (item.distance_km + ' km') : 'On req';
       const dep = item.departure_at ? auctionDateTime(item.departure_at) : 'Scheduled';
+      const itemCarType = getAuctionCarTypeLabel(item);
+      const itemCarBadge = itemCarType
+        ? '<span class="driver-card-car-chip" style="margin-left:6px;">' + auctionEscape(itemCarType) + '</span>'
+        : '';
       const payout = (item.allotted_to_you && item.winning_amount !== null && item.winning_amount !== undefined)
         ? auctionMoney(item.winning_amount)
         : '—';
 
       return '<tr class="driver-auction-row is-allotted" style="background:#f8fafc;">'
-        + '<td data-col="booking"><span class="booking-ref-link">' + auctionEscape(item.booking_reference) + '</span><div class="cell-subtext">Driver allotted</div></td>'
+        + '<td data-col="booking"><div style="display:flex; align-items:center; flex-wrap:wrap; gap:4px;"><span class="booking-ref-link">' + auctionEscape(item.booking_reference) + '</span>' + itemCarBadge + '</div><div class="cell-subtext">Driver allotted</div></td>'
         + '<td data-col="route"><div class="cell-primary-text">' + auctionEscape(item.pickup_city) + ' &rarr; ' + auctionEscape(item.drop_city) + '</div><div class="cell-subtext">' + auctionEscape(dist) + ' &bull; ' + auctionEscape(dep) + '</div></td>'
         + '<td data-col="status">' + allottedBadge + '</td>'
         + '<td data-col="price"><div class="cell-primary-text text-tabular" style="color:' + (item.allotted_to_you ? 'var(--success)' : '#64748b') + ';">' + payout + '</div><div class="cell-subtext">' + (item.allotted_to_you ? 'Your payout' : 'Closed') + '</div></td>'
@@ -6186,6 +6204,7 @@ function renderFilteredBiddingCards() {
     const distanceText = auction.distance_km ? (auction.distance_km + ' km') : 'On request';
     const departure = auction.departure_at ? auctionDateTime(auction.departure_at) : 'TBD';
     const serviceLabel = [auction.service_type, auction.trip_type].filter(Boolean).map(v => String(v).toUpperCase()).join(' • ');
+    const carTypeLabel = getAuctionCarTypeLabel(auction);
     const myBids = Number(auction.my_bids || 0);
     const remainingBids = Number(auction.remaining_bids ?? 0);
     const bidCount = Number(auction.bid_count || 0);
@@ -6237,6 +6256,7 @@ function renderFilteredBiddingCards() {
       + '<div style="min-width:0;">'
       + '<div class="driver-card-id-row">'
       + '<span class="driver-card-ref text-tabular">' + auctionEscape(auction.booking_reference) + '</span>'
+      + (carTypeLabel ? '<span class="driver-card-car-chip">' + auctionEscape(carTypeLabel) + '</span>' : '')
       + (serviceLabel ? '<span class="driver-card-service-chip">' + auctionEscape(serviceLabel) + '</span>' : '')
       + '</div>'
       + '<p class="driver-card-sub">' + auctionEscape(timeSub) + '</p>'
@@ -6293,13 +6313,14 @@ function renderFilteredBiddingCards() {
         : '<span class="admin-badge badge-gold" style="font-size:10px;">Allotted</span>';
       const dist = item.distance_km ? item.distance_km + ' km' : 'On request';
       const dep = item.departure_at ? auctionDateTime(item.departure_at) : 'Scheduled';
+      const itemCarType = getAuctionCarTypeLabel(item);
       const payoutHtml = (item.allotted_to_you && item.winning_amount !== null && item.winning_amount !== undefined)
         ? '<div class="driver-card-pricing-box" style="padding:8px 10px;"><div class="driver-card-price-row"><span class="driver-card-price-main text-tabular">Your Payout ' + auctionMoney(item.winning_amount) + '</span><button type="button" class="btn btn-xs btn-primary" onclick="switchTab(\'driver-trips\')">Open Trip</button></div></div>'
         : '';
 
       return '<article class="auction-card auction-card--allotted auction-card-compact driver-mobile-auction-card">'
         + '<div class="driver-card-top">'
-        + '<div><span class="driver-card-ref text-tabular">' + auctionEscape(item.booking_reference) + '</span><p class="driver-card-sub">Driver allotted</p></div>'
+        + '<div><div class="driver-card-id-row"><span class="driver-card-ref text-tabular">' + auctionEscape(item.booking_reference) + '</span>' + (itemCarType ? '<span class="driver-card-car-chip">' + auctionEscape(itemCarType) + '</span>' : '') + '</div><p class="driver-card-sub">Driver allotted</p></div>'
         + allottedBadge
         + '</div>'
         + '<div class="driver-card-route-block">'
@@ -6342,10 +6363,11 @@ window.openDriverAuctionSheet = function (auctionId) {
     if (el) el.textContent = text;
   };
 
+  const carTypeLabel = getAuctionCarTypeLabel(auction);
   setText('driver-sheet-booking-ref', auction.booking_reference || '');
   setText('driver-sheet-bids-left', `${remainingBids} bid${remainingBids === 1 ? '' : 's'} left`);
   setText('driver-sheet-title', `${auction.pickup_city || '—'} → ${auction.drop_city || '—'}`);
-  setText('driver-sheet-schedule', `${distText} • ${depText}`);
+  setText('driver-sheet-schedule', `${carTypeLabel ? carTypeLabel + ' • ' : ''}${distText} • ${depText}`);
   setText('driver-sheet-min-price', auctionMoney(minFloor));
   setText('driver-sheet-current-lead', hasLowest ? auctionMoney(auction.current_lowest) : 'No bids');
   setText('driver-sheet-max-price', auctionMoney(effectiveMax));
@@ -6748,6 +6770,7 @@ function openDriverAuctionDetails(auctionId) {
     : '';
   showDriverDetailsScreen('Auction ' + (a.booking_reference || ''), 'gavel', [
     { label: 'Route', value: (a.pickup_city || '—') + ' → ' + (a.drop_city || '—') },
+    { label: 'Car Type', value: getAuctionCarTypeLabel(a) || 'Any Cab' },
     { label: 'Trip Class', value: [a.service_type, a.trip_type].filter(Boolean).map(v => String(v).toUpperCase()).join(' • ') || 'Outstation Cab' },
     { label: 'Distance', value: a.distance_km ? a.distance_km + ' KM' : 'On request' },
     { label: 'Departure', value: a.departure_at ? auctionDateTime(a.departure_at) : 'TBD' },
@@ -9666,18 +9689,15 @@ function renderAdminBookingsTable(bookings) {
   handleBookingFilterChange();
 }
 
-// 1. ALLOT CHAUFFEUR MODAL
-let allotDriverSearchTimer = null;
-let allotDriverSearchController = null;
-
-function resetAllotDriverOptions(label) {
-  const select = document.getElementById('allot-driver-select');
-  if (!select) return;
-  select.replaceChildren(new Option(label, ''));
-}
+// 1. ALLOT CHAUFFEUR WORKFLOW & REUSABLE SEARCHABLE DRIVER PICKER
+const adminDriverPickerInstances = {};
+const adminAllotWorkflowStates = {};
 
 function allotDriverLabel(driver) {
-  return `#${driver.id} ${driver.name} — ${driver.vehicle_model} (${driver.vehicle_plate}) · ${driver.phone}${driver.driving_licence_number ? ` · DL: ${driver.driving_licence_number}` : ''} · ★${driver.rating}`;
+  const extraCars = Number(driver.vehicles_count || 0) > 1
+    ? ` (+${Number(driver.vehicles_count) - 1} more car${Number(driver.vehicles_count) - 1 === 1 ? '' : 's'})`
+    : '';
+  return `#${driver.id} ${driver.name} — ${driver.vehicle_model} (${driver.vehicle_plate})${extraCars} · ${driver.phone}${driver.driving_licence_number ? ` · DL: ${driver.driving_licence_number}` : ''} · ★${driver.rating}`;
 }
 
 function setAllotDriverOptionData(option, driver) {
@@ -9688,131 +9708,748 @@ function setAllotDriverOptionData(option, driver) {
   option.dataset.rating = driver.rating || '';
   option.dataset.category = driver.fleet_category || '';
   option.dataset.license = driver.driving_licence_number || '';
+  option.dataset.carsCount = String(driver.vehicles_count || 1);
+  option.dataset.registeredCars = JSON.stringify(Array.isArray(driver.registered_cars) ? driver.registered_cars : []);
 }
 
-window.openAllotDriverOptions = function () {
-  const input = document.getElementById('allot-driver-search');
-  const options = document.getElementById('allot-driver-options');
-  if (options) options.hidden = false;
-  if (input) input.setAttribute('aria-expanded', 'true');
-};
+function cleanPhoneForTel(phone) {
+  return String(phone || '').replace(/[^0-9+]/g, '');
+}
 
-window.closeAllotDriverOptions = function () {
-  const input = document.getElementById('allot-driver-search');
-  const options = document.getElementById('allot-driver-options');
-  if (options) options.hidden = true;
-  if (input) input.setAttribute('aria-expanded', 'false');
-};
+function driverMatchesRequestedCategoryClient(driver, targetCategory) {
+  const target = String(targetCategory || '').trim().toLowerCase();
+  if (!target || target === 'all') return true;
+  const cars = Array.isArray(driver.registered_cars) && driver.registered_cars.length
+    ? driver.registered_cars
+    : [{ fleet_category: driver.fleet_category, vehicle_model: driver.vehicle_model }];
 
-window.chooseAllotDriver = function (driver) {
-  const input = document.getElementById('allot-driver-search');
-  const select = document.getElementById('allot-driver-select');
-  if (!input || !select) return;
+  return cars.some(car => {
+    const cat = String(car.fleet_category || '').trim().toLowerCase();
+    const model = String(car.vehicle_model || '').trim().toLowerCase();
+    if (target === 'innova') return cat === 'innova' || (cat === 'suv' && model.includes('innova'));
+    if (target === 'tempo') return cat === 'tempo' || cat === 'sleeper_van' || model.includes('tempo') || model.includes('traveller') || model.includes('urbania');
+    if (target === 'sleeper_van') return cat === 'sleeper_van' || cat === 'tempo';
+    return cat === target;
+  });
+}
 
-  resetAllotDriverOptions('-- Choose Chauffeur --');
-  const option = new Option(allotDriverLabel(driver), String(driver.id));
-  setAllotDriverOptionData(option, driver);
-  select.add(option);
-  select.value = String(driver.id);
-  input.value = allotDriverLabel(driver);
-  window.closeAllotDriverOptions();
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-};
+function updateDriverPreviewCard(prefix, driverOrOption) {
+  const preview = document.getElementById(`${prefix}-driver-preview`);
+  if (!preview) return;
 
-window.searchAllotDrivers = function () {
-  const input = document.getElementById('allot-driver-search');
-  const status = document.getElementById('allot-driver-search-status');
-  const select = document.getElementById('allot-driver-select');
-  clearTimeout(allotDriverSearchTimer);
-  if (allotDriverSearchController) {
-    allotDriverSearchController.abort();
-    allotDriverSearchController = null;
+  if (!driverOrOption) {
+    preview.style.display = 'none';
+    return;
   }
-  resetAllotDriverOptions('Searching drivers...');
-  if (select) window.onAllotDriverSelectChange(select);
-  window.openAllotDriverOptions();
-  if (status) status.textContent = 'Searching drivers...';
 
-  allotDriverSearchTimer = setTimeout(() => {
-    window.loadAllotDriverOptions(input?.value || '');
-  }, 250);
-};
-
-window.loadAllotDriverOptions = async function (search = '', selectedDriverId = '') {
-  const select = document.getElementById('allot-driver-select');
-  const input = document.getElementById('allot-driver-search');
-  const options = document.getElementById('allot-driver-options');
-  const status = document.getElementById('allot-driver-search-status');
-  if (!select || !options) return;
-
-  clearTimeout(allotDriverSearchTimer);
-  allotDriverSearchTimer = null;
-  if (allotDriverSearchController) {
-    allotDriverSearchController.abort();
+  const isOption = driverOrOption instanceof HTMLOptionElement;
+  if (isOption && !driverOrOption.value) {
+    preview.style.display = 'none';
+    return;
   }
-  const controller = new AbortController();
-  allotDriverSearchController = controller;
-  resetAllotDriverOptions('Loading drivers...');
-  options.replaceChildren();
-  window.openAllotDriverOptions();
-  if (status) status.textContent = 'Loading drivers...';
 
-  const params = new URLSearchParams({ search: search.trim() });
-  if (selectedDriverId) params.set('selected_id', String(selectedDriverId));
+  const name = isOption ? (driverOrOption.dataset.name || driverOrOption.text.split('—')[0]?.trim() || '') : (driverOrOption.name || '');
+  const rating = isOption ? (driverOrOption.dataset.rating || '4.90') : (driverOrOption.rating || '4.90');
+  const vehicle = isOption ? (driverOrOption.dataset.vehicle || '') : (driverOrOption.vehicle_model || '');
+  const plate = isOption ? (driverOrOption.dataset.plate || '') : (driverOrOption.vehicle_plate || '');
+  const phone = isOption ? (driverOrOption.dataset.phone || '') : (driverOrOption.phone || '');
+  const category = isOption ? (driverOrOption.dataset.category || '') : (driverOrOption.fleet_category || '');
+  let registeredCars = [];
+  if (isOption) {
+    try {
+      registeredCars = JSON.parse(driverOrOption.dataset.registeredCars || '[]');
+    } catch (_) {
+      registeredCars = [];
+    }
+  } else if (Array.isArray(driverOrOption.registered_cars)) {
+    registeredCars = driverOrOption.registered_cars;
+  }
+  const carsCount = isOption ? Number(driverOrOption.dataset.carsCount || registeredCars.length || 1) : Number(driverOrOption.vehicles_count || registeredCars.length || 1);
 
-  try {
-    const response = await fetch(`/api/admin/drivers/search?${params.toString()}`, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt(`${prefix}-preview-name`, name);
+  setTxt(`${prefix}-preview-rating`, `★${rating}`);
+  setTxt(`${prefix}-preview-vehicle`, vehicle);
+  setTxt(`${prefix}-preview-plate`, plate);
+  setTxt(`${prefix}-preview-phone`, phone);
+
+  const phoneLink = document.getElementById(`${prefix}-preview-phone-link`);
+  if (phoneLink) {
+    const tel = cleanPhoneForTel(phone);
+    phoneLink.href = tel ? `tel:${tel}` : 'javascript:void(0)';
+  }
+
+  const catWrap = document.getElementById(`${prefix}-preview-category-wrap`);
+  const catBadge = document.getElementById(`${prefix}-preview-category`);
+  if (catWrap && catBadge) {
+    if (category) {
+      catBadge.textContent = String(category).toUpperCase();
+      catWrap.style.display = '';
+    } else {
+      catWrap.style.display = 'none';
+    }
+  }
+
+  const carsBadge = document.getElementById(`${prefix}-preview-cars-badge`);
+  if (carsBadge) {
+    if (carsCount > 1) {
+      carsBadge.textContent = `${carsCount} Cars Registered`;
+      carsBadge.style.display = '';
+    } else {
+      carsBadge.style.display = 'none';
+    }
+  }
+
+  const carsList = document.getElementById(`${prefix}-preview-cars-list`);
+  if (carsList) {
+    if (Array.isArray(registeredCars) && registeredCars.length > 1) {
+      carsList.innerHTML = registeredCars.map(car =>
+        `<span class="allot-car-chip">${escapeHtml(car.vehicle_model || '')} (${escapeHtml(car.vehicle_plate || '')}) · ${escapeHtml(String(car.fleet_category || '').toUpperCase())}</span>`
+      ).join('');
+      carsList.style.display = 'flex';
+    } else {
+      carsList.innerHTML = '';
+      carsList.style.display = 'none';
+    }
+  }
+
+  preview.style.display = 'block';
+}
+
+function createSearchableDriverPicker(config) {
+  const key = config.key;
+  if (adminDriverPickerInstances[key]) {
+    return adminDriverPickerInstances[key];
+  }
+
+  const input = document.getElementById(config.inputId);
+  const options = document.getElementById(config.optionsId);
+  const status = document.getElementById(config.statusId);
+  const select = document.getElementById(config.selectId);
+  const clearBtn = document.getElementById(config.clearBtnId);
+  const toggleBtn = document.getElementById(config.toggleBtnId);
+  const pickerWrap = input ? input.closest('.allot-driver-picker') : null;
+
+  if (!input || !options || !select) return null;
+
+  const state = {
+    timer: null,
+    controller: null,
+    selectedDriver: null,
+    selectedLabel: '',
+    activeIndex: -1,
+    optionButtons: [],
+    lastQuery: null,
+    lastCategory: null,
+    offset: 0,
+    totalMatching: 0,
+    hasMore: false,
+    limit: 15,
+  };
+
+  function resetSelect(label = config.emptyLabel || '-- Choose Chauffeur --') {
+    select.replaceChildren(new Option(label, ''));
+  }
+
+  function updateClearVisibility() {
+    if (!clearBtn) return;
+    const hasVal = Boolean(select.value || input.value.trim());
+    clearBtn.hidden = !hasVal;
+  }
+
+  function setStatus(text) {
+    if (status) status.textContent = text;
+  }
+
+  function closeOptions() {
+    options.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    state.activeIndex = -1;
+  }
+
+  function highlightOption(index) {
+    const btns = state.optionButtons;
+    if (!btns.length) {
+      state.activeIndex = -1;
+      input.removeAttribute('aria-activedescendant');
+      return;
+    }
+    const clamped = Math.max(0, Math.min(index, btns.length - 1));
+    btns.forEach((btn, idx) => {
+      btn.classList.toggle('is-active', idx === clamped);
+      btn.setAttribute('aria-selected', idx === clamped ? 'true' : (btn.classList.contains('is-selected') ? 'true' : 'false'));
     });
-    if (!response.ok) {
-      throw new Error(`Driver search failed with status ${response.status}`);
+    state.activeIndex = clamped;
+    const activeBtn = btns[clamped];
+    if (activeBtn) {
+      if (!activeBtn.id) activeBtn.id = `${key}-opt-${clamped}`;
+      input.setAttribute('aria-activedescendant', activeBtn.id);
+      activeBtn.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function chooseDriver(driver) {
+    state.selectedDriver = driver;
+    state.selectedLabel = allotDriverLabel(driver);
+
+    resetSelect(config.emptyLabel || '-- Choose Chauffeur --');
+    const option = new Option(state.selectedLabel, String(driver.id));
+    setAllotDriverOptionData(option, driver);
+    select.add(option);
+    select.value = String(driver.id);
+    input.value = state.selectedLabel;
+    updateClearVisibility();
+    closeOptions();
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    if (typeof config.onSelect === 'function') config.onSelect(driver);
+  }
+
+  function clearSelection(opts = {}) {
+    state.selectedDriver = null;
+    state.selectedLabel = '';
+    resetSelect(config.emptyLabel || '-- Choose Chauffeur --');
+    select.value = '';
+    if (!opts.preserveInput) input.value = '';
+    updateClearVisibility();
+    if (!opts.keepOpen) closeOptions();
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    if (typeof config.onClear === 'function') config.onClear();
+  }
+
+  function renderDriversList(drivers, meta, append = false) {
+    if (!append) {
+      options.replaceChildren();
+      state.optionButtons = [];
+      state.activeIndex = -1;
+    } else {
+      const prevMore = options.querySelector('.allot-driver-load-more');
+      if (prevMore) prevMore.remove();
     }
 
-    const data = await response.json();
-    if (!data.success || !Array.isArray(data.drivers)) {
-      throw new Error('Driver search returned an invalid response.');
+    if (!drivers.length && !append) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'allot-driver-empty-state';
+      const catLabel = meta.category && meta.category !== 'all' ? String(meta.category).toUpperCase() : '';
+      emptyEl.textContent = catLabel
+        ? `No verified drivers found with an approved ${catLabel} matching your search.`
+        : 'No drivers match your search.';
+      options.append(emptyEl);
+      return;
     }
 
-    resetAllotDriverOptions('-- Choose Chauffeur --');
-    options.replaceChildren();
-    data.drivers.forEach(driver => {
-      const option = new Option(allotDriverLabel(driver), String(driver.id));
-      setAllotDriverOptionData(option, driver);
-      select.add(option);
+    drivers.forEach((driver) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'allot-driver-option';
+      btn.setAttribute('role', 'option');
+      const isSelected = String(select.value) === String(driver.id);
+      if (isSelected) btn.classList.add('is-selected');
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
 
-      const result = document.createElement('button');
-      result.type = 'button';
-      result.className = 'allot-driver-option';
-      result.setAttribute('role', 'option');
-      result.textContent = allotDriverLabel(driver);
-      result.addEventListener('mousedown', event => event.preventDefault());
-      result.addEventListener('click', () => window.chooseAllotDriver(driver));
-      options.append(result);
+      const carsCount = Number(driver.vehicles_count || 1);
+      const otherCars = Array.isArray(driver.registered_cars)
+        ? driver.registered_cars.filter(c => String(c.vehicle_plate || '').toUpperCase() !== String(driver.vehicle_plate || '').toUpperCase())
+        : [];
+      const extraCarsText = otherCars.length
+        ? `Also has: ${otherCars.slice(0, 2).map(c => `${c.vehicle_model} (${c.vehicle_plate})`).join(', ')}${otherCars.length > 2 ? ` +${otherCars.length - 2} more` : ''}`
+        : '';
+
+      btn.innerHTML = `
+        <div class="allot-option-row-top">
+          <span class="allot-option-name">#${escapeHtml(String(driver.id))} ${escapeHtml(driver.name || '')}</span>
+          <span class="allot-option-badges">
+            ${carsCount > 1 ? `<span class="admin-badge badge-primary" style="font-size:9.5px; padding:1px 6px;">${carsCount} Cars</span>` : ''}
+            <span class="admin-badge ${driver.is_verified ? 'badge-success' : 'badge-warning'}" style="font-size:9.5px; padding:1px 6px;">★${escapeHtml(String(driver.rating ?? '4.90'))}</span>
+          </span>
+        </div>
+        <div class="allot-option-row-sub">
+          <strong>${escapeHtml(driver.vehicle_model || 'Cab')}</strong>
+          <span class="driver-plate-pill" style="font-size:10px;">${escapeHtml(driver.vehicle_plate || '')}</span>
+          <span class="admin-badge badge-secondary" style="font-size:9px; padding:1px 5px;">${escapeHtml(String(driver.fleet_category || '').toUpperCase())}</span>
+          <span>· ${escapeHtml(driver.phone || '')}</span>
+          ${driver.driving_licence_number ? `<span>· DL: ${escapeHtml(driver.driving_licence_number)}</span>` : ''}
+        </div>
+        ${extraCarsText ? `<div class="allot-option-cars-note">${escapeHtml(extraCarsText)}</div>` : ''}
+      `;
+
+      const idx = state.optionButtons.length;
+      btn.id = `${key}-opt-${idx}`;
+      btn.addEventListener('mousedown', ev => ev.preventDefault());
+      btn.addEventListener('click', () => chooseDriver(driver));
+      state.optionButtons.push(btn);
+      options.append(btn);
     });
 
-    if (selectedDriverId) {
-      select.value = String(selectedDriverId);
-      const selectedDriver = data.drivers.find(driver => String(driver.id) === String(selectedDriverId));
-      if (selectedDriver && input) {
-        input.value = allotDriverLabel(selectedDriver);
-        window.closeAllotDriverOptions();
+    if (meta.hasMore) {
+      const shownCount = state.optionButtons.length;
+      const remaining = Math.max(0, meta.totalMatching - shownCount);
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'allot-driver-load-more';
+      moreBtn.textContent = `Show ${Math.min(state.limit, remaining)} more drivers (${shownCount} of ${meta.totalMatching} shown)`;
+      moreBtn.addEventListener('mousedown', ev => ev.preventDefault());
+      moreBtn.addEventListener('click', () => {
+        fetchDrivers({
+          search: meta.query,
+          offset: shownCount,
+          append: true,
+        });
+      });
+      options.append(moreBtn);
+    }
+  }
+
+  async function fetchDrivers({ search = '', offset = 0, append = false, openAfter = true } = {}) {
+    clearTimeout(state.timer);
+    state.timer = null;
+    if (state.controller) {
+      state.controller.abort();
+    }
+    const controller = new AbortController();
+    state.controller = controller;
+
+    const category = typeof config.getCategory === 'function'
+      ? String(config.getCategory() || '').trim().toLowerCase()
+      : '';
+    const trimmedSearch = String(search || '').trim();
+
+    if (openAfter) {
+      options.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    }
+    if (!append) {
+      setStatus('Searching matching chauffeurs...');
+    }
+
+    const params = new URLSearchParams({
+      search: trimmedSearch,
+      limit: String(state.limit),
+      offset: String(offset),
+    });
+    if (category && category !== 'all') {
+      params.set('fleet_category', category);
+    }
+
+    try {
+      const response = await fetch(`/api/admin/drivers/search?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`Driver search failed with status ${response.status}`);
+      }
+      const data = await response.json();
+      if (!data.success || !Array.isArray(data.drivers)) {
+        throw new Error('Driver search returned an invalid response.');
+      }
+
+      state.lastQuery = trimmedSearch;
+      state.lastCategory = category;
+      state.offset = offset;
+      state.totalMatching = Number(data.total_matching ?? data.drivers.length);
+      state.hasMore = Boolean(data.has_more);
+
+      renderDriversList(data.drivers, {
+        query: trimmedSearch,
+        category,
+        totalMatching: state.totalMatching,
+        hasMore: state.hasMore,
+      }, append);
+
+      const shownTotal = state.optionButtons.length;
+      const catTag = category && category !== 'all' ? ` ${category.toUpperCase()}` : '';
+      if (shownTotal === 0) {
+        setStatus(`No matching${catTag} chauffeurs found.`);
+      } else {
+        setStatus(`Showing ${shownTotal} of ${state.totalMatching} unique${catTag} driver${state.totalMatching === 1 ? '' : 's'} — type to filter further.`);
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      console.error('Failed to search drivers:', error);
+      if (!append) options.replaceChildren();
+      closeOptions();
+      setStatus('Could not load drivers. Try again.');
+    }
+  }
+
+  function openAndBrowse(forceRefresh = false) {
+    const raw = input.value.trim();
+    const browseQuery = (state.selectedLabel && raw === state.selectedLabel) ? '' : raw;
+    const category = typeof config.getCategory === 'function'
+      ? String(config.getCategory() || '').trim().toLowerCase()
+      : '';
+
+    options.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+
+    if (forceRefresh || state.lastQuery !== browseQuery || state.lastCategory !== category || !state.optionButtons.length) {
+      fetchDrivers({ search: browseQuery, offset: 0, append: false, openAfter: true });
+    }
+  }
+
+  input.addEventListener('focus', () => {
+    openAndBrowse(false);
+  });
+
+  input.addEventListener('input', () => {
+    const val = input.value;
+    if (state.selectedDriver && val !== state.selectedLabel) {
+      clearSelection({ preserveInput: true, keepOpen: true });
+    }
+    updateClearVisibility();
+    clearTimeout(state.timer);
+    setStatus('Searching matching chauffeurs...');
+    state.timer = setTimeout(() => {
+      fetchDrivers({ search: val, offset: 0, append: false, openAfter: true });
+    }, 220);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (options.hidden) {
+        openAndBrowse(false);
+      } else {
+        highlightOption(state.activeIndex + 1);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!options.hidden) {
+        highlightOption(state.activeIndex - 1);
+      }
+    } else if (e.key === 'Enter') {
+      if (!options.hidden && state.activeIndex >= 0 && state.optionButtons[state.activeIndex]) {
+        e.preventDefault();
+        state.optionButtons[state.activeIndex].click();
+      }
+    } else if (e.key === 'Escape') {
+      if (!options.hidden) {
+        e.preventDefault();
+        closeOptions();
       }
     }
-    if (status) {
-      status.textContent = data.drivers.length
-        ? `${data.drivers.length} driver${data.drivers.length === 1 ? '' : 's'} shown${search.trim() ? '.' : ' — search to find other drivers.'}`
-        : 'No drivers match your search.';
-    }
-    window.onAllotDriverSelectChange(select);
-  } catch (error) {
-    if (error.name === 'AbortError') return;
-    console.error('Failed to search drivers:', error);
-    resetAllotDriverOptions('-- Drivers unavailable --');
-    options.replaceChildren();
-    window.closeAllotDriverOptions();
-    if (status) status.textContent = 'Could not load drivers. Try another search.';
+  });
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (options.hidden) {
+        input.focus();
+        openAndBrowse(true);
+      } else {
+        closeOptions();
+      }
+    });
   }
+
+  if (clearBtn) {
+    clearBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      clearSelection();
+      input.focus();
+    });
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (pickerWrap && !pickerWrap.contains(e.target)) {
+      closeOptions();
+    }
+  });
+
+  const api = {
+    setSelectedDriver: chooseDriver,
+    clearSelection,
+    closeOptions,
+    openAndBrowse,
+    getSelectedDriver: () => state.selectedDriver,
+    invalidateCache: () => {
+      state.lastQuery = null;
+      state.lastCategory = null;
+      state.optionButtons = [];
+    },
+    setStatus,
+    updateClearVisibility,
+  };
+
+  adminDriverPickerInstances[key] = api;
+  return api;
+}
+
+window.initAdminAllotmentWorkflow = function (prefix, options = {}) {
+  const root = document.getElementById(`${prefix}-allotment-root`);
+  if (!root) return null;
+
+  const carFilter = document.getElementById(`${prefix}-car-filter`);
+  const requestedBadge = document.getElementById(`${prefix}-requested-car-badge`);
+  const callBtn = document.getElementById(`${prefix}-call-customer-btn`);
+  const unlockBtn = document.getElementById(`${prefix}-unlock-car-btn`);
+  const relockBtn = document.getElementById(`${prefix}-relock-car-btn`);
+  const filterHint = document.getElementById(`${prefix}-car-filter-hint`);
+  const permGate = document.getElementById(`${prefix}-permission-gate`);
+  const permOrigCar = document.getElementById(`${prefix}-permission-orig-car`);
+  const permCustLabel = document.getElementById(`${prefix}-permission-customer-label`);
+  const permCustPhone = document.getElementById(`${prefix}-permission-customer-phone`);
+  const permCallBtn = document.getElementById(`${prefix}-permission-call-btn`);
+  const permCallPhone = document.getElementById(`${prefix}-permission-call-phone`);
+  const callStatusPill = document.getElementById(`${prefix}-call-status-pill`);
+  const permCheckbox = document.getElementById(`${prefix}-permission-checkbox`);
+  const permNote = document.getElementById(`${prefix}-permission-note`);
+  const selectId = options.selectId || `${prefix}-driver-select`;
+  const selectElem = document.getElementById(selectId);
+
+  let state = adminAllotWorkflowStates[prefix];
+  if (!state) {
+    state = {
+      requestedCar: '',
+      customerName: '',
+      customerPhone: '',
+      permissionConfirmed: false,
+      calledCustomer: false,
+      picker: null,
+      bound: false,
+    };
+    adminAllotWorkflowStates[prefix] = state;
+  }
+
+  function ensureCarFilterHasOption(catKey) {
+    if (!carFilter || !catKey || catKey === 'all') return;
+    const exists = Array.from(carFilter.options).some(opt => opt.value.toLowerCase() === catKey.toLowerCase());
+    if (!exists) {
+      carFilter.add(new Option(`${catKey.toUpperCase()} (${catKey.toUpperCase()})`, catKey.toLowerCase()));
+    }
+  }
+
+  function syncUi() {
+    const req = state.requestedCar;
+    const hasLockedCar = req !== '';
+    const unlocked = !hasLockedCar || state.permissionConfirmed;
+
+    if (requestedBadge) {
+      requestedBadge.textContent = hasLockedCar
+        ? `User Selected: ${req.toUpperCase()}`
+        : 'Any Car (Not Specified)';
+      requestedBadge.className = `admin-badge ${hasLockedCar ? 'badge-primary' : 'badge-secondary'} allot-requested-car-badge`;
+    }
+
+    const cleanTel = cleanPhoneForTel(state.customerPhone);
+    [callBtn, permCallBtn].forEach(btn => {
+      if (!btn) return;
+      btn.href = cleanTel ? `tel:${cleanTel}` : 'javascript:void(0)';
+      btn.dataset.customerTel = cleanTel;
+      if (cleanTel) {
+        btn.removeAttribute('aria-disabled');
+      } else {
+        btn.setAttribute('aria-disabled', 'true');
+      }
+    });
+
+    if (permOrigCar) permOrigCar.textContent = req ? req.toUpperCase() : 'CAB';
+    if (permCustLabel) permCustLabel.textContent = state.customerName || 'the customer';
+    if (permCustPhone) permCustPhone.textContent = state.customerPhone ? `(${state.customerPhone})` : '';
+    if (permCallPhone) permCallPhone.textContent = state.customerPhone || 'No phone';
+
+    if (callStatusPill) {
+      callStatusPill.textContent = state.calledCustomer ? 'Called ✓' : 'Not called yet';
+      callStatusPill.classList.toggle('is-called', state.calledCustomer);
+    }
+
+    if (carFilter) {
+      carFilter.disabled = !unlocked;
+    }
+
+    if (unlockBtn) {
+      unlockBtn.style.display = (hasLockedCar && !state.permissionConfirmed) ? 'inline-flex' : 'none';
+    }
+    if (relockBtn) {
+      relockBtn.style.display = (hasLockedCar && state.permissionConfirmed) ? 'inline-flex' : 'none';
+    }
+
+    if (filterHint) {
+      const currentFilter = (carFilter?.value || 'all').toLowerCase();
+      if (!hasLockedCar) {
+        filterHint.innerHTML = 'No car category was locked by the customer — searching across all car categories.';
+      } else if (state.permissionConfirmed) {
+        filterHint.innerHTML = `Customer permission confirmed — car filter unlocked (${currentFilter === 'all' ? 'All Categories' : currentFilter.toUpperCase()}).`;
+      } else {
+        filterHint.innerHTML = `Filtered to customer's selected <strong>${escapeHtml(req.toUpperCase())}</strong>. To allot another car, call the customer for permission.`;
+      }
+    }
+  }
+
+  function applyBookingContext(ctx) {
+    state.requestedCar = String(ctx.requestedCar || '').trim().toLowerCase();
+    if (state.requestedCar === 'all' || state.requestedCar === 'admin assigned') state.requestedCar = '';
+    state.customerName = String(ctx.customerName || '').trim();
+    state.customerPhone = String(ctx.customerPhone || '').trim();
+    state.permissionConfirmed = false;
+    state.calledCustomer = false;
+
+    if (permCheckbox) permCheckbox.checked = false;
+    if (permNote) permNote.value = '';
+    if (permGate) permGate.hidden = true;
+
+    if (carFilter) {
+      if (state.requestedCar) {
+        ensureCarFilterHasOption(state.requestedCar);
+        carFilter.value = state.requestedCar;
+      } else {
+        carFilter.value = 'all';
+      }
+    }
+
+    if (state.picker) {
+      state.picker.invalidateCache();
+      state.picker.closeOptions();
+      if (ctx.assignedDriver && ctx.assignedDriver.id) {
+        state.picker.setSelectedDriver(ctx.assignedDriver);
+      } else {
+        state.picker.clearSelection();
+      }
+      const catText = state.requestedCar ? ` ${state.requestedCar.toUpperCase()}` : '';
+      state.picker.setStatus(`Type or click dropdown arrow to search matching${catText} drivers.`);
+    }
+
+    syncUi();
+  }
+
+  if (!state.picker) {
+    state.picker = createSearchableDriverPicker({
+      key: `${prefix}-workflow`,
+      inputId: `${prefix}-driver-search`,
+      optionsId: `${prefix}-driver-options`,
+      statusId: `${prefix}-driver-search-status`,
+      selectId,
+      clearBtnId: `${prefix}-driver-clear-btn`,
+      toggleBtnId: `${prefix}-driver-toggle-btn`,
+      emptyLabel: options.allowUnassign ? '-- None / Unassigned --' : '-- Choose Chauffeur --',
+      getCategory: () => (carFilter?.value || state.requestedCar || 'all'),
+      onSelect: (driver) => {
+        updateDriverPreviewCard(prefix, driver);
+      },
+      onClear: () => {
+        updateDriverPreviewCard(prefix, null);
+      },
+    });
+  }
+
+  if (!state.bound) {
+    state.bound = true;
+
+    const markCalled = (e) => {
+      if (!cleanPhoneForTel(state.customerPhone)) {
+        e.preventDefault();
+        showToast('Customer phone number is missing on this booking.', 'warning');
+        return;
+      }
+      state.calledCustomer = true;
+      syncUi();
+    };
+    if (callBtn) callBtn.addEventListener('click', markCalled);
+    if (permCallBtn) permCallBtn.addEventListener('click', markCalled);
+
+    if (unlockBtn) {
+      unlockBtn.addEventListener('click', () => {
+        if (permGate) {
+          permGate.hidden = false;
+          (permCallBtn || permCheckbox)?.focus();
+        }
+      });
+    }
+
+    if (relockBtn) {
+      relockBtn.addEventListener('click', () => {
+        state.permissionConfirmed = false;
+        if (permCheckbox) permCheckbox.checked = false;
+        if (permNote) permNote.value = '';
+        if (permGate) permGate.hidden = true;
+        if (carFilter && state.requestedCar) {
+          carFilter.value = state.requestedCar;
+        }
+        if (state.picker) {
+          state.picker.invalidateCache();
+          const currentDriver = state.picker.getSelectedDriver();
+          if (currentDriver && state.requestedCar && !driverMatchesRequestedCategoryClient(currentDriver, state.requestedCar)) {
+            state.picker.clearSelection();
+          }
+          state.picker.closeOptions();
+        }
+        syncUi();
+      });
+    }
+
+    if (permCheckbox) {
+      permCheckbox.addEventListener('change', () => {
+        state.permissionConfirmed = Boolean(permCheckbox.checked);
+        if (!state.permissionConfirmed && carFilter && state.requestedCar) {
+          carFilter.value = state.requestedCar;
+        }
+        if (state.picker) state.picker.invalidateCache();
+        syncUi();
+      });
+    }
+
+    if (carFilter) {
+      carFilter.addEventListener('change', () => {
+        const chosenCat = String(carFilter.value || 'all').toLowerCase();
+        if (state.picker) {
+          state.picker.invalidateCache();
+          const currentDriver = state.picker.getSelectedDriver();
+          if (currentDriver && chosenCat !== 'all' && !driverMatchesRequestedCategoryClient(currentDriver, chosenCat)) {
+            state.picker.clearSelection();
+            state.picker.setStatus(`Filter changed to ${chosenCat.toUpperCase()} — search to pick a matching driver.`);
+          }
+          state.picker.closeOptions();
+        }
+        syncUi();
+      });
+    }
+
+    if (selectElem) {
+      selectElem.addEventListener('change', () => {
+        window.onAllotDriverSelectChange(selectElem, prefix);
+      });
+    }
+  }
+
+  applyBookingContext(options);
+
+  return {
+    applyBookingContext,
+    openPermissionGate: () => {
+      if (permGate) {
+        permGate.hidden = false;
+        (permCallBtn || permCheckbox)?.focus();
+      }
+    },
+    getPicker: () => state.picker,
+  };
+};
+
+window.getAllotWorkflowSubmissionMeta = function (prefix = 'allot') {
+  const state = adminAllotWorkflowStates[prefix];
+  const carFilter = document.getElementById(`${prefix}-car-filter`);
+  const permNote = document.getElementById(`${prefix}-permission-note`);
+  const permCheckbox = document.getElementById(`${prefix}-permission-checkbox`);
+
+  if (!state) {
+    return {};
+  }
+
+  const req = String(state.requestedCar || '').trim().toLowerCase();
+  const permissionConfirmed = Boolean(state.permissionConfirmed || permCheckbox?.checked);
+
+  return {
+    enforce_car_filter: Boolean(req && !permissionConfirmed),
+    car_category_override: Boolean(req && permissionConfirmed),
+    customer_permission_confirmed: permissionConfirmed,
+    selected_car_category: carFilter?.value || req || '',
+    permission_note: permNote?.value?.trim() || '',
+  };
 };
 
 window.openAllotDriverModal = async function (bookingId) {
@@ -9835,21 +10472,31 @@ window.openAllotDriverModal = async function (bookingId) {
         : 'Not scheduled';
     }
 
-    const select = document.getElementById('allot-driver-select');
-    if (select) {
-      select.value = '';
-      resetAllotDriverOptions('Loading drivers...');
-      window.onAllotDriverSelectChange(select);
-    }
+    const assignedDriver = b.driver_allotment_summary || (b.driver ? {
+      id: b.driver.id,
+      name: b.driver.name,
+      phone: b.driver.phone,
+      vehicle_model: b.driver.vehicle_model,
+      vehicle_plate: b.driver.vehicle_plate,
+      fleet_category: b.driver.fleet_category,
+      rating: b.driver.rating,
+      driving_licence_number: b.driver.driving_licence_number,
+      vehicles_count: 1,
+      registered_cars: [],
+    } : null);
 
-    const searchInput = document.getElementById('allot-driver-search');
-    if (searchInput) searchInput.value = '';
-    const driverOptions = document.getElementById('allot-driver-options');
-    if (driverOptions) driverOptions.replaceChildren();
+    window.initAdminAllotmentWorkflow('allot', {
+      selectId: 'allot-driver-select',
+      requestedCar: b.service_type === 'cab' ? cabType.toLowerCase() : '',
+      customerName: b.customer_name || '',
+      customerPhone: b.customer_phone || '',
+      assignedDriver,
+      allowUnassign: false,
+    });
+
     const modal = document.getElementById('admin-allot-driver-modal');
     if (modal) {
       modal.classList.add('active');
-      window.loadAllotDriverOptions('', b.assigned_driver_id || '');
     }
   } catch (err) {
     console.error('Failed to open allot driver modal:', err);
@@ -9857,22 +10504,10 @@ window.openAllotDriverModal = async function (bookingId) {
   }
 };
 
-window.onAllotDriverSelectChange = function (selectElem) {
-  const preview = document.getElementById('allot-driver-preview');
-  if (!preview) return;
-
+window.onAllotDriverSelectChange = function (selectElem, prefix = 'allot') {
+  if (!selectElem) return;
   const selectedOpt = selectElem.options[selectElem.selectedIndex];
-  if (!selectedOpt || !selectedOpt.value) {
-    preview.style.display = 'none';
-    return;
-  }
-
-  document.getElementById('allot-preview-name').textContent = selectedOpt.dataset.name || selectedOpt.text.split('—')[0]?.trim() || '';
-  document.getElementById('allot-preview-rating').textContent = `★${selectedOpt.dataset.rating || '4.90'}`;
-  document.getElementById('allot-preview-vehicle').textContent = selectedOpt.dataset.vehicle || '';
-  document.getElementById('allot-preview-plate').textContent = selectedOpt.dataset.plate || '';
-  document.getElementById('allot-preview-phone').textContent = selectedOpt.dataset.phone || '';
-  preview.style.display = 'block';
+  updateDriverPreviewCard(prefix, selectedOpt);
 };
 
 window.submitAllotDriver = async function (e) {
@@ -9883,11 +10518,12 @@ window.submitAllotDriver = async function (e) {
   if (!driverId) {
     showToast('Search and select a chauffeur before saving.', 'warning');
     document.getElementById('allot-driver-search')?.focus();
-    window.openAllotDriverOptions();
+    adminDriverPickerInstances['allot-workflow']?.openAndBrowse(false);
     return;
   }
 
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+  const workflowMeta = window.getAllotWorkflowSubmissionMeta('allot');
 
   try {
     const res = await fetch(`/api/admin/bookings/${bookingId}/allot-driver`, {
@@ -9897,15 +10533,23 @@ window.submitAllotDriver = async function (e) {
         'Accept': 'application/json',
         'X-CSRF-TOKEN': csrfToken
       },
-      body: JSON.stringify({ driver_id: driverId, status: status })
+      body: JSON.stringify({
+        driver_id: driverId,
+        status: status,
+        ...workflowMeta,
+      })
     });
 
     const data = await res.json();
-    if (data.success && data.booking) {
+    if (res.ok && data.success && data.booking) {
       showToast(data.message || 'Driver allotted successfully!', 'success');
       closeModal('admin-allot-driver-modal');
       reloadAdminBookings();
     } else {
+      if (data.requires_customer_permission) {
+        const permGate = document.getElementById('allot-permission-gate');
+        if (permGate) permGate.hidden = false;
+      }
       showToast(data.message || 'Failed to allot driver.', 'warning');
     }
   } catch (err) {
@@ -10286,12 +10930,58 @@ window.openEditBookingFromView = function () {
   }
 };
 
+window.initAddBookingDriverPicker = function () {
+  const matchCheckbox = document.getElementById('add-driver-match-cab');
+  const cabSelect = document.getElementById('add-cab-type');
+  const picker = createSearchableDriverPicker({
+    key: 'add-booking',
+    inputId: 'add-driver-search',
+    optionsId: 'add-driver-options',
+    statusId: 'add-driver-search-status',
+    selectId: 'add-driver-id',
+    clearBtnId: 'add-driver-clear-btn',
+    toggleBtnId: 'add-driver-toggle-btn',
+    emptyLabel: '-- Allot Later / Unassigned --',
+    getCategory: () => {
+      if (matchCheckbox && !matchCheckbox.checked) return 'all';
+      return cabSelect?.value || 'all';
+    },
+  });
+
+  if (picker && !picker._addBound) {
+    picker._addBound = true;
+    if (matchCheckbox) {
+      matchCheckbox.addEventListener('change', () => {
+        picker.invalidateCache();
+        picker.closeOptions();
+      });
+    }
+    if (cabSelect) {
+      cabSelect.addEventListener('change', () => {
+        picker.invalidateCache();
+        const currentDriver = picker.getSelectedDriver();
+        const cat = String(cabSelect.value || '').toLowerCase();
+        if (currentDriver && matchCheckbox?.checked && cat && !driverMatchesRequestedCategoryClient(currentDriver, cat)) {
+          picker.clearSelection();
+        }
+        picker.closeOptions();
+      });
+    }
+  }
+  return picker;
+};
+
 // 4. ADD MANUAL BOOKING MODAL
 window.openAddBookingModal = function () {
   const form = document.getElementById('admin-add-booking-form');
   if (form) form.reset();
   autoSuggestAddFares();
   recalcAddTotalFare();
+  const picker = window.initAddBookingDriverPicker();
+  if (picker) {
+    picker.clearSelection();
+    picker.invalidateCache();
+  }
   const modal = document.getElementById('admin-add-booking-modal');
   if (modal) modal.classList.add('active');
 };
@@ -10496,10 +11186,17 @@ function applyInvoiceTemplateToDom(inv) {
 
 window.openInvoiceModal = async function (bookingId) {
   window.currentViewingBookingId = bookingId;
+  const isDriverOnly = window.CURRENT_USER && window.CURRENT_USER.role === 'driver';
+  const endpoint = isDriverOnly
+    ? `/api/driver/trips/${bookingId}/invoice`
+    : `/api/admin/bookings/${bookingId}/invoice`;
   try {
-    const res = await fetch(`/api/admin/bookings/${bookingId}/invoice`);
-    const data = await res.json();
-    if (!data.success || !data.invoice) return;
+    const res = await fetch(endpoint, { headers: { Accept: 'application/json' } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !data.invoice) {
+      showToast(data.message || 'Could not load trip invoice.', 'warning');
+      return;
+    }
 
     const inv = data.invoice;
     applyInvoiceTemplateToDom(inv);
@@ -10800,6 +11497,74 @@ window.openDriverTripScreen = function (dt) {
   if (otpCard) otpCard.style.display = (!isStarted && !isCompleted) ? 'block' : 'none';
   if (activeCard) activeCard.style.display = isStarted ? 'block' : 'none';
   if (completedCard) completedCard.style.display = isCompleted ? 'block' : 'none';
+
+  const breakdownEl = document.getElementById('dispatch-completed-fare-breakdown');
+  if (breakdownEl) {
+    if (isCompleted) {
+      const baseFare = Number(dt.base_fare || 0);
+      const tollFare = Number(dt.toll_fare || 0);
+      const extraKmFare = Number(dt.extra_km_fare || 0);
+      const routeAddlFare = Number(dt.route_additional_fare || 0);
+      const priceFieldsFare = Number(dt.custom_price_fields_fare || 0);
+      const addonFare = Number(dt.addon_fare || 0);
+      const discountFare = Number(dt.discount_fare || 0);
+      const bookedKm = Number(dt.booked_distance_km || 0);
+      const actualKm = Number(dt.actual_distance_km || 0);
+      const extraKm = Number(dt.extra_km || 0);
+      const rows = [
+        { label: 'Base Fare', val: `₹${baseFare.toLocaleString('en-IN')}` },
+        { label: 'Toll & Highway', val: `₹${tollFare.toLocaleString('en-IN')}` },
+      ];
+      if (extraKmFare > 0 || actualKm > 0) {
+        const kmSub = actualKm > 0 && bookedKm > 0
+          ? ` (${actualKm} km vs ${bookedKm} km booked${extraKm > 0 ? `, +${extraKm} km` : ''})`
+          : '';
+        rows.push({ label: `Extra KM Fare${kmSub}`, val: `₹${extraKmFare.toLocaleString('en-IN')}` });
+      }
+      if (routeAddlFare > 0) {
+        rows.push({ label: 'Route Additional', val: `₹${routeAddlFare.toLocaleString('en-IN')}` });
+      }
+      if (priceFieldsFare > 0) {
+        rows.push({ label: 'Additional Charges', val: `₹${priceFieldsFare.toLocaleString('en-IN')}` });
+      }
+      if (addonFare > 0) {
+        rows.push({ label: 'Add-ons', val: `₹${addonFare.toLocaleString('en-IN')}` });
+      }
+      if (discountFare > 0) {
+        rows.push({ label: 'Coupon / Discount', val: `-₹${discountFare.toLocaleString('en-IN')}` });
+      }
+      rows.push({ label: 'Total Customer Fare', val: `₹${totalFare.toLocaleString('en-IN')}`, bold: true });
+      rows.push({
+        label: dt.assigned_bid?.bid_amount != null || dt.driver_payout_amount != null
+          ? 'Your Winning Bid Payout'
+          : 'Your Standard Payout (90%)',
+        val: `₹${payout.toLocaleString('en-IN')}`,
+        accent: '#15803d',
+      });
+      if (collected > 0) {
+        rows.push({ label: 'Collected from Customer', val: `₹${Math.round(collected).toLocaleString('en-IN')}` });
+      }
+      if (platformPaid > 0) {
+        rows.push({ label: 'Paid Online to Platform', val: `₹${Math.round(platformPaid).toLocaleString('en-IN')}` });
+      }
+
+      breakdownEl.innerHTML = `
+        <div style="font-size:11px; font-weight:800; color:#15803d; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px;">Itemized Fare &amp; Settlement Breakdown</div>
+        <div style="display:grid; gap:6px; font-size:12.5px;">
+          ${rows.map(r => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; ${r.bold ? 'border-top:1px solid #dcfce7; padding-top:6px; margin-top:2px; font-weight:800; color:#0f172a;' : 'color:#334155;'}">
+              <span>${escapeHtml(r.label)}</span>
+              <strong class="text-tabular" style="${r.accent ? `color:${r.accent};` : ''}">${escapeHtml(r.val)}</strong>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      breakdownEl.style.display = 'block';
+    } else {
+      breakdownEl.innerHTML = '';
+      breakdownEl.style.display = 'none';
+    }
+  }
 
   const otpInput = document.getElementById('driver-dispatch-otp-input');
   if (otpInput) {
@@ -11853,12 +12618,16 @@ window.handleAdminFleetFilterChange = function () {
 
   rows.forEach(row => {
     const searchData = row.dataset.search || '';
-    const rowCat = (row.dataset.category || '').toLowerCase();
+    const rowCats = (row.dataset.categories || row.dataset.category || '')
+      .toLowerCase()
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
 
     const matchQuery = !rawQuery
       || searchData.includes(rawQuery)
       || (compactQuery !== '' && searchData.includes(compactQuery));
-    const matchCat = (catFilter === 'all') || (rowCat === catFilter);
+    const matchCat = (catFilter === 'all') || rowCats.includes(catFilter);
 
     if (matchQuery && matchCat) {
       row.style.display = '';
@@ -17291,12 +18060,21 @@ window.openBiddingDetail = async function (sessionId) {
     }
 
     const reassignWrap = document.getElementById('bidding-detail-reassign-wrap');
-    const reassignSelect = document.getElementById('bidding-detail-reassign-driver');
     if (reassignWrap) {
       reassignWrap.style.display = session.status === 'awarded' ? 'block' : 'none';
     }
-    if (reassignSelect && booking.assigned_driver_id) {
-      reassignSelect.value = String(booking.assigned_driver_id);
+    if (session.status === 'awarded' && typeof window.initAdminAllotmentWorkflow === 'function') {
+      const requestedCar = booking.service_type === 'cab'
+        ? String(booking.cab_type || '').trim().toLowerCase()
+        : '';
+      window.initAdminAllotmentWorkflow('bidding-reassign', {
+        selectId: 'bidding-detail-reassign-driver',
+        requestedCar,
+        customerName: booking.customer_name || '',
+        customerPhone: booking.customer_phone || '',
+        assignedDriver: booking.driver || null,
+        allowUnassign: false,
+      });
     }
 
     const modal = document.getElementById('admin-bidding-detail-modal');
@@ -17312,9 +18090,15 @@ window.reassignAllottedDriverFromBidding = async function () {
   if (!detail || !detail.booking) return;
 
   const driverId = document.getElementById('bidding-detail-reassign-driver')?.value;
-  if (!driverId) return;
+  if (!driverId) {
+    biddingShowError('bidding-detail-error', 'Search and select a chauffeur first.');
+    return;
+  }
 
   biddingShowError('bidding-detail-error', '');
+  const workflowMeta = typeof window.getAllotWorkflowSubmissionMeta === 'function'
+    ? window.getAllotWorkflowSubmissionMeta('bidding-reassign')
+    : {};
 
   try {
     const res = await fetch(`/api/admin/bookings/${detail.booking.id}/allot-driver`, {
@@ -17324,10 +18108,17 @@ window.reassignAllottedDriverFromBidding = async function () {
         'Accept': 'application/json',
         'X-CSRF-TOKEN': getAdminCsrfToken(),
       },
-      body: JSON.stringify({ driver_id: Number(driverId) }),
+      body: JSON.stringify({
+        driver_id: Number(driverId),
+        ...workflowMeta,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
+      if (data.requires_customer_permission) {
+        const permGate = document.getElementById('bidding-reassign-permission-gate');
+        if (permGate) permGate.hidden = false;
+      }
       biddingShowError('bidding-detail-error', data.message || 'Could not change allotted driver.');
       return;
     }

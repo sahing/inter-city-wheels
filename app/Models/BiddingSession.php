@@ -166,6 +166,7 @@ class BiddingSession extends Model
             'booking_reference' => (string) $this->booking->booking_reference,
             'service_type' => (string) $this->booking->service_type,
             'trip_type' => (string) $this->booking->trip_type,
+            'cab_type' => $this->booking->cab_type,
             'pickup_city' => $this->pickup_city,
             'drop_city' => $this->drop_city,
             'distance_km' => $this->distance_km,
@@ -242,6 +243,7 @@ class BiddingSession extends Model
                 'status' => $booking->status,
                 'service_type' => $booking->service_type,
                 'trip_type' => $booking->trip_type,
+                'cab_type' => $booking->cab_type,
                 'route_summary' => $booking->route_summary,
                 'pickup_location' => $booking->pickup_location,
                 'drop_location' => $booking->drop_location,
@@ -251,6 +253,10 @@ class BiddingSession extends Model
                 'customer_email' => $booking->customer_email,
                 'total_amount' => (float) $booking->total_amount,
                 'assigned_driver_id' => $booking->assigned_driver_id,
+                'driver' => $booking->driver ? \App\Support\DriverDirectoryHelper::formatDriverForAllotment(
+                    $booking->driver,
+                    \App\Support\DriverDirectoryHelper::normalizeCategory($booking->cab_type)
+                ) : null,
                 'driver_payout_amount' => $booking->driver_payout_amount === null
                     ? null
                     : (float) $booking->driver_payout_amount,

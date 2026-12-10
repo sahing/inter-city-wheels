@@ -168,6 +168,9 @@ class BiddingController extends Controller
                 return [
                     'id' => $session->id,
                     'booking_reference' => (string) ($booking?->booking_reference ?? ''),
+                    'service_type' => (string) ($booking?->service_type ?? 'cab'),
+                    'trip_type' => (string) ($booking?->trip_type ?? 'oneway'),
+                    'cab_type' => $booking?->cab_type,
                     'pickup_city' => $session->pickup_city,
                     'drop_city' => $session->drop_city,
                     'distance_km' => $session->distance_km,

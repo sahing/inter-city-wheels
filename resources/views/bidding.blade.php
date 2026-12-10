@@ -70,6 +70,9 @@
                 <div>
                     <div class="auction-meta-badges">
                         <span class="admin-badge badge-primary" style="font-family:monospace;">{{ $payload['booking_reference'] }}</span>
+                        @if(!empty($payload['cab_type']))
+                            <span class="admin-badge badge-gold">{{ strtoupper($payload['cab_type']) }}</span>
+                        @endif
                         <span class="admin-badge {{ $statusBadge[0] }}">{{ $statusBadge[1] }}</span>
                         @if($payload['you_are_lowest'] && $payload['is_open'])
                             <span class="admin-badge badge-success">You Hold Lowest Bid</span>
@@ -79,7 +82,7 @@
                         {{ $payload['pickup_city'] }} &rarr; {{ $payload['drop_city'] }}
                     </h1>
                     <p class="driver-panel-card-subtitle">
-                        {{ strtoupper($payload['service_type']) }} &bull; {{ ucfirst($payload['trip_type']) }}
+                        {{ strtoupper($payload['service_type']) }}@if(!empty($payload['cab_type'])) ({{ strtoupper($payload['cab_type']) }})@endif &bull; {{ ucfirst($payload['trip_type']) }}
                         @if($payload['distance_km'] !== null) &bull; {{ $payload['distance_km'] }} km @endif
                         @if($payload['departure_at'] ?? null) &bull; Pickup {{ \Illuminate\Support\Carbon::parse($payload['departure_at'])->format('d M Y, h:i A') }} @endif
                     </p>

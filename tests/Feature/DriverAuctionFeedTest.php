@@ -362,8 +362,14 @@ class DriverAuctionFeedTest extends TestCase
 
         $auction = $feed->json('auctions.0');
         $this->assertSame($booking->booking_reference, $auction['booking_reference']);
+        $this->assertSame('SUV', $auction['cab_type']);
         $this->assertNull($auction['closes_at']);
         $this->assertTrue($auction['is_open']);
+
+        // Public bidding page displays the car type as well.
+        $this->get("/bid/{$auction['token']}")
+            ->assertStatus(200)
+            ->assertSee('SUV');
 
         // Allotting a driver marks the auction as Allotted (awarded) and closes it.
         $this->actingAs($this->admin)
@@ -376,13 +382,14 @@ class DriverAuctionFeedTest extends TestCase
         $session = BiddingSession::where('booking_id', $booking->id)->firstOrFail();
         $this->assertSame(BiddingSession::STATUS_AWARDED, $session->status);
 
-        // No longer in open auctions; appears in recent_allotted with status = allotted.
+        // No longer in open auctions; appears in recent_allotted with status = allotted and cab_type preserved.
         $afterAllot = $this->actingAs($this->driverUser)
             ->getJson('/api/driver/auctions')
             ->assertStatus(200)
             ->assertJsonPath('count', 0);
 
         $this->assertSame($booking->booking_reference, $afterAllot->json('recent_allotted.0.booking_reference'));
+        $this->assertSame('SUV', $afterAllot->json('recent_allotted.0.cab_type'));
         $this->assertSame('allotted', $afterAllot->json('recent_allotted.0.status'));
         $this->assertTrue($afterAllot->json('recent_allotted.0.allotted_to_you'));
 

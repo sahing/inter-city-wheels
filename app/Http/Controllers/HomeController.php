@@ -35,7 +35,13 @@ class HomeController extends Controller
         $allCoupons = Coupon::orderByDesc('is_active')->orderByDesc('id')->get();
         $recentBookings = Booking::with('driver')->latest()->get();
         $dispatchBookings = Booking::with('driver')->dispatchOrder()->get();
-        $allDrivers = Driver::all();
+        $allDrivers = \App\Support\DriverDirectoryHelper::deduplicateDrivers(
+            Driver::with(['vehicles' => static function ($vq): void {
+                $vq->where('status', 'Approved')
+                    ->where('is_active', true)
+                    ->orderByDesc('id');
+            }])->orderBy('name')->get()
+        );
         $allUsers = \App\Models\User::latest()->get();
         $currentUser = auth()->user();
 

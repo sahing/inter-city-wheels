@@ -17,7 +17,9 @@ use App\Services\BookingWorkflow;
 use App\Services\FareCalculatorService;
 use App\Services\NotificationService;
 use App\Services\ReferralService;
+use App\Support\DriverDirectoryHelper;
 use App\Support\IndianPhone;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -247,7 +249,9 @@ class BookingAdminController extends Controller
     public function editPage($id)
     {
         $booking = Booking::with([
-            'driver',
+            'driver.vehicles' => static function ($vq): void {
+                $vq->where('status', 'Approved')->where('is_active', true)->orderByDesc('id');
+            },
             'customer',
             'upiVerifier',
             'assignedBid',
@@ -257,11 +261,17 @@ class BookingAdminController extends Controller
             'modifications.reviewer',
         ])->findOrFail($id);
 
-        $allDrivers = Driver::orderBy('name')->get();
+        $allDrivers = collect();
+        $assignedDriverPayload = $booking->driver
+            ? DriverDirectoryHelper::formatDriverForAllotment(
+                $booking->driver,
+                DriverDirectoryHelper::normalizeCategory($booking->cab_type)
+            )
+            : null;
         $allCarTypes = CarType::where('is_active', true)->orderBy('order_index')->get();
         $localPackages = LocalPackage::where('is_active', true)->orderBy('duration_hours')->get();
 
-        return view('admin.booking-edit', compact('booking', 'allDrivers', 'allCarTypes', 'localPackages'));
+        return view('admin.booking-edit', compact('booking', 'allDrivers', 'assignedDriverPayload', 'allCarTypes', 'localPackages'));
     }
 
     /**
@@ -270,7 +280,9 @@ class BookingAdminController extends Controller
     public function show($id)
     {
         $booking = Booking::with([
-            'driver',
+            'driver.vehicles' => static function ($vq): void {
+                $vq->where('status', 'Approved')->where('is_active', true)->orderByDesc('id');
+            },
             'customer',
             'upiVerifier',
             'assignedBid',
@@ -280,9 +292,17 @@ class BookingAdminController extends Controller
             'modifications.reviewer',
         ])->findOrFail($id);
 
+        $bookingPayload = $booking->toArray();
+        if ($booking->driver) {
+            $bookingPayload['driver_allotment_summary'] = DriverDirectoryHelper::formatDriverForAllotment(
+                $booking->driver,
+                DriverDirectoryHelper::normalizeCategory($booking->cab_type)
+            );
+        }
+
         return response()->json([
             'success' => true,
-            'booking' => $booking,
+            'booking' => $bookingPayload,
         ]);
     }
 
@@ -322,7 +342,32 @@ class BookingAdminController extends Controller
             'status' => 'sometimes|required|string',
             'start_otp' => 'sometimes|nullable|string|max:6',
             'assigned_driver_id' => 'nullable|exists:drivers,id',
+            'enforce_car_filter' => 'nullable|boolean',
+            'car_category_override' => 'nullable|boolean',
+            'customer_permission_confirmed' => 'nullable|boolean',
+            'selected_car_category' => 'nullable|string|max:50',
+            'permission_note' => 'nullable|string|max:255',
         ]);
+
+        $permissionError = $this->validateCarCategoryPermission(
+            $request,
+            $booking,
+            array_key_exists('assigned_driver_id', $validated) && $validated['assigned_driver_id'] !== null
+                ? (int) $validated['assigned_driver_id']
+                : null
+        );
+        if ($permissionError !== null) {
+            return $permissionError;
+        }
+
+        $overrideAuditContext = $this->extractCarOverrideAuditContext($request, $booking, $validated);
+        unset(
+            $validated['enforce_car_filter'],
+            $validated['car_category_override'],
+            $validated['customer_permission_confirmed'],
+            $validated['selected_car_category'],
+            $validated['permission_note']
+        );
 
         if (
             array_key_exists('actual_distance_km', $validated)
@@ -524,6 +569,7 @@ class BookingAdminController extends Controller
         if ($currentDriverId !== null && $driverChanged) {
             $this->applyDriverAutoCouponIfEligible($booking);
             $booking->load('driver');
+            $this->recordCarOverrideModification($booking, $request->user(), $overrideAuditContext);
         }
 
         if ($currentDriverId !== null || $booking->status === BookingWorkflow::DRIVER_ASSIGNED) {
@@ -650,10 +696,22 @@ class BookingAdminController extends Controller
         $validated = $request->validate([
             'driver_id' => 'nullable|exists:drivers,id',
             'status' => 'nullable|string',
+            'enforce_car_filter' => 'nullable|boolean',
+            'car_category_override' => 'nullable|boolean',
+            'customer_permission_confirmed' => 'nullable|boolean',
+            'selected_car_category' => 'nullable|string|max:50',
+            'permission_note' => 'nullable|string|max:255',
         ]);
 
         $driverId = $validated['driver_id'] ?? null;
         $driverId = $driverId === null ? null : (int) $driverId;
+
+        $permissionError = $this->validateCarCategoryPermission($request, $booking, $driverId);
+        if ($permissionError !== null) {
+            return $permissionError;
+        }
+
+        $overrideAuditContext = $this->extractCarOverrideAuditContext($request, $booking, $validated);
         $previousStatus = (string) $booking->status;
         $previousDriverId = $booking->assigned_driver_id !== null ? (int) $booking->assigned_driver_id : null;
 
@@ -695,6 +753,7 @@ class BookingAdminController extends Controller
 
         if ($driverId !== null) {
             $this->applyDriverAutoCouponIfEligible($booking);
+            $this->recordCarOverrideModification($booking, $request->user(), $overrideAuditContext);
         }
 
         $booking->load('driver');
@@ -870,6 +929,109 @@ class BookingAdminController extends Controller
         ]);
     }
 
+    private function validateCarCategoryPermission(Request $request, Booking $booking, ?int $driverId): ?JsonResponse
+    {
+        if ($driverId === null || $booking->service_type !== 'cab') {
+            return null;
+        }
+
+        $requestedCategory = DriverDirectoryHelper::normalizeCategory($booking->cab_type);
+        if ($requestedCategory === '') {
+            return null;
+        }
+
+        $enforceFilter = $request->boolean('enforce_car_filter');
+        $carOverride = $request->boolean('car_category_override');
+        $customerPermitted = $request->boolean('customer_permission_confirmed');
+
+        if (! $enforceFilter && ! $carOverride) {
+            return null;
+        }
+
+        if ($carOverride && ! $customerPermitted) {
+            return response()->json([
+                'success' => false,
+                'requires_customer_permission' => true,
+                'message' => 'Customer requested '.strtoupper($requestedCategory).'. Call the customer and confirm permission before changing the car category.',
+            ], 422);
+        }
+
+        $driver = Driver::with([
+            'vehicles' => static function ($vq): void {
+                $vq->where('status', 'Approved')->where('is_active', true);
+            },
+        ])->find($driverId);
+
+        if (! $driver) {
+            return null;
+        }
+
+        if (! DriverDirectoryHelper::driverMatchesCategory($driver, $requestedCategory) && ! ($carOverride && $customerPermitted)) {
+            return response()->json([
+                'success' => false,
+                'requires_customer_permission' => true,
+                'message' => 'Selected driver does not have an approved '.strtoupper($requestedCategory).'. Call the customer and confirm permission to assign a different car category.',
+            ], 422);
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, string>|null
+     */
+    private function extractCarOverrideAuditContext(Request $request, Booking $booking, array $validated): ?array
+    {
+        if ($booking->service_type !== 'cab' || ! $request->boolean('car_category_override') || ! $request->boolean('customer_permission_confirmed')) {
+            return null;
+        }
+
+        $requestedCategory = DriverDirectoryHelper::normalizeCategory($booking->cab_type);
+        if ($requestedCategory === '') {
+            return null;
+        }
+
+        $selectedCategory = DriverDirectoryHelper::normalizeCategory((string) ($validated['selected_car_category'] ?? ''));
+        $note = trim((string) ($validated['permission_note'] ?? ''));
+
+        return [
+            'old_category' => strtoupper($requestedCategory),
+            'new_category' => $selectedCategory !== '' ? strtoupper($selectedCategory) : 'ANY (ADMIN OVERRIDE)',
+            'reason' => $note !== '' ? $note : 'Customer permission confirmed via call before changing car category',
+        ];
+    }
+
+    /**
+     * @param  array<string, string>|null  $context
+     */
+    private function recordCarOverrideModification(Booking $booking, $adminUser, ?array $context): void
+    {
+        if ($context === null) {
+            return;
+        }
+
+        $booking->loadMissing('driver');
+        $newValue = $context['new_category'];
+        if ($newValue === 'ANY (ADMIN OVERRIDE)' && $booking->driver && ! empty($booking->driver->fleet_category)) {
+            $newValue = strtoupper((string) $booking->driver->fleet_category);
+        }
+
+        BookingModification::create([
+            'booking_id' => $booking->id,
+            'changed_by' => $adminUser?->id,
+            'changed_by_name' => $adminUser?->name ?? 'Admin',
+            'role' => 'admin',
+            'field_changed' => 'car_category_override',
+            'old_value' => $context['old_category'],
+            'new_value' => $newValue,
+            'reason' => $context['reason'],
+            'status' => BookingModification::STATUS_APPROVED,
+            'reviewed_by' => $adminUser?->id,
+            'reviewed_at' => now(),
+        ]);
+    }
+
     /**
      * Stage to keep or move to after a driver change when the caller did not
      * name one explicitly. Pre-pickup bookings advance to "Driver Assigned";
@@ -895,147 +1057,10 @@ class BookingAdminController extends Controller
     public function invoice($id)
     {
         $booking = Booking::with('driver')->findOrFail($id);
-        $tpl = PlatformSetting::invoiceSettings();
-
-        $prefix = trim((string) ($tpl['invoice_prefix'] ?? 'INV')) ?: 'INV';
-        $invoiceNumber = $prefix.'-'.date('Y', strtotime($booking->created_at ?? now())).'-'.$booking->booking_reference;
-        $invoiceDate = $booking->created_at ? $booking->created_at->format('d M Y, h:i A') : now()->format('d M Y, h:i A');
-
-        $cgstPct = max(0.0, (float) ($tpl['invoice_cgst_pct'] ?? 2.5));
-        $sgstPct = max(0.0, (float) ($tpl['invoice_sgst_pct'] ?? 2.5));
-
-        $extraKmFare = (float) ($booking->extra_km_fare ?? 0);
-        $routeAdditionalFare = (float) ($booking->route_additional_fare ?? 0);
-        $customPriceFieldsFare = (float) ($booking->custom_price_fields_fare ?? 0);
-
-        $taxableBase = round(
-            $booking->base_fare
-            + $extraKmFare
-            + $routeAdditionalFare
-            + $customPriceFieldsFare
-            + $booking->addon_fare
-            - $booking->discount_fare,
-            2
-        );
-        $cgst = round($taxableBase * ($cgstPct / 100), 2);
-        $sgst = round($taxableBase * ($sgstPct / 100), 2);
-
-        $termsLines = array_values(array_filter(
-            array_map('trim', preg_split('/\r\n|\r|\n/', (string) ($tpl['invoice_terms'] ?? '')) ?: []),
-            static fn ($line) => $line !== ''
-        ));
-
-        $invoiceData = [
-            'invoice_number' => $invoiceNumber,
-            'invoice_date' => $invoiceDate,
-            'template' => [
-                'style' => $tpl['invoice_template_style'] ?? 'classic_gst',
-                'accent_color' => $tpl['invoice_accent_color'] ?? '#d49b4c',
-                'title' => $tpl['invoice_title'] ?? 'TAX INVOICE',
-                'prefix' => $prefix,
-                'brand_name' => $tpl['invoice_brand_name'] ?? 'INTERCITY WHEELS',
-                'place_of_supply' => $tpl['invoice_place_of_supply'] ?? 'Maharashtra (27)',
-                'cgst_pct' => $cgstPct,
-                'sgst_pct' => $sgstPct,
-                'show_stamp' => ($tpl['invoice_show_stamp'] ?? '1') === '1',
-                'show_otp' => ($tpl['invoice_show_otp'] ?? '1') === '1',
-                'show_seal' => ($tpl['invoice_show_seal'] ?? '1') === '1',
-                'seal_url' => $tpl['invoice_seal_url'] ?? '',
-                'signature_url' => $tpl['invoice_signature_url'] ?? '',
-                'terms' => $termsLines,
-                'signatory_name' => $tpl['invoice_signatory_name'] ?? 'IntercityWheels Mobility Services',
-                'signatory_label' => $tpl['invoice_signatory_label'] ?? 'Authorized Signatory',
-            ],
-            'company' => [
-                'brand_name' => $tpl['invoice_brand_name'] ?? 'INTERCITY WHEELS',
-                'name' => $tpl['invoice_company_legal'] ?? 'Intercity Wheels Pvt. Ltd.',
-                'gstin' => $tpl['invoice_gstin'] ?? ' 19AAJCI2327Q1ZZ',
-                'hsn_sac' => $tpl['invoice_sac_code'] ?? '996412 (Passenger Transport Service)',
-                'place_of_supply' => $tpl['invoice_place_of_supply'] ?? 'Maharashtra (27)',
-                'address' => $tpl['invoice_company_address'] ?? 'Floor 4, Tech Vista Towers, Senapati Bapat Road, Pune - 411016, Maharashtra, India',
-                'support_phone' => $tpl['invoice_support_phone'] ?? '700 3434 088',
-                'support_email' => $tpl['invoice_support_email'] ?? 'intercitywheelscompany@gmail.com',
-                'website' => 'https://intercitywheels.com',
-            ],
-            'customer' => [
-                'name' => $booking->customer_name,
-                'phone' => $booking->customer_phone,
-                'email' => $booking->customer_email ?? 'intercitywheelscompany@gmail.com',
-                'pickup_location' => $booking->pickup_location,
-                'drop_location' => $booking->drop_location,
-                'trip_type' => strtoupper($booking->trip_type ?? 'One-Way'),
-                'service_type' => strtoupper($booking->service_type ?? 'Cab'),
-                'cab_type' => $booking->cab_type,
-                'route' => $booking->route_summary,
-                'travel_date' => $booking->departure_time ? $booking->departure_time->format('d M Y, h:i A') : 'Scheduled Departure',
-            ],
-            'driver' => $booking->driver ? [
-                'name' => $booking->driver->name,
-                'phone' => $booking->driver->phone,
-                'vehicle_model' => $booking->driver->vehicle_model,
-                'vehicle_plate' => $booking->driver->vehicle_plate,
-                'rating' => $booking->driver->rating,
-            ] : null,
-            'charges' => [
-                'base_fare' => $booking->base_fare,
-                'toll_fare' => $booking->toll_fare,
-                'extra_km_fare' => $extraKmFare,
-                'route_additional_fare' => $routeAdditionalFare,
-                'custom_price_fields_fare' => $customPriceFieldsFare,
-                'booked_distance_km' => (int) ($booking->booked_distance_km ?? 0),
-                'actual_distance_km' => (int) ($booking->actual_distance_km ?? 0),
-                'extra_km' => (int) ($booking->extra_km ?? 0),
-                'extra_km_rate' => (float) ($booking->extra_km_rate ?? 0),
-                'fare_breakdown' => $booking->fare_breakdown,
-                'addon_fare' => $booking->addon_fare,
-                'discount_fare' => $booking->discount_fare,
-                'taxable_amount' => $taxableBase,
-                'cgst' => $cgst,
-                'sgst' => $sgst,
-                'total_amount' => $booking->total_amount,
-            ],
-            'payment' => [
-                'method' => match ($booking->payment_mode) {
-                    'part_pay' => 'Part Pay ('.((float) $booking->advance_percentage).'% Advance Online + Balance to Driver)',
-                    'full_upi' => $booking->payment_collection_by === 'driver'
-                        ? 'Full UPI (Driver to Collect on Completion)'
-                        : 'Full UPI Payment (Direct UPI / UTR)',
-                    'cash' => 'Pay Cash / UPI to Chauffeur',
-                    default => 'Online Escrow (Prepaid UPI / Card)',
-                },
-                'payment_mode' => $booking->payment_mode ?? 'full_online',
-                'payment_gateway' => $booking->payment_gateway ?? 'manual',
-                'payment_status' => $booking->payment_status ?? 'paid',
-                'payment_collection_by' => $booking->payment_collection_by ?? 'platform',
-                'upi_utr' => $booking->upi_utr,
-                'upi_verified_at' => $booking->upi_verified_at?->toIso8601String(),
-                'driver_collected_amount' => $booking->driver_collected_amount,
-                'advance_percentage' => $booking->advance_percentage ?? 100.0,
-                'advance_amount' => $booking->advance_amount ?? (float) $booking->total_amount,
-                'balance_amount' => $booking->balance_amount ?? 0.0,
-                'transaction_ref' => $booking->razorpay_payment_id
-                    ?: ($booking->upi_utr ? 'UTR-'.$booking->upi_utr : ('TXN-'.strtoupper(substr(md5($booking->booking_reference), 0, 10)))),
-                'status' => match ($booking->payment_status) {
-                    'pending' => 'PAYMENT PENDING',
-                    'pending_upi_verification' => 'UPI UTR PENDING ADMIN CONFIRMATION',
-                    'awaiting_upi_utr' => 'AWAITING UPI UTR',
-                    'driver_collect' => 'DRIVER TO COLLECT ON COMPLETION',
-                    'upi_rejected' => 'UTR REJECTED · DRIVER COLLECTS',
-                    'partial_paid' => 'PARTIAL ADVANCE ('.((float) $booking->advance_percentage).'%)',
-                    'pay_on_pickup' => 'PAY TO CHAUFFEUR',
-                    default => match ($booking->payment_mode) {
-                        'part_pay' => $booking->driver_collected_at ? 'PAID IN FULL (DRIVER SETTLED)' : 'PARTIAL ADVANCE ('.((float) $booking->advance_percentage).'%)',
-                        'cash' => $booking->driver_collected_at ? 'COLLECTED BY CHAUFFEUR' : 'PAY TO CHAUFFEUR',
-                        default => 'PAID IN FULL',
-                    },
-                },
-                'start_otp' => $booking->start_otp,
-            ],
-        ];
 
         return response()->json([
             'success' => true,
-            'invoice' => $invoiceData,
+            'invoice' => app(\App\Services\InvoiceService::class)->buildPayload($booking),
             'booking' => $booking,
         ]);
     }

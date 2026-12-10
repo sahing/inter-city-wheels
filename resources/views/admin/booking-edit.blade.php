@@ -228,7 +228,7 @@
                     </div>
 
                     <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin:14px 0 8px;">Dispatch Status &amp; Chauffeur</div>
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px;">
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:14px;">
                         <div class="form-group">
                             <label class="form-label" for="edit-status">Booking Status</label>
                             <select id="edit-status" class="form-control">
@@ -241,15 +241,19 @@
                             <label class="form-label" for="edit-start-otp">Start Ride OTP</label>
                             <input type="text" id="edit-start-otp" class="form-control" maxlength="6" value="{{ $booking->start_otp }}">
                         </div>
-                        <div class="form-group">
-                            <label class="form-label" for="edit-driver-id">Assigned Chauffeur</label>
-                            <select id="edit-driver-id" class="form-control">
-                                <option value="">-- None / Unassigned --</option>
-                                @foreach($allDrivers as $d)
-                                    <option value="{{ $d->id }}" {{ (int) ($booking->assigned_driver_id ?? 0) === (int) $d->id ? 'selected' : '' }}>{{ $d->name }} ({{ $d->vehicle_plate }})</option>
-                                @endforeach
-                            </select>
-                        </div>
+                    </div>
+
+                    <div style="margin-bottom:16px;">
+                        @include('partials.admin_driver_allotment_picker', [
+                            'prefix' => 'edit',
+                            'selectId' => 'edit-driver-id',
+                            'carTypes' => $allCarTypes ?? collect(),
+                            'selectedCarCategory' => $booking->service_type === 'cab' ? $cabTypeValue : '',
+                            'customerPhone' => $booking->customer_phone,
+                            'customerName' => $booking->customer_name,
+                            'assignedDriver' => $assignedDriverPayload ?? null,
+                            'allowUnassign' => true,
+                        ])
                     </div>
 
                     <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; margin-bottom:16px;">
@@ -338,6 +342,19 @@
 </main>
 
 <script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (typeof window.initAdminAllotmentWorkflow === 'function') {
+        window.initAdminAllotmentWorkflow('edit', {
+            selectId: 'edit-driver-id',
+            requestedCar: @json($booking->service_type === 'cab' ? $cabTypeValue : ''),
+            customerName: @json($booking->customer_name ?? ''),
+            customerPhone: @json($booking->customer_phone ?? ''),
+            assignedDriver: @json($assignedDriverPayload ?? null),
+            allowUnassign: true
+        });
+    }
+});
+
 function addAdminBookingStop() {
     const list = document.getElementById('admin-edit-stops-list');
     if (!list) return;
@@ -383,6 +400,10 @@ async function submitDedicatedEditBooking(event, bookingId) {
     const currentDeparture = departureEl ? departureEl.value : '';
     const initialDeparture = departureEl ? (departureEl.dataset.initialValue || '') : '';
 
+    const editAllotMeta = typeof window.getAllotWorkflowSubmissionMeta === 'function'
+        ? window.getAllotWorkflowSubmissionMeta('edit')
+        : {};
+
     const payload = {
         customer_name: document.getElementById('edit-customer-name').value.trim(),
         customer_phone: document.getElementById('edit-customer-phone').value.trim(),
@@ -408,6 +429,7 @@ async function submitDedicatedEditBooking(event, bookingId) {
         start_otp: document.getElementById('edit-start-otp').value.trim(),
         assigned_driver_id: document.getElementById('edit-driver-id').value || null,
         notify_customer: Boolean(document.getElementById('edit-notify-customer')?.checked),
+        ...editAllotMeta,
     };
 
     if (currentDeparture !== initialDeparture) {
