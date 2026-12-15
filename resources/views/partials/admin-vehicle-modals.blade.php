@@ -92,11 +92,9 @@
                     <div class="form-group">
                         <label class="form-label" for="admin-veh-category">Fleet Class *</label>
                         <select id="admin-veh-category" class="form-control">
-                            <option value="sedan">Comfort Sedan</option>
-                            <option value="prime">Prime Sedan</option>
-                            <option value="suv">Executive SUV</option>
-                            <option value="luxury">Luxury Class</option>
-                            <option value="sleeper_van">Sleeper Berth Van</option>
+                            @foreach(\App\Models\CarType::dropdownOptions($allCarTypes ?? null) as $catKey => $catLabel)
+                                <option value="{{ $catKey }}">{{ $catLabel }}</option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="form-group">

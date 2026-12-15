@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CarType;
 use App\Models\Driver;
 use App\Models\DriverVehicle;
 use App\Models\User;
@@ -42,7 +43,10 @@ class AuthController extends Controller
             return redirect()->route('home', ['tab' => 'bidding']);
         }
 
-        return view('auth.portal', ['portalRole' => 'driver']);
+        return view('auth.portal', [
+            'portalRole' => 'driver',
+            'fleetOptions' => CarType::dropdownOptions(),
+        ]);
     }
 
     /**
@@ -194,7 +198,7 @@ class AuthController extends Controller
                 'unique:drivers,vehicle_plate',
                 'unique:driver_vehicles,vehicle_plate',
             ],
-            'fleet_category' => "{$vehicleRequired}|string|in:sedan,prime,suv,luxury,sleeper_van",
+            'fleet_category' => [$vehicleRequired, 'string', CarType::validationRule()],
             'seating_capacity' => "{$vehicleRequired}|integer|min:2|max:60",
             'fuel_type' => "{$vehicleRequired}|string|in:Diesel,Petrol,EV,CNG",
             'model_year' => "{$vehicleRequired}|integer|min:1950|max:".(date('Y') + 1),
@@ -655,7 +659,7 @@ class AuthController extends Controller
             'role' => 'nullable|string|in:customer,driver,admin',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
-            'fleet_category' => 'nullable|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['nullable', 'string', CarType::validationRule()],
             'seating_capacity' => 'nullable|integer|min:2|max:60',
             'fuel_type' => 'nullable|string|in:Diesel,Petrol,EV,CNG',
             'model_year' => 'nullable|integer|min:1950|max:'.(date('Y') + 1),
@@ -699,7 +703,7 @@ class AuthController extends Controller
             'role' => 'nullable|string|in:customer,driver,admin',
             'vehicle_model' => 'nullable|string|max:100',
             'vehicle_plate' => 'nullable|string|max:30',
-            'fleet_category' => 'nullable|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['nullable', 'string', CarType::validationRule()],
             'seating_capacity' => 'nullable|integer|min:2|max:60',
             'fuel_type' => 'nullable|string|in:Diesel,Petrol,EV,CNG',
             'model_year' => 'nullable|integer|min:1950|max:'.(date('Y') + 1),

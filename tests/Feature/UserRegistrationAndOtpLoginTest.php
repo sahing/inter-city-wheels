@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\CarType;
+use App\Models\Driver;
 use App\Models\DriverVehicle;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -374,5 +377,123 @@ class UserRegistrationAndOtpLoginTest extends TestCase
                 @unlink($savedPath);
             }
         }
+    }
+
+    public function test_driver_portal_shows_all_active_car_types_and_propagates_admin_added_fleet(): void
+    {
+        // All seeded active CarTypes appear on /driver (including hatchback, innova, tempo)
+        $portalRes = $this->get('/driver')->assertOk();
+        $portalRes->assertSee('<option value="hatchback">Compact Hatchback</option>', false)
+            ->assertSee('<option value="sedan">Comfort Sedan</option>', false)
+            ->assertSee('<option value="suv">Family SUV</option>', false)
+            ->assertSee('<option value="innova">Innova Crysta</option>', false)
+            ->assertSee('<option value="tempo">Tempo Traveller</option>', false)
+            ->assertSee('<option value="luxury">Luxury Limousine</option>', false);
+
+        // Admin adds a brand-new car fleet via /api/admin/car-types
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $createRes = $this->actingAs($admin)->postJson('/api/admin/car-types', [
+            'name' => 'Executive EV Sedan',
+            'category_key' => 'ev_executive',
+            'badge' => 'Zero Emission',
+            'models' => 'BYD Seal, Hyundai Ioniq 5',
+            'seats' => '4 Seats',
+            'luggage' => '3 Bags',
+            'rate_per_km' => 20.00,
+            'extra_km_rate' => 22.00,
+            'base_fare_min' => 1200.00,
+            'order_index' => 10,
+            'is_active' => true,
+        ]);
+        $createRes->assertStatus(201)->assertJsonPath('success', true);
+        $createdCarTypeId = (int) $createRes->json('car_type.id');
+
+        // 1. /driver signup immediately displays the admin-added fleet class (for unauthenticated drivers)
+        auth()->logout();
+        $this->get('/driver')
+            ->assertOk()
+            ->assertSee('<option value="ev_executive">Executive EV Sedan</option>', false);
+
+        // 2. Admin & Driver SPA modals and Driver Manage page also propagate the new fleet class
+        $this->actingAs($admin)->get('/')
+            ->assertOk()
+            ->assertSee('<option value="ev_executive">Executive EV Sedan</option>', false);
+
+        $existingDriver = Driver::firstOrFail();
+        $this->actingAs($admin)->get("/admin/drivers/{$existingDriver->id}")
+            ->assertOk()
+            ->assertSee('<option value="ev_executive">Executive EV Sedan</option>', false);
+
+        // 3. Driver signup accepts the admin-added fleet class
+        auth()->logout();
+        $registerRes = $this->postJson('/driver/register', [
+            'name' => 'EV Partner Driver',
+            'email' => 'ev.partner@example.com',
+            'phone' => '9811223344',
+            'password' => 'driverpass123',
+            'vehicle_model' => 'BYD Seal',
+            'vehicle_plate' => 'WB 06 EV 1010',
+            'fleet_category' => 'ev_executive',
+            'seating_capacity' => 4,
+            'fuel_type' => 'EV',
+            'model_year' => 2025,
+        ]);
+        $registerRes->assertOk()->assertJsonPath('success', true);
+
+        $this->assertDatabaseHas('drivers', [
+            'phone' => '+91 98112 23344',
+            'fleet_category' => 'ev_executive',
+        ]);
+        $this->assertDatabaseHas('driver_vehicles', [
+            'vehicle_plate' => 'WB 06 EV 1010',
+            'fleet_category' => 'ev_executive',
+        ]);
+
+        // 4. Logged-in driver can also list another vehicle under the admin-added fleet class
+        $driverUser = User::where('email', 'ev.partner@example.com')->firstOrFail();
+        $this->actingAs($driverUser)->postJson('/api/driver/vehicles', [
+            'vehicle_model' => 'Hyundai Ioniq 5',
+            'vehicle_plate' => 'WB 06 EV 2020',
+            'fleet_category' => 'ev_executive',
+            'seating_capacity' => 4,
+            'fuel_type' => 'EV',
+            'model_year' => 2025,
+        ])->assertOk()->assertJsonPath('vehicle.fleet_category', 'ev_executive');
+
+        // 5. Deactivating the fleet class removes it from /driver signup and rejects new signups using it
+        $this->actingAs($admin)->postJson("/api/admin/car-types/{$createdCarTypeId}/toggle")->assertOk();
+        $this->assertFalse((bool) CarType::findOrFail($createdCarTypeId)->is_active);
+
+        auth()->logout();
+        $this->get('/driver')
+            ->assertOk()
+            ->assertDontSee('<option value="ev_executive">Executive EV Sedan</option>', false);
+
+        $this->postJson('/driver/register', [
+            'name' => 'Inactive Fleet Driver',
+            'email' => 'inactive.fleet@example.com',
+            'phone' => '9811223355',
+            'password' => 'driverpass123',
+            'vehicle_model' => 'BYD Atto 3',
+            'vehicle_plate' => 'WB 06 EV 3030',
+            'fleet_category' => 'ev_executive',
+            'seating_capacity' => 5,
+            'fuel_type' => 'EV',
+            'model_year' => 2025,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['fleet_category']);
+
+        // 6. Unknown fleet classes are still rejected
+        $this->postJson('/driver/register', [
+            'name' => 'Invalid Fleet Driver',
+            'email' => 'invalid.fleet@example.com',
+            'phone' => '9811223366',
+            'password' => 'driverpass123',
+            'vehicle_model' => 'Mystery Car',
+            'vehicle_plate' => 'WB 06 XX 9999',
+            'fleet_category' => 'nonexistent_class',
+            'seating_capacity' => 4,
+            'fuel_type' => 'Petrol',
+            'model_year' => 2025,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['fleet_category']);
     }
 }

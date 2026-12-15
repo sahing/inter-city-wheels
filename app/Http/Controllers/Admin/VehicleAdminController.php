@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\CarType;
 use App\Models\Driver;
 use App\Models\DriverVehicle;
 use App\Services\ImageCompressionService;
@@ -116,7 +117,7 @@ class VehicleAdminController extends Controller
         $validated = $request->validate([
             'vehicle_model' => 'required|string|max:120',
             'vehicle_plate' => 'required|string|max:30|unique:driver_vehicles,vehicle_plate',
-            'fleet_category' => 'required|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['required', 'string', CarType::validationRule()],
             'seating_capacity' => 'required|integer|min:2|max:60',
             'berth_capacity' => 'nullable|integer|min:0|max:40',
             'coach_code' => 'nullable|string|max:30',
@@ -188,7 +189,7 @@ class VehicleAdminController extends Controller
         $validated = $request->validate([
             'vehicle_model' => 'required|string|max:120',
             'vehicle_plate' => 'required|string|max:30|unique:driver_vehicles,vehicle_plate',
-            'fleet_category' => 'required|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['required', 'string', CarType::validationRule(true)],
             'seating_capacity' => 'required|integer|min:2|max:60',
             'berth_capacity' => 'nullable|integer|min:0|max:40',
             'coach_code' => 'nullable|string|max:30',
@@ -280,7 +281,7 @@ class VehicleAdminController extends Controller
             'driver_phone' => 'required|string|max:30',
             'vehicle_model' => 'required|string|max:120',
             'vehicle_plate' => 'required|string|max:30|unique:driver_vehicles,vehicle_plate,'.$id,
-            'fleet_category' => 'required|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['required', 'string', CarType::validationRule(true)],
             'seating_capacity' => 'required|integer|min:2|max:60',
             'berth_capacity' => 'nullable|integer|min:0|max:40',
             'coach_code' => 'nullable|string|max:30',

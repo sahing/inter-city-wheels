@@ -270,7 +270,7 @@ class UserAdminController extends Controller
                 'unique:drivers,vehicle_plate',
                 'unique:driver_vehicles,vehicle_plate',
             ],
-            'fleet_category' => 'nullable|required_if:role,driver|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['nullable', 'required_if:role,driver', 'string', CarType::validationRule(true)],
             'driving_licence_number' => 'nullable|string|max:50',
         ]);
 
@@ -429,7 +429,7 @@ class UserAdminController extends Controller
             'driving_licence_number' => 'nullable|string|max:50',
             'vehicle_model' => 'nullable|string|max:120',
             'vehicle_plate' => 'nullable|string|max:30',
-            'fleet_category' => 'nullable|string|in:sedan,prime,suv,luxury,sleeper_van',
+            'fleet_category' => ['nullable', 'string', CarType::validationRule(true)],
             'rating' => 'nullable|numeric|min:0|max:5',
             'is_verified' => 'sometimes|boolean',
             'is_online' => 'sometimes|boolean',

@@ -146,9 +146,16 @@
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="dm-category">Primary Category</label>
+                            @php
+                                $dmCategoryOptions = \App\Models\CarType::dropdownOptions($allCarTypes ?? null);
+                                $currentDriverCat = strtolower(trim((string) ($driver->fleet_category ?? '')));
+                                if ($currentDriverCat !== '' && ! isset($dmCategoryOptions[$currentDriverCat])) {
+                                    $dmCategoryOptions[$currentDriverCat] = \App\Models\CarType::LEGACY_CATEGORIES[$currentDriverCat] ?? strtoupper($currentDriverCat);
+                                }
+                            @endphp
                             <select id="dm-category" class="form-control">
-                                @foreach(['sedan' => 'Sedan', 'prime' => 'Prime', 'suv' => 'SUV', 'luxury' => 'Luxury', 'sleeper_van' => 'Sleeper Van'] as $catKey => $catLabel)
-                                    <option value="{{ $catKey }}" {{ strtolower((string) $driver->fleet_category) === $catKey ? 'selected' : '' }}>{{ $catLabel }}</option>
+                                @foreach($dmCategoryOptions as $catKey => $catLabel)
+                                    <option value="{{ $catKey }}" {{ $currentDriverCat === $catKey ? 'selected' : '' }}>{{ $catLabel }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -267,11 +274,9 @@
                             <div class="form-group">
                                 <label class="form-label" for="dm-add-veh-cat">Category</label>
                                 <select id="dm-add-veh-cat" class="form-control">
-                                    <option value="sedan">Sedan</option>
-                                    <option value="prime">Prime</option>
-                                    <option value="suv">SUV</option>
-                                    <option value="luxury">Luxury</option>
-                                    <option value="sleeper_van">Sleeper Van</option>
+                                    @foreach(\App\Models\CarType::dropdownOptions($allCarTypes ?? null) as $catKey => $catLabel)
+                                        <option value="{{ $catKey }}">{{ $catLabel }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="form-group">

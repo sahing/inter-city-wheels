@@ -2422,44 +2422,50 @@ window.syncAllCarTypes = async function (carTypesList) {
     pillsContainer.innerHTML = pillsHtml;
   }
 
-  // Update Manual, Edit Booking, and Booking Type Car Type dropdowns
-  ['add-cab-type', 'edit-cab-type'].forEach(selectId => {
-    const select = document.getElementById(selectId);
-    if (!select) return;
-    const prevVal = select.value;
-    select.innerHTML = '<option value="">-- Auto / Unspecified --</option>' +
-      activeTypes.map(ct => {
+  const syncCarTypeSelect = (select, emptyOpt = null, preserveMissing = true) => {
+    if (!select || activeTypes.length === 0) return;
+    const prevVal = String(select.value || '');
+    const optionsHtml = activeTypes
+      .map(ct => {
         const key = String(ct.category_key || '').toLowerCase().trim();
-        return `<option value="${key}">${ct.name}</option>`;
-      }).join('');
+        if (!key) return '';
+        return `<option value="${escapeHtml(key)}">${escapeHtml(ct.name || key)}</option>`;
+      })
+      .join('');
+    const headHtml = emptyOpt
+      ? `<option value="${escapeHtml(emptyOpt.value)}">${escapeHtml(emptyOpt.label)}</option>`
+      : '';
+    select.innerHTML = headHtml + optionsHtml;
     if (prevVal) {
-      if (![...select.options].some(o => o.value === prevVal)) {
+      const hasOpt = [...select.options].some(o => o.value === prevVal);
+      if (!hasOpt && preserveMissing) {
         const extraOpt = document.createElement('option');
         extraOpt.value = prevVal;
         extraOpt.textContent = prevVal.toUpperCase();
         select.appendChild(extraOpt);
       }
-      select.value = prevVal;
+      if (hasOpt || preserveMissing) {
+        select.value = prevVal;
+      }
     }
+  };
+
+  // Update Manual, Edit Booking, Driver Signup, Vehicle, and Fleet Filter Car Type dropdowns
+  ['add-cab-type', 'edit-cab-type'].forEach(selectId => {
+    syncCarTypeSelect(document.getElementById(selectId), { value: '', label: '-- Auto / Unspecified --' }, true);
   });
 
   document.querySelectorAll('.booking-type-car-select').forEach(select => {
-    const prevVal = select.value;
-    select.innerHTML = '<option value="">-- Any / All Car Types --</option>' +
-      activeTypes.map(ct => {
-        const key = String(ct.category_key || '').toLowerCase().trim();
-        return `<option value="${key}">${ct.name}</option>`;
-      }).join('');
-    if (prevVal) {
-      if (![...select.options].some(o => o.value === prevVal)) {
-        const extraOpt = document.createElement('option');
-        extraOpt.value = prevVal;
-        extraOpt.textContent = prevVal.toUpperCase();
-        select.appendChild(extraOpt);
-      }
-      select.value = prevVal;
-    }
+    syncCarTypeSelect(select, { value: '', label: '-- Any / All Car Types --' }, true);
   });
+
+  syncCarTypeSelect(document.getElementById('portal-signup-fleet-category'), { value: '', label: 'Select class' }, false);
+  syncCarTypeSelect(document.getElementById('driver-new-veh-category'), { value: '', label: 'Select class' }, false);
+  syncCarTypeSelect(document.getElementById('add-driver-category'), { value: '', label: 'Select category' }, false);
+  syncCarTypeSelect(document.getElementById('admin-veh-category'), null, true);
+  syncCarTypeSelect(document.getElementById('dm-category'), null, true);
+  syncCarTypeSelect(document.getElementById('dm-add-veh-cat'), null, false);
+  syncCarTypeSelect(document.getElementById('admin-fleet-filter-category'), { value: 'all', label: 'All Categories' }, true);
 
   if (typeof renderRentalVehicles === 'function' && document.getElementById('rental-vehicles-grid')) {
     renderRentalVehicles(activeRentalFilter, activeRentalSort);
@@ -16602,7 +16608,17 @@ window.openEditVehicleModal = async function (id) {
     document.getElementById('admin-veh-driver-phone').value = v.driver_phone;
     document.getElementById('admin-veh-model').value = v.vehicle_model;
     document.getElementById('admin-veh-plate').value = v.vehicle_plate;
-    document.getElementById('admin-veh-category').value = v.fleet_category;
+    const adminVehCategoryEl = document.getElementById('admin-veh-category');
+    if (adminVehCategoryEl) {
+      const catVal = String(v.fleet_category || '').toLowerCase().trim();
+      if (catVal && ![...adminVehCategoryEl.options].some(o => o.value === catVal)) {
+        const extraOpt = document.createElement('option');
+        extraOpt.value = catVal;
+        extraOpt.textContent = catVal.toUpperCase();
+        adminVehCategoryEl.appendChild(extraOpt);
+      }
+      adminVehCategoryEl.value = catVal;
+    }
     document.getElementById('admin-veh-seats').value = v.seating_capacity;
     document.getElementById('admin-veh-berths').value = v.berth_capacity;
     document.getElementById('admin-veh-coach').value = v.coach_code || '';

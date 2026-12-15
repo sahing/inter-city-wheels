@@ -6009,11 +6009,9 @@
                                             <label for="admin-fleet-filter-category">Category:</label>
                                             <select id="admin-fleet-filter-category" onchange="handleAdminFleetFilterChange()">
                                                 <option value="all">All Categories</option>
-                                                <option value="sedan">Sedan</option>
-                                                <option value="prime">Prime</option>
-                                                <option value="suv">SUV</option>
-                                                <option value="luxury">Luxury</option>
-                                                <option value="sleeper_van">Sleeper Van</option>
+                                                @foreach(\App\Models\CarType::dropdownOptions($allCarTypes ?? null) as $catKey => $catLabel)
+                                                    <option value="{{ $catKey }}">{{ $catLabel }}</option>
+                                                @endforeach
                                             </select>
                                         </div>
                                         <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('admin-fleet-search-input').value=''; document.getElementById('admin-fleet-filter-category').value='all'; handleAdminFleetFilterChange();">
@@ -10206,10 +10204,9 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                             <label class="form-label" for="add-driver-category">Fleet Category</label>
                             <select id="add-driver-category" class="form-control">
                                 <option value="">Select category</option>
-                                <option value="sedan">Sedan (Dzire / Etios)</option>
-                                <option value="suv">SUV</option>
-                                <option value="prime">Prime Sedan (City / Ciaz)</option>
-                                <option value="luxury">Luxury (BMW / Mercedes)</option>
+                                @foreach(\App\Models\CarType::dropdownOptions($allCarTypes ?? null) as $catKey => $catLabel)
+                                    <option value="{{ $catKey }}">{{ $catLabel }}</option>
+                                @endforeach
                             </select>
                         </div>
                         <div class="form-group">
@@ -10658,11 +10655,9 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
                         <label class="form-label" for="driver-new-veh-category">Fleet Class *</label>
                         <select id="driver-new-veh-category" class="form-control">
                             <option value="">Select class</option>
-                            <option value="sedan">Comfort Sedan</option>
-                            <option value="prime">Prime Sedan</option>
-                            <option value="suv">Executive SUV</option>
-                            <option value="luxury">Luxury Class</option>
-                            <option value="sleeper_van">Sleeper Berth Van</option>
+                            @foreach(\App\Models\CarType::dropdownOptions($allCarTypes ?? null) as $catKey => $catLabel)
+                                <option value="{{ $catKey }}">{{ $catLabel }}</option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="form-group">

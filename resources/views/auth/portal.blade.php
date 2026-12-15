@@ -164,14 +164,12 @@
                                 <input type="text" name="vehicle_plate" class="form-control" placeholder="e.g. WB 02 AB 9988" style="text-transform:uppercase;" required>
                             </div>
                             <div>
-                                <label class="form-label" style="font-size:11px;">Fleet Class *</label>
-                                <select name="fleet_category" class="form-control" required>
+                                <label class="form-label" for="portal-signup-fleet-category" style="font-size:11px;">Fleet Class *</label>
+                                <select name="fleet_category" id="portal-signup-fleet-category" class="form-control" required>
                                     <option value="">Select class</option>
-                                    <option value="sedan">Comfort Sedan</option>
-                                    <option value="prime">Prime Sedan</option>
-                                    <option value="suv">SUV</option>
-                                    <option value="luxury">Luxury</option>
-                                    <option value="sleeper_van">Sleeper Van</option>
+                                    @foreach(($fleetOptions ?? \App\Models\CarType::dropdownOptions()) as $catKey => $catLabel)
+                                        <option value="{{ $catKey }}">{{ $catLabel }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div>
