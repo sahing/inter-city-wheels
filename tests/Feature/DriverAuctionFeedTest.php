@@ -427,6 +427,6 @@ class DriverAuctionFeedTest extends TestCase
             ->get("/bid/{$session->token}")
             ->assertStatus(200)
             ->assertSee('id="driver-simple-bid-popup-dialog"', false)
-            ->assertSee('Fare Pop-up');
+            ->assertSee('Place Bid');
     }
 }

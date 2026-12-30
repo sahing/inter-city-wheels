@@ -295,8 +295,8 @@
                                 <button type="button" class="btn btn-sm btn-primary"
                                     data-simple-popup="{{ json_encode($simplePopupPayload) }}"
                                     onclick="openSimpleBidPopupFromPayload(JSON.parse(this.dataset.simplePopup))">
-                                    <span class="material-symbols-outlined" style="font-size:16px;">receipt_long</span>
-                                    <span>Fare Pop-up</span>
+                                    <span class="material-symbols-outlined" style="font-size:16px;">gavel</span>
+                                    <span>Place Bid</span>
                                 </button>
                                 <span class="admin-badge badge-info">{{ $remainingBids }} bid{{ $remainingBids === 1 ? '' : 's' }} left</span>
                             </div>

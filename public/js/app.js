@@ -6139,9 +6139,9 @@ function renderFilteredBiddingCards() {
         + '</td>'
         + '<td data-col="actions" style="text-align:right; white-space:nowrap;">'
         + '<div class="admin-actions-compact">'
-        + '<button type="button" class="btn btn-sm btn-primary driver-table-bid-btn" onclick="openSimpleBidPopup(' + auctionId + ')" title="Open Fare Pop-up">'
-        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">receipt_long</span>'
-        + '<span>Fare Pop-up</span>'
+        + '<button type="button" class="btn btn-sm btn-primary driver-table-bid-btn" onclick="openSimpleBidPopup(' + auctionId + ')" title="Place Bid">'
+        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">gavel</span>'
+        + '<span>Place Bid</span>'
         + '</button>'
         + (canPlaceHere
           ? '<button type="button" class="btn-action-icon btn-action-bid' + (isExpanded ? ' is-active' : '') + '" onclick="toggleAuctionBidDrawer(' + auctionId + ')" aria-label="' + actionLabel + ' for ' + auctionEscape(auction.booking_reference) + '" title="' + actionLabel + '">'
@@ -6243,8 +6243,8 @@ function renderFilteredBiddingCards() {
     const cardStateCls = auction.you_are_lowest ? 'is-leading' : (myBids > 0 ? 'is-outbid' : '');
 
     const primaryCtaHtml = '<button type="button" class="driver-card-bid-cta" onclick="openSimpleBidPopup(' + auctionId + ')">'
-      + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">receipt_long</span>'
-      + '<span>Fare Pop-up</span>'
+      + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">gavel</span>'
+      + '<span>Place Bid</span>'
       + '</button>';
 
     let optionalBidBtnHtml = '';
@@ -7207,8 +7207,8 @@ function openDriverAuctionDetails(auctionId) {
   const canBidNow = state.bidding.canBid !== false && (viewerRole === 'driver' || Boolean(state.bidding.isAdminViewer));
   const canPlace = canBidNow && Number(a.remaining_bids ?? 0) > 0 && a.is_open !== false;
   const placeBidBtn = canPlace
-    ? `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openSimpleBidPopup(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">receipt_long</span><span>Fare Pop-up</span></button><button type="button" class="btn btn-sm btn-outline" onclick="closeModal('driver-item-details-modal'); openDriverAuctionSheet(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>${Number(a.my_bids || 0) > 0 ? 'Lower Bid' : 'Place Bid'}</span></button>`
-    : `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openSimpleBidPopup(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">receipt_long</span><span>Fare Pop-up</span></button>`;
+    ? `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openSimpleBidPopup(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>Place Bid</span></button><button type="button" class="btn btn-sm btn-outline" onclick="closeModal('driver-item-details-modal'); openDriverAuctionSheet(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">tune</span><span>${Number(a.my_bids || 0) > 0 ? 'Lower Bid' : 'Quick Slider'}</span></button>`
+    : `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openSimpleBidPopup(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>Place Bid</span></button>`;
   showDriverDetailsScreen('Auction ' + (a.booking_reference || ''), 'gavel', [
     { label: 'Route', value: (a.pickup_city || '—') + ' → ' + (a.drop_city || '—') },
     { label: 'Car Type', value: getAuctionCarTypeLabel(a) || 'Any Cab' },
