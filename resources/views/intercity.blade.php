@@ -10984,6 +10984,8 @@ $legalFooter = \App\Models\PlatformSetting::legalSettings();
     </div>
 </dialog>
 
+@include('partials.simple_bid_popup')
+
 <!-- ======================================================== -->
 <!-- DIALOG: DRIVER TRIP COMPLETION CONFIRMATION SHEET        -->
 <!-- ======================================================== -->

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -159,19 +160,27 @@ class BiddingSession extends Model
     public function toDriverPayload(?int $viewerDriverId = null): array
     {
         $lowest = $this->currentLowestBid();
+        $booking = $this->booking;
+        $kmLimit = $booking && (int) ($booking->booked_distance_km ?? 0) > 0
+            ? (int) $booking->booked_distance_km
+            : ($this->distance_km !== null ? (int) $this->distance_km : null);
 
         return [
             'id' => $this->id,
             'token' => $this->token,
-            'booking_reference' => (string) $this->booking->booking_reference,
-            'service_type' => (string) $this->booking->service_type,
-            'trip_type' => (string) $this->booking->trip_type,
-            'cab_type' => $this->booking->cab_type,
+            'booking_reference' => (string) $booking->booking_reference,
+            'service_type' => (string) $booking->service_type,
+            'trip_type' => (string) $booking->trip_type,
+            'cab_type' => $booking->cab_type,
+            'cab_examples' => $this->resolveCabExamples($booking->cab_type),
             'pickup_city' => $this->pickup_city,
             'drop_city' => $this->drop_city,
             'distance_km' => $this->distance_km,
-            'departure_date' => $this->booking->departure_time?->toDateString(),
-            'departure_at' => $this->booking->departure_time?->toIso8601String(),
+            'km_limit' => $kmLimit,
+            'extra_km_rate' => $this->resolveExtraKmRate($booking),
+            'fare_inclusions' => $this->resolveFareInclusions($booking),
+            'departure_date' => $booking->departure_time?->toDateString(),
+            'departure_at' => $booking->departure_time?->toIso8601String(),
             'start_amount' => (float) $this->start_amount,
             'max_driver_price' => $this->maxDriverPrice(),
             'min_driver_price' => $this->minDriverPrice(),
@@ -182,6 +191,123 @@ class BiddingSession extends Model
             'status' => $this->status,
             'closes_at' => $this->closes_at?->toIso8601String(),
             'is_open' => $this->isOpen(),
+        ];
+    }
+
+    /**
+     * Resolve plain-English vehicle examples (e.g. "Dzire, Etios or similar")
+     * from CarType without exposing customer booking internals.
+     */
+    private function resolveCabExamples(?string $cabType): string
+    {
+        $key = strtolower(trim((string) $cabType));
+        if ($key !== '') {
+            try {
+                if (Schema::hasTable('car_types')) {
+                    $models = CarType::query()
+                        ->where('category_key', $key)
+                        ->value('models');
+                    if (is_string($models) && trim($models) !== '') {
+                        $parts = array_values(array_filter(array_map('trim', explode(',', $models))));
+                        if (count($parts) >= 2) {
+                            return $parts[0].', '.$parts[1].' or similar';
+                        }
+
+                        return trim($models).' or similar';
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall back to default label below.
+            }
+        }
+
+        return match ($key) {
+            'sedan', 'prime' => 'Dzire, Etios or similar',
+            'suv' => 'Ertiga, Carens or similar',
+            'innova' => 'Innova Crysta or similar',
+            'hatchback' => 'WagonR, Swift or similar',
+            'luxury' => 'Luxury Sedan / SUV',
+            default => $cabType ? strtoupper($cabType).' or similar' : 'Sedan / Cab or similar',
+        };
+    }
+
+    /**
+     * Resolve the extra-km rate for display without exposing customer base fare.
+     */
+    private function resolveExtraKmRate(Booking $booking): float
+    {
+        $rate = (float) ($booking->extra_km_rate ?? 0);
+        if ($rate > 0) {
+            return round($rate, 2);
+        }
+
+        $key = strtolower(trim((string) $booking->cab_type));
+        if ($key !== '') {
+            try {
+                if (Schema::hasTable('car_types')) {
+                    $carRate = CarType::query()
+                        ->where('category_key', $key)
+                        ->value('extra_km_rate');
+                    if ($carRate !== null && (float) $carRate > 0) {
+                        return round((float) $carRate, 2);
+                    }
+                }
+            } catch (\Throwable) {
+                // Ignore fallback errors.
+            }
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * Build plain-language Included vs Extra labels for the driver fare pop-up.
+     * Only exposes labels (never customer fare amounts).
+     *
+     * @return array{included: array<int, string>, extra: array<int, string>}
+     */
+    private function resolveFareInclusions(Booking $booking): array
+    {
+        $included = [];
+        $extra = [];
+        $breakdown = is_array($booking->fare_breakdown) ? $booking->fare_breakdown : [];
+
+        if ((float) ($booking->toll_fare ?? 0) > 0 || (float) ($breakdown['toll_fare'] ?? 0) > 0) {
+            $included[] = 'Toll / State tax';
+        } else {
+            $extra[] = 'Toll / State tax';
+        }
+
+        $appliedFields = is_array($breakdown['applied_price_fields'] ?? null)
+            ? $breakdown['applied_price_fields']
+            : [];
+        $fieldHaystack = strtolower(implode(' ', array_map(
+            static fn ($item) => is_array($item) ? (string) ($item['label'] ?? $item['key'] ?? '') : (string) $item,
+            $appliedFields
+        )));
+        $routeNote = strtolower((string) ($breakdown['route_additional_label'] ?? ''));
+
+        $hasNight = (float) ($booking->addon_fare ?? 0) > 0
+            || str_contains($fieldHaystack, 'night')
+            || str_contains($routeNote, 'night');
+        if ($hasNight) {
+            $included[] = 'Night Allowance';
+        } else {
+            $extra[] = 'Night Allowance (if night drive)';
+        }
+
+        $hasParking = (string) $booking->trip_type === 'airport' && (float) ($booking->toll_fare ?? 0) > 0
+            || str_contains($fieldHaystack, 'parking')
+            || str_contains($routeNote, 'parking');
+        if ($hasParking) {
+            $included[] = 'Parking';
+        } else {
+            $extra[] = 'Parking';
+        }
+
+        return [
+            'included' => $included,
+            'extra' => $extra,
         ];
     }
 

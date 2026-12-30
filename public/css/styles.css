@@ -7873,6 +7873,452 @@ dialog.driver-auction-sheet-dialog::backdrop {
   cursor: wait;
 }
 
+/* Simple 8th-Pass-Friendly Fare & Bid Pop-up */
+dialog.driver-simple-bid-dialog {
+  border: none;
+  padding: 0;
+  background: transparent;
+  margin: auto;
+  width: min(460px, calc(100% - 20px));
+  max-width: 100%;
+  max-height: 92dvh;
+  overflow: visible;
+  color: #0f172a;
+}
+
+dialog.driver-simple-bid-dialog::backdrop {
+  background: rgba(11, 15, 25, 0.65);
+  backdrop-filter: blur(3px);
+}
+
+.simple-bid-card {
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 14px;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.35);
+  overflow: hidden;
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.simple-bid-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.simple-bid-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.simple-bid-booking-ref {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.simple-bid-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.simple-bid-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #0284c7;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.simple-bid-link-btn:hover {
+  color: #0369a1;
+}
+
+.simple-bid-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.simple-bid-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.simple-bid-row {
+  display: grid;
+  grid-template-columns: 98px 1fr;
+  border-bottom: 1px solid #cbd5e1;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.simple-bid-cell-label {
+  padding: 12px 10px;
+  background: #f8fafc;
+  border-right: 1px solid #cbd5e1;
+  color: #475569;
+  font-weight: 600;
+}
+
+.simple-bid-cell-value {
+  padding: 12px 14px;
+  color: #0f172a;
+  min-width: 0;
+}
+
+.simple-bid-cab-tag {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.simple-bid-fare-amt {
+  font-size: 16px;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.simple-bid-muted {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.simple-bid-lowest-pill {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.simple-bid-inc-line {
+  margin-top: 6px;
+}
+
+.simple-bid-green {
+  color: #15803d;
+}
+
+.simple-bid-extra-line {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.simple-bid-time-highlight {
+  font-size: 15px;
+  font-weight: 800;
+  color: #15803d;
+  margin-bottom: 4px;
+}
+
+.simple-bid-privacy-note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.simple-bid-actions-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 14px 14px 8px;
+  background: #f8fafc;
+}
+
+.simple-bid-btn-confirm {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #15803d;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.simple-bid-btn-confirm:hover {
+  background: #166534;
+}
+
+.simple-bid-btn-custom {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.simple-bid-btn-custom:hover {
+  background: #0369a1;
+}
+
+.simple-bid-btn-full {
+  width: 100%;
+}
+
+.simple-bid-actions-hint {
+  margin: 0;
+  padding: 0 14px 14px;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #475569;
+  text-align: center;
+}
+
+.simple-bid-ineligible-note {
+  padding: 12px 14px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.simple-bid-subpanel {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.simple-bid-subpanel[hidden],
+.simple-bid-actions-bar[hidden],
+.simple-bid-actions-hint[hidden],
+.simple-bid-ineligible-note[hidden] {
+  display: none;
+}
+
+.simple-bid-subpanel.is-confirm {
+  background: #f0fdf4;
+}
+
+.simple-bid-subpanel.is-custom {
+  background: #f0f9ff;
+}
+
+.simple-bid-subpanel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.simple-bid-subpanel-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.simple-bid-subpanel-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.simple-bid-back-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.simple-bid-rules-box {
+  background: #ffffff;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: #1e293b;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.simple-bid-price-input-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 2px solid #0284c7;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.simple-bid-rupee-sign {
+  font-size: 20px;
+  font-weight: 800;
+  color: #64748b;
+}
+
+.simple-bid-price-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.simple-bid-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.simple-bid-chip {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.simple-bid-chip.is-confirm {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.simple-bid-sentence-preview {
+  background: #ffffff;
+  border: 1px dashed #7dd3fc;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+.simple-bid-terms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+  line-height: 1.45;
+}
+
+.simple-bid-terms-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.simple-bid-terms-check a {
+  color: #0284c7;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.simple-bid-breakdown-list {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.simple-bid-breakdown-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #334155;
+}
+
+.simple-bid-breakdown-row:last-child {
+  border-bottom: none;
+}
+
+.simple-bid-note-foot {
+  margin: 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.btn-action-icon.btn-action-bid {
+  border-color: #e6c68a;
+  color: #9a6b1e;
+  background: #fffbeb;
+}
+
+.btn-action-icon.btn-action-bid:hover,
+.btn-action-icon.btn-action-bid.is-active {
+  background: #fef3c7;
+  border-color: #d49b4c;
+}
+
+.driver-card-icon-btn.is-gavel {
+  border: 1px solid #e6c68a;
+  background: #fffbeb;
+  color: #9a6b1e;
+}
+
+.driver-card-icon-btn.is-gavel:hover {
+  background: #fef3c7;
+}
+
+.driver-card-icon-btn.is-disabled {
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .simple-bid-row {
+    grid-template-columns: 86px 1fr;
+    font-size: 13px;
+  }
+
+  .simple-bid-actions-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1024px) {
   .driver-wallet-kpi-grid {
     grid-template-columns: repeat(2, 1fr);

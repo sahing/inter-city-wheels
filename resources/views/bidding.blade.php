@@ -284,7 +284,22 @@
                                     Bidding as <strong>{{ $driver->name }}</strong> &bull; {{ $driver->vehicle_model }} ({{ $driver->vehicle_plate }})
                                 </p>
                             </div>
-                            <span class="admin-badge badge-info">{{ $remainingBids }} bid{{ $remainingBids === 1 ? '' : 's' }} left</span>
+                            @php
+                                $simplePopupPayload = array_merge($payload, [
+                                    'remaining_bids' => $remainingBids,
+                                    'my_bids' => $myBids->count(),
+                                    'reload_on_submit' => true,
+                                ]);
+                            @endphp
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-sm btn-primary"
+                                    data-simple-popup="{{ json_encode($simplePopupPayload) }}"
+                                    onclick="openSimpleBidPopupFromPayload(JSON.parse(this.dataset.simplePopup))">
+                                    <span class="material-symbols-outlined" style="font-size:16px;">receipt_long</span>
+                                    <span>Fare Pop-up</span>
+                                </button>
+                                <span class="admin-badge badge-info">{{ $remainingBids }} bid{{ $remainingBids === 1 ? '' : 's' }} left</span>
+                            </div>
                         </div>
                         <div class="driver-panel-card-body">
                             @php
@@ -385,6 +400,7 @@
 </div>
 
 @if(! $missing && $payload['is_open'] && $driver !== null && $isVerified)
+@include('partials.simple_bid_popup')
 <script>
 (function () {
     const token = @json($token);

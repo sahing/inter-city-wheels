@@ -398,4 +398,35 @@ class DriverAuctionFeedTest extends TestCase
             ->assertStatus(200)
             ->assertSee('Allotted');
     }
+
+    public function test_simple_fare_popup_metadata_is_exposed_safely_and_dialog_renders(): void
+    {
+        $booking = $this->booking();
+        $session = $this->openSession($booking);
+
+        $feed = $this->actingAs($this->driverUser)
+            ->getJson('/api/driver/auctions')
+            ->assertStatus(200);
+
+        $auction = $feed->json('auctions.0');
+        $this->assertArrayHasKey('km_limit', $auction);
+        $this->assertArrayHasKey('extra_km_rate', $auction);
+        $this->assertArrayHasKey('cab_examples', $auction);
+        $this->assertArrayHasKey('fare_inclusions', $auction);
+        $this->assertIsArray($auction['fare_inclusions']['included']);
+        $this->assertIsArray($auction['fare_inclusions']['extra']);
+
+        // Both driver console and bidding page include the simple fare pop-up without replacing existing UI.
+        $this->actingAs($this->driverUser)
+            ->get('/?tab=bidding')
+            ->assertStatus(200)
+            ->assertSee('id="driver-auction-sheet-dialog"', false)
+            ->assertSee('id="driver-simple-bid-popup-dialog"', false);
+
+        $this->actingAs($this->driverUser)
+            ->get("/bid/{$session->token}")
+            ->assertStatus(200)
+            ->assertSee('id="driver-simple-bid-popup-dialog"', false)
+            ->assertSee('Fare Pop-up');
+    }
 }

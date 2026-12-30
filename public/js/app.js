@@ -6139,10 +6139,13 @@ function renderFilteredBiddingCards() {
         + '</td>'
         + '<td data-col="actions" style="text-align:right; white-space:nowrap;">'
         + '<div class="admin-actions-compact">'
+        + '<button type="button" class="btn btn-sm btn-primary driver-table-bid-btn" onclick="openSimpleBidPopup(' + auctionId + ')" title="Open Fare Pop-up">'
+        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">receipt_long</span>'
+        + '<span>Fare Pop-up</span>'
+        + '</button>'
         + (canPlaceHere
-          ? '<button type="button" class="btn btn-sm ' + (isExpanded ? 'btn-outline' : 'btn-primary') + ' driver-table-bid-btn" onclick="toggleAuctionBidDrawer(' + auctionId + ')">'
-          + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
-          + '<span>' + actionLabel + '</span>'
+          ? '<button type="button" class="btn-action-icon btn-action-bid' + (isExpanded ? ' is-active' : '') + '" onclick="toggleAuctionBidDrawer(' + auctionId + ')" aria-label="' + actionLabel + ' for ' + auctionEscape(auction.booking_reference) + '" title="' + actionLabel + '">'
+          + '<span class="material-symbols-outlined" aria-hidden="true">' + (isExpanded ? 'expand_less' : 'gavel') + '</span>'
           + '</button>'
           : '<span class="admin-badge badge-secondary" style="font-size:10px;">' + (remainingBids === 0 ? 'Limit Reached' : 'Pending KYC') + '</span>')
         + '<button type="button" class="btn-action-icon btn-action-view" onclick="openDriverAuctionDetails(' + auctionId + ')" aria-label="Quick view trip details for ' + auctionEscape(auction.booking_reference) + '" title="Trip Details">'
@@ -6239,21 +6242,23 @@ function renderFilteredBiddingCards() {
     const ctaLabel = myBids > 0 ? 'Lower Bid' : 'Place Bid';
     const cardStateCls = auction.you_are_lowest ? 'is-leading' : (myBids > 0 ? 'is-outbid' : '');
 
-    let primaryCtaHtml = '';
+    const primaryCtaHtml = '<button type="button" class="driver-card-bid-cta" onclick="openSimpleBidPopup(' + auctionId + ')">'
+      + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">receipt_long</span>'
+      + '<span>Fare Pop-up</span>'
+      + '</button>';
+
+    let optionalBidBtnHtml = '';
     if (canPlaceSheet) {
-      primaryCtaHtml = '<button type="button" class="driver-card-bid-cta" onclick="openDriverAuctionSheet(' + auctionId + ')">'
-        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">gavel</span>'
-        + '<span>' + ctaLabel + '</span>'
+      optionalBidBtnHtml = '<button type="button" class="driver-card-icon-btn is-gavel" onclick="openDriverAuctionSheet(' + auctionId + ')" aria-label="' + ctaLabel + ' for ' + auctionEscape(auction.booking_reference) + '" title="' + ctaLabel + '">'
+        + '<span class="material-symbols-outlined" aria-hidden="true">gavel</span>'
         + '</button>';
     } else if (canBidRole && remainingBids === 0) {
-      primaryCtaHtml = '<button type="button" class="driver-card-bid-cta is-disabled" disabled>'
-        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">block</span>'
-        + '<span>Bid Limit Reached</span>'
+      optionalBidBtnHtml = '<button type="button" class="driver-card-icon-btn is-disabled" disabled aria-label="Bid Limit Reached" title="Bid Limit Reached">'
+        + '<span class="material-symbols-outlined" aria-hidden="true">block</span>'
         + '</button>';
     } else {
-      primaryCtaHtml = '<button type="button" class="driver-card-bid-cta is-disabled" onclick="showToast(\'Bidding unlocks once your driver profile is verified.\', \'info\')">'
-        + '<span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">verified_user</span>'
-        + '<span>Verification Pending</span>'
+      optionalBidBtnHtml = '<button type="button" class="driver-card-icon-btn is-disabled" onclick="showToast(\'Bidding unlocks once your driver profile is verified.\', \'info\')" aria-label="Verification Pending" title="Verification Pending">'
+        + '<span class="material-symbols-outlined" aria-hidden="true">verified_user</span>'
         + '</button>';
     }
 
@@ -6299,6 +6304,7 @@ function renderFilteredBiddingCards() {
 
       + '<div class="driver-card-actions">'
       + primaryCtaHtml
+      + optionalBidBtnHtml
       + '<button type="button" class="driver-card-icon-btn is-eye" onclick="openDriverAuctionDetails(' + auctionId + ')" aria-label="Quick view details for ' + auctionEscape(auction.booking_reference) + '" title="Quick View">'
       + '<span class="material-symbols-outlined" aria-hidden="true">visibility</span>'
       + '</button>'
@@ -6655,6 +6661,396 @@ window.submitConsoleAuctionBid = async function (token, auctionId) {
   }
 };
 
+// ==========================================
+// 3B. Simple 8th-Pass-Friendly Fare & Bid Pop-up
+// ==========================================
+function formatSimpleTripTypeLabel(auction) {
+  const service = String(auction.service_type || 'cab').toLowerCase();
+  const trip = String(auction.trip_type || 'oneway').toLowerCase();
+  if (trip === 'roundtrip' || trip === 'round_trip') return 'Outstation (Round Trip)';
+  if (trip === 'airport') return 'Airport Transfer';
+  if (trip === 'local') return 'Local Rental';
+  if (service === 'cab') return 'Outstation (One-way Drop)';
+  return [service, trip].filter(Boolean).map(v => v.toUpperCase()).join(' • ');
+}
+
+function getSimpleBidRange(auction) {
+  const { hasLowest, minFloor, effectiveMax } = getAuctionPricingBounds(auction);
+  const kmLimit = Number(auction.km_limit || auction.distance_km || 0);
+  const extraKmRate = Number(auction.extra_km_rate || 0);
+  const inclusions = auction.fare_inclusions && typeof auction.fare_inclusions === 'object'
+    ? auction.fare_inclusions
+    : { included: [], extra: [] };
+  const includedList = Array.isArray(inclusions.included) ? inclusions.included : [];
+  const extraList = Array.isArray(inclusions.extra) ? inclusions.extra : [];
+  return { hasLowest, minFloor, effectiveMax, kmLimit, extraKmRate, includedList, extraList };
+}
+
+window.openSimpleBidPopup = function (auctionId) {
+  const list = Array.isArray(state.bidding?.availableTrips) ? state.bidding.availableTrips : [];
+  const auction = list.find(a => Number(a.id) === Number(auctionId));
+  if (!auction) return;
+  window.openSimpleBidPopupFromPayload(auction);
+};
+
+window.openSimpleBidPopupFromPayload = function (auction) {
+  const dialog = document.getElementById('driver-simple-bid-popup-dialog');
+  if (!auction || !dialog) return;
+
+  state.bidding = state.bidding || {};
+  state.bidding.activeSimplePopupAuction = auction;
+
+  const { hasLowest, minFloor, effectiveMax, kmLimit, extraKmRate, includedList, extraList } = getSimpleBidRange(auction);
+  const tripTypeLabel = formatSimpleTripTypeLabel(auction);
+  const cabExamples = auction.cab_examples || getAuctionCarTypeLabel(auction) || 'Sedan / Cab or similar';
+  const cabTypeBadge = getAuctionCarTypeLabel(auction);
+  const depText = auction.departure_at ? auctionDateTime(auction.departure_at) : 'Time TBD';
+  const termsUrl = (window.PLATFORM_SETTINGS && window.PLATFORM_SETTINGS.terms_conditions_url) || '/terms-conditions';
+
+  const titleEl = document.getElementById('simple-bid-booking-title');
+  if (titleEl) titleEl.textContent = auction.booking_reference || '—';
+
+  const tripCell = document.getElementById('simple-bid-trip-cell');
+  if (tripCell) {
+    tripCell.innerHTML = '<strong>' + auctionEscape(auction.pickup_city || '—') + ' &rarr; ' + auctionEscape(auction.drop_city || '—') + '</strong>, '
+      + auctionEscape(tripTypeLabel)
+      + ' for <strong>' + auctionEscape(cabExamples) + '</strong>'
+      + (cabTypeBadge ? ' <span class="simple-bid-cab-tag">(' + auctionEscape(cabTypeBadge) + ')</span>' : '');
+  }
+
+  const costCell = document.getElementById('simple-bid-cost-cell');
+  if (costCell) {
+    const kmHtml = kmLimit > 0
+      ? 'for <strong>' + auctionEscape(String(kmLimit)) + ' Km limit</strong>'
+      : 'for <strong>Fixed Route</strong>';
+    const extraKmHtml = extraKmRate > 0
+      ? ' <span class="simple-bid-muted">(Extra ' + auctionMoney(extraKmRate) + '/km)</span>'
+      : '';
+    const bidNoticeHtml = hasLowest
+      ? '<div class="simple-bid-lowest-pill">'
+        + (auction.you_are_lowest
+          ? 'You hold the lowest bid right now: <strong>' + auctionMoney(auction.current_lowest) + '</strong>'
+          : 'Lowest bid right now: <strong>' + auctionMoney(auction.current_lowest) + '</strong> &bull; Bid lower or Confirm at ' + auctionMoney(minFloor))
+        + '</div>'
+      : '';
+    const includedHtml = includedList.length
+      ? '<strong class="simple-bid-green">Included:</strong> ' + auctionEscape(includedList.join(', '))
+      : '<strong class="simple-bid-green">Included:</strong> Base Trip Fare';
+    const extraHtml = extraList.length
+      ? '<div class="simple-bid-extra-line"><strong>Extra (paid separately):</strong> ' + auctionEscape(extraList.join(', ')) + '</div>'
+      : '';
+
+    costCell.innerHTML = '<div class="simple-bid-fare-line">'
+      + 'Confirm Fare <strong class="simple-bid-fare-amt text-tabular">' + auctionMoney(minFloor) + '</strong> ' + kmHtml + extraKmHtml
+      + '</div>'
+      + bidNoticeHtml
+      + '<div class="simple-bid-inc-line">'
+      + includedHtml
+      + ' <button type="button" class="simple-bid-link-btn" onclick="toggleSimpleBidSubView(\'details\')">Details</button>'
+      + '</div>'
+      + extraHtml;
+  }
+
+  const pickupCell = document.getElementById('simple-bid-pickup-cell');
+  if (pickupCell) {
+    pickupCell.innerHTML = '<div class="simple-bid-time-highlight">' + auctionEscape(depText) + '</div>'
+      + '<div><strong>' + auctionEscape(auction.pickup_city || '—') + '</strong> drop to <strong>[' + auctionEscape(auction.drop_city || '—') + ']</strong></div>'
+      + '<div class="simple-bid-privacy-note">* Customer mobile &amp; exact pickup/drop street address unlock right after trip confirmation.</div>';
+  }
+
+  const confirmBtnAmt = document.getElementById('simple-bid-confirm-btn-amt');
+  const confirmSubmitAmt = document.getElementById('simple-bid-confirm-submit-amt');
+  const confirmSummary = document.getElementById('simple-bid-confirm-summary');
+  const confirmRules = document.getElementById('simple-bid-confirm-rules');
+  if (confirmBtnAmt) confirmBtnAmt.textContent = Math.round(minFloor).toLocaleString('en-IN');
+  if (confirmSubmitAmt) confirmSubmitAmt.textContent = Math.round(minFloor).toLocaleString('en-IN');
+  if (confirmSummary) {
+    confirmSummary.innerHTML = 'You are accepting <strong>' + auctionEscape(auction.pickup_city || '—') + ' &rarr; ' + auctionEscape(auction.drop_city || '—') + '</strong> at <strong>' + auctionMoney(minFloor) + '</strong>.';
+  }
+  if (confirmRules) {
+    confirmRules.innerHTML = '<div>&#10003; Trip will be allotted to your name immediately.</div>'
+      + '<div>&#10003; ' + (includedList.length ? auctionEscape(includedList.join(', ')) + ' included in this fare.' : 'Base trip fare for ' + (kmLimit > 0 ? kmLimit + ' Km' : 'this route') + '.') + '</div>'
+      + (extraKmRate > 0 && kmLimit > 0 ? '<div>&#10003; Extra km after ' + kmLimit + ' km: ' + auctionMoney(extraKmRate) + '/km.</div>' : '');
+  }
+
+  const customRangeHint = document.getElementById('simple-bid-custom-range-hint');
+  const customInput = document.getElementById('simple-bid-custom-input');
+  const quickChips = document.getElementById('simple-bid-quick-chips');
+  const suggested = effectiveMax > minFloor + 100 ? Math.floor(effectiveMax - 100) : minFloor;
+  if (customRangeHint) {
+    customRangeHint.innerHTML = 'Enter any price between <strong>' + auctionMoney(minFloor) + '</strong> and <strong>' + auctionMoney(effectiveMax) + '</strong>.';
+  }
+  if (customInput) {
+    customInput.min = String(minFloor);
+    customInput.max = String(effectiveMax);
+    customInput.value = String(suggested);
+  }
+  if (quickChips) {
+    const span = effectiveMax - minFloor;
+    const chips = [
+      { label: 'Confirm ' + auctionMoney(minFloor), action: 'setSimpleBidQuickPrice(' + minFloor + ')', isConfirm: true },
+      span >= 150 ? { label: '- ₹100', action: 'stepSimpleBidPrice(-100)', isConfirm: false } : null,
+      span >= 300 ? { label: '- ₹200', action: 'stepSimpleBidPrice(-200)', isConfirm: false } : null,
+      span >= 150 ? { label: '+ ₹100', action: 'stepSimpleBidPrice(100)', isConfirm: false } : null
+    ].filter(Boolean);
+    quickChips.innerHTML = chips.map(c =>
+      '<button type="button" class="simple-bid-chip ' + (c.isConfirm ? 'is-confirm' : '') + '" onclick="' + c.action + '">' + auctionEscape(c.label) + '</button>'
+    ).join('');
+  }
+
+  // Details & More Details breakdown lists
+  const detailsList = document.getElementById('simple-bid-details-list');
+  if (detailsList) {
+    detailsList.innerHTML = [
+      ['Confirm Now Price', '<strong style="color:#15803d;">' + auctionMoney(minFloor) + ' (Instant Trip)</strong>'],
+      ['Your Price Range', '<strong>' + auctionMoney(minFloor) + ' – ' + auctionMoney(effectiveMax) + '</strong>'],
+      ['Km Limit', '<strong>' + (kmLimit > 0 ? kmLimit + ' Km' : 'Fixed Route') + '</strong>'],
+      extraKmRate > 0 ? ['Extra Km Rate', '<strong>' + auctionMoney(extraKmRate) + ' / Km</strong>'] : null,
+      ['Included in Fare', '<strong style="color:#15803d;">' + (includedList.length ? auctionEscape(includedList.join(', ')) : 'Base Trip Only') + '</strong>'],
+      extraList.length ? ['Paid Separately (Extra)', '<strong>' + auctionEscape(extraList.join(', ')) + '</strong>'] : null
+    ].filter(Boolean).map(([k, v]) =>
+      '<div class="simple-bid-breakdown-row"><span>' + auctionEscape(k) + '</span><span>' + v + '</span></div>'
+    ).join('');
+  }
+
+  const moreList = document.getElementById('simple-bid-more-list');
+  if (moreList) {
+    moreList.innerHTML = [
+      ['Booking ID', '<strong style="font-family:monospace;">' + auctionEscape(auction.booking_reference || '—') + '</strong>'],
+      ['Trip Type', '<strong>' + auctionEscape(tripTypeLabel) + '</strong>'],
+      ['Car Class', '<strong>' + auctionEscape(cabExamples) + '</strong>'],
+      ['Pickup Time', '<strong style="color:#15803d;">' + auctionEscape(depText) + '</strong>'],
+      ['Route', '<strong>' + auctionEscape((auction.pickup_city || '—') + ' → ' + (auction.drop_city || '—')) + '</strong>'],
+      ['Closes', '<strong>' + auctionEscape(auctionTimeLeft(auction.closes_at)) + '</strong>']
+    ].map(([k, v]) =>
+      '<div class="simple-bid-breakdown-row"><span>' + auctionEscape(k) + '</span><span>' + v + '</span></div>'
+    ).join('');
+  }
+
+  // Terms links & reset feedback/checkboxes
+  ['simple-bid-confirm-terms-link', 'simple-bid-custom-terms-link'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.href = termsUrl;
+  });
+  ['simple-bid-confirm-terms', 'simple-bid-custom-terms'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.checked = false;
+  });
+  ['simple-bid-confirm-feedback', 'simple-bid-custom-feedback'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = ''; el.className = 'auction-bid-feedback'; }
+  });
+
+  // Eligibility gate for action buttons
+  const viewerRole = window.CURRENT_USER ? window.CURRENT_USER.role : null;
+  const isAdminViewer = Boolean(state.bidding.isAdminViewer);
+  const canBidRole = viewerRole === 'driver' || isAdminViewer || Boolean(auction.reload_on_submit);
+  const canBidNow = (state.bidding.canBid !== false || Boolean(auction.reload_on_submit)) && canBidRole;
+  const remainingBids = Number(auction.remaining_bids ?? 1);
+  const actionsBar = document.getElementById('simple-bid-actions-bar');
+  const actionsHint = document.getElementById('simple-bid-actions-hint');
+  const ineligibleNote = document.getElementById('simple-bid-ineligible-note');
+  const canAct = canBidNow && remainingBids > 0 && auction.is_open !== false;
+
+  if (actionsBar) actionsBar.hidden = !canAct;
+  if (actionsHint) actionsHint.hidden = !canAct;
+  if (ineligibleNote) {
+    ineligibleNote.hidden = canAct;
+    if (!canAct) {
+      ineligibleNote.textContent = auction.is_open === false
+        ? 'Bidding for this trip is now closed.'
+        : (remainingBids <= 0
+          ? 'You have reached the bid limit for this trip.'
+          : 'Bidding unlocks once your driver profile is verified by operations.');
+    }
+  }
+
+  window.updateSimpleBidCustomPreview();
+  window.showSimpleBidSubView('main');
+
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+};
+
+window.closeSimpleBidPopup = function () {
+  const dialog = document.getElementById('driver-simple-bid-popup-dialog');
+  if (!dialog) return;
+  if (typeof dialog.close === 'function' && dialog.open) {
+    dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+  }
+};
+
+window.showSimpleBidSubView = function (view) {
+  const panels = {
+    main: 'simple-bid-main-view',
+    confirm: 'simple-bid-confirm-panel',
+    custom: 'simple-bid-custom-panel',
+    details: 'simple-bid-details-panel',
+    more: 'simple-bid-more-panel'
+  };
+  Object.entries(panels).forEach(([key, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = key !== view;
+  });
+};
+
+window.toggleSimpleBidSubView = function (view) {
+  const map = { details: 'simple-bid-details-panel', more: 'simple-bid-more-panel' };
+  const target = document.getElementById(map[view] || '');
+  if (target && !target.hidden) {
+    window.showSimpleBidSubView('main');
+  } else {
+    window.showSimpleBidSubView(view);
+  }
+};
+
+window.setSimpleBidQuickPrice = function (val) {
+  const input = document.getElementById('simple-bid-custom-input');
+  if (input) input.value = String(Math.round(Number(val)));
+  window.updateSimpleBidCustomPreview();
+};
+
+window.stepSimpleBidPrice = function (delta) {
+  const auction = state.bidding?.activeSimplePopupAuction;
+  const input = document.getElementById('simple-bid-custom-input');
+  if (!auction || !input) return;
+  const { minFloor, effectiveMax } = getSimpleBidRange(auction);
+  const current = Number(input.value || effectiveMax);
+  const next = Math.max(minFloor, Math.min(effectiveMax, Math.round(current + delta)));
+  input.value = String(next);
+  window.updateSimpleBidCustomPreview();
+};
+
+window.updateSimpleBidCustomPreview = function () {
+  const auction = state.bidding?.activeSimplePopupAuction;
+  const input = document.getElementById('simple-bid-custom-input');
+  const box = document.getElementById('simple-bid-custom-sentence');
+  if (!auction || !box) return;
+  const { minFloor, effectiveMax } = getSimpleBidRange(auction);
+  const val = Number(input ? input.value : 0);
+  if (!val || val < minFloor || val > effectiveMax) {
+    box.innerHTML = '<span style="color:#b91c1c; font-weight:700;">Please enter a price between ' + auctionMoney(minFloor) + ' and ' + auctionMoney(effectiveMax) + '.</span>';
+    return;
+  }
+  if (val === minFloor) {
+    box.innerHTML = '<strong style="color:#15803d;">Instant Confirm!</strong> "I will do <strong>' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + '</strong> trip for <strong>' + auctionMoney(val) + '</strong> and get it immediately."';
+    return;
+  }
+  box.innerHTML = '"I will do <strong>' + auctionEscape(auction.pickup_city) + ' &rarr; ' + auctionEscape(auction.drop_city) + '</strong> trip for <strong style="color:#0369a1;">' + auctionMoney(val) + '</strong>."';
+};
+
+async function submitSimpleBidRequest(amount, feedbackEl, submitBtn, loadingText) {
+  const auction = state.bidding?.activeSimplePopupAuction;
+  if (!auction) return;
+  const showMsg = (text, ok) => {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = text;
+    feedbackEl.className = 'auction-bid-feedback ' + (ok ? 'ok' : 'error');
+  };
+
+  const origHtml = submitBtn ? submitBtn.innerHTML : '';
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = loadingText || 'Submitting…';
+  }
+
+  try {
+    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    if (csrfMeta && csrfMeta.getAttribute('content')) {
+      headers['X-CSRF-TOKEN'] = csrfMeta.getAttribute('content');
+    }
+
+    const res = await fetch('/api/bidding/' + encodeURIComponent(auction.token) + '/bids', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ amount: amount, agreed_terms: true })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.success) {
+      const errText = data.message || 'Could not place bid. Check the amount and try again.';
+      showMsg(errText, false);
+      if (typeof showToast === 'function') showToast(errText, 'warning');
+      return;
+    }
+
+    if (typeof showToast === 'function') {
+      showToast(data.message || 'Your price has been sent!', 'success');
+    }
+    window.closeSimpleBidPopup();
+    if (auction.reload_on_submit) {
+      window.location.reload();
+      return;
+    }
+    await renderBiddingList();
+    if (data.instant_win) {
+      if (typeof window.refreshDriverTripsList === 'function') window.refreshDriverTripsList();
+      if (typeof window.refreshDriverPaymentHistory === 'function') window.refreshDriverPaymentHistory();
+    }
+  } catch (err) {
+    console.error('submitSimpleBidRequest', err);
+    showMsg('Network error. Please try again.', false);
+  } finally {
+    if (submitBtn && document.body.contains(submitBtn)) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = origHtml;
+    }
+  }
+}
+
+window.submitSimpleBidConfirm = async function () {
+  const auction = state.bidding?.activeSimplePopupAuction;
+  if (!auction) return;
+  const terms = document.getElementById('simple-bid-confirm-terms');
+  const feedback = document.getElementById('simple-bid-confirm-feedback');
+  const btn = document.getElementById('simple-bid-confirm-submit-btn');
+  if (terms && !terms.checked) {
+    if (feedback) {
+      feedback.textContent = 'Please agree to the Terms & Conditions first.';
+      feedback.className = 'auction-bid-feedback error';
+    }
+    terms.focus();
+    return;
+  }
+  const { minFloor } = getSimpleBidRange(auction);
+  await submitSimpleBidRequest(minFloor, feedback, btn, 'Confirming…');
+};
+
+window.submitSimpleBidCustom = async function () {
+  const auction = state.bidding?.activeSimplePopupAuction;
+  if (!auction) return;
+  const input = document.getElementById('simple-bid-custom-input');
+  const terms = document.getElementById('simple-bid-custom-terms');
+  const feedback = document.getElementById('simple-bid-custom-feedback');
+  const btn = document.getElementById('simple-bid-custom-submit-btn');
+  const { minFloor, effectiveMax } = getSimpleBidRange(auction);
+  const amount = Number(input ? input.value : 0);
+
+  if (!amount || isNaN(amount) || amount < minFloor || amount > effectiveMax) {
+    if (feedback) {
+      feedback.textContent = `Enter a price between ${auctionMoney(minFloor)} and ${auctionMoney(effectiveMax)}.`;
+      feedback.className = 'auction-bid-feedback error';
+    }
+    if (input) input.focus();
+    return;
+  }
+  if (terms && !terms.checked) {
+    if (feedback) {
+      feedback.textContent = 'Please agree to the Terms & Conditions first.';
+      feedback.className = 'auction-bid-feedback error';
+    }
+    terms.focus();
+    return;
+  }
+  await submitSimpleBidRequest(amount, feedback, btn, 'Sending…');
+};
+
 function getPlatformSupportContact() {
   const settings = window.PLATFORM_SETTINGS || {};
   const phone = String(settings.legal_contact_helpline || settings.invoice_support_phone || '700 3434 088').trim() || '700 3434 088';
@@ -6811,8 +7207,8 @@ function openDriverAuctionDetails(auctionId) {
   const canBidNow = state.bidding.canBid !== false && (viewerRole === 'driver' || Boolean(state.bidding.isAdminViewer));
   const canPlace = canBidNow && Number(a.remaining_bids ?? 0) > 0 && a.is_open !== false;
   const placeBidBtn = canPlace
-    ? `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openDriverAuctionSheet(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>${Number(a.my_bids || 0) > 0 ? 'Lower Bid' : 'Place Bid'}</span></button>`
-    : '';
+    ? `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openSimpleBidPopup(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">receipt_long</span><span>Fare Pop-up</span></button><button type="button" class="btn btn-sm btn-outline" onclick="closeModal('driver-item-details-modal'); openDriverAuctionSheet(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">gavel</span><span>${Number(a.my_bids || 0) > 0 ? 'Lower Bid' : 'Place Bid'}</span></button>`
+    : `<button type="button" class="btn btn-sm btn-primary" onclick="closeModal('driver-item-details-modal'); openSimpleBidPopup(${Number(a.id)});"><span class="material-symbols-outlined" style="font-size:15px;">receipt_long</span><span>Fare Pop-up</span></button>`;
   showDriverDetailsScreen('Auction ' + (a.booking_reference || ''), 'gavel', [
     { label: 'Route', value: (a.pickup_city || '—') + ' → ' + (a.drop_city || '—') },
     { label: 'Car Type', value: getAuctionCarTypeLabel(a) || 'Any Cab' },
