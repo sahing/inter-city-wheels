@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AbandonedCartAdminController;
 use App\Http\Controllers\Admin\AirportHubAdminController;
 use App\Http\Controllers\Admin\BerthRouteAdminController;
 use App\Http\Controllers\Admin\BiddingAdminController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Admin\SeatLayoutAdminController;
 use App\Http\Controllers\Admin\UserAdminController;
 use App\Http\Controllers\Admin\VehicleAdminController;
 use App\Http\Controllers\Admin\WorkflowConfigController;
+use App\Http\Controllers\Api\AbandonedCartController;
 use App\Http\Controllers\Api\BiddingController;
 use App\Http\Controllers\Api\LocationSearchController;
 use App\Http\Controllers\Api\RazorpayWebhookController;
@@ -187,6 +189,11 @@ Route::prefix('api')->group(function () {
         ]);
     })->name('api.carTypes.active');
 
+    // Checkout / cart abandonment tracking for guests and customers
+    Route::post('/abandoned-carts/track', [AbandonedCartController::class, 'track'])
+        ->middleware('throttle:60,1')
+        ->name('api.abandonedCarts.track');
+
     // Booking creation requires a signed-in customer — see the authenticated
     // group below. Browsing, quoting and ticket retrieval stay anonymous.
 
@@ -329,6 +336,15 @@ Route::prefix('api')->middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/bookings/{id}/verify-payment', [BookingAdminController::class, 'verifyPayment'])->name('api.admin.bookings.verifyPayment');
     Route::post('/admin/bookings/{id}/resend-email', [BookingAdminController::class, 'resendEmail'])->name('api.admin.bookings.resendEmail');
     Route::get('/admin/bookings/{id}/invoice', [BookingAdminController::class, 'invoice'])->name('api.admin.bookings.invoice');
+
+    // Abandoned Carts & Checkout Drop-off Logs
+    Route::get('/admin/abandoned-carts', [AbandonedCartAdminController::class, 'index'])->name('api.admin.abandonedCarts.index');
+    Route::get('/admin/abandoned-carts/{id}', [AbandonedCartAdminController::class, 'show'])->name('api.admin.abandonedCarts.show');
+    Route::put('/admin/abandoned-carts/{id}', [AbandonedCartAdminController::class, 'update'])->name('api.admin.abandonedCarts.update');
+    Route::post('/admin/abandoned-carts/{id}/send-recovery-email', [AbandonedCartAdminController::class, 'sendRecoveryEmail'])->name('api.admin.abandonedCarts.sendEmail');
+    Route::post('/admin/abandoned-carts/{id}/convert', [AbandonedCartAdminController::class, 'convertToBooking'])->name('api.admin.abandonedCarts.convert');
+    Route::delete('/admin/abandoned-carts/{id}', [AbandonedCartAdminController::class, 'destroy'])->name('api.admin.abandonedCarts.destroy');
+    Route::delete('/admin/abandoned-carts', [AbandonedCartAdminController::class, 'clear'])->name('api.admin.abandonedCarts.clear');
 
     // Users & Drivers Directory
     Route::get('/admin/users', [UserAdminController::class, 'index'])->name('api.admin.users.index');

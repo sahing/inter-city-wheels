@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Admin\AbandonedCartAdminController;
+use App\Models\AbandonedCart;
 use App\Models\BerthRoute;
 use App\Models\Booking;
 use App\Models\Coupon;
@@ -98,6 +100,19 @@ class HomeController extends Controller
             'avg_latency_ms' => 0,
             'by_provider' => [],
         ];
+        $adminAbandonedCarts = collect();
+        $adminAbandonedCartStats = [
+            'total' => 0,
+            'unconverted' => 0,
+            'abandoned' => 0,
+            'in_progress' => 0,
+            'contacted' => 0,
+            'converted' => 0,
+            'dismissed' => 0,
+            'with_contact' => 0,
+            'potential_revenue' => 0.0,
+            'conversion_rate' => 0.0,
+        ];
         $referralSummary = null;
         $referralSettings = \App\Models\PlatformSetting::referralSettings();
 
@@ -182,6 +197,15 @@ class HomeController extends Controller
                     'by_provider' => $byProviderMap,
                 ];
             }
+            if (\Illuminate\Support\Facades\Schema::hasTable('abandoned_carts')) {
+                $adminAbandonedCarts = AbandonedCart::with(['user', 'convertedBooking'])
+                    ->unconverted()
+                    ->orderByDesc('last_activity_at')
+                    ->orderByDesc('id')
+                    ->limit(30)
+                    ->get();
+                $adminAbandonedCartStats = AbandonedCartAdminController::computeStats();
+            }
             $driverProfile = Driver::first();
             if ($driverProfile) {
                 $driverMyVehicles = DriverVehicle::where('driver_id', $driverProfile->id)->latest()->get();
@@ -234,6 +258,8 @@ class HomeController extends Controller
             'adminEmailLogStats',
             'adminMapLogs',
             'adminMapLogStats',
+            'adminAbandonedCarts',
+            'adminAbandonedCartStats',
             'localPackages',
             'airportHubs',
             'allCarTypes',

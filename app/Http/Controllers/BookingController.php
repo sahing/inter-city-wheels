@@ -6,6 +6,7 @@ use App\Exceptions\BerthUnavailable;
 use App\Exceptions\DistanceUnresolvable;
 use App\Exceptions\RegionGeofenceViolation;
 use App\Exceptions\SameLocationNotAllowed;
+use App\Models\AbandonedCart;
 use App\Models\Booking;
 use App\Models\BookingModification;
 use App\Models\CustomerTraveller;
@@ -98,6 +99,7 @@ class BookingController extends Controller
             'from_lng' => 'nullable|numeric|between:-180,180',
             'to_lat' => 'nullable|numeric|between:-90,90',
             'to_lng' => 'nullable|numeric|between:-180,180',
+            'cart_token' => ['nullable', 'string', 'regex:/^[A-Za-z0-9\-_]{8,80}$/'],
         ]);
 
         $tripType = $validated['trip_type'] ?? 'oneway';
@@ -597,6 +599,7 @@ class BookingController extends Controller
         ]);
 
         $savedCustomerMeta = $this->syncCustomerProfileAndTravellerFromBooking($request, $booking);
+        $this->markAbandonedCartConverted($validated['cart_token'] ?? null, $booking);
 
         return response()->json([
             'success' => true,
@@ -1314,5 +1317,38 @@ class BookingController extends Controller
         }
 
         return $result;
+    }
+
+    private function markAbandonedCartConverted(?string $cartToken, Booking $booking): void
+    {
+        $cart = null;
+        if ($cartToken !== null && trim($cartToken) !== '') {
+            $cart = AbandonedCart::where('cart_token', trim($cartToken))
+                ->where('status', '!=', AbandonedCart::STATUS_CONVERTED)
+                ->first();
+        }
+
+        if (! $cart && $booking->customer_user_id) {
+            $cart = AbandonedCart::unconverted()
+                ->where('user_id', $booking->customer_user_id)
+                ->where('service_type', $booking->service_type)
+                ->where('last_activity_at', '>=', now()->subHours(2))
+                ->orderByDesc('last_activity_at')
+                ->first();
+        }
+
+        if (! $cart) {
+            return;
+        }
+
+        $cart->forceFill([
+            'status' => AbandonedCart::STATUS_CONVERTED,
+            'converted_booking_id' => $booking->id,
+            'converted_at' => now(),
+            'user_id' => $booking->customer_user_id ?? $cart->user_id,
+            'customer_name' => $booking->customer_name ?: $cart->customer_name,
+            'customer_phone' => $booking->customer_phone ?: $cart->customer_phone,
+            'customer_email' => $booking->customer_email ?: $cart->customer_email,
+        ])->save();
     }
 }

@@ -3749,6 +3749,13 @@
                                             <span class="admin-nav-badge badge-info">{{ count($workflowStages) }} Stages</span>
                                         </a>
                                     </li>
+                                    <li>
+                                        <a href="javascript:void(0)" class="admin-nav-link admin-nav-sublink" data-section="abandoned-carts" onclick="switchAdminSection('abandoned-carts')" style="padding:6px 10px; font-size:12px;">
+                                            <span class="material-symbols-outlined admin-nav-icon" style="font-size:16px;">remove_shopping_cart</span>
+                                            <span class="admin-nav-text">Abandoned Carts</span>
+                                            <span class="admin-nav-badge {{ ($adminAbandonedCartStats['unconverted'] ?? 0) > 0 ? 'badge-danger' : 'badge-secondary' }}" id="admin-badge-abandoned-carts-count">{{ $adminAbandonedCartStats['unconverted'] ?? 0 }}</span>
+                                        </a>
+                                    </li>
                                 </ul>
                             </li>
 
@@ -4065,6 +4072,18 @@
                                         <span class="material-symbols-outlined" style="font-size:14px;">arrow_forward</span>
                                     </a>
                                 </div>
+
+                                <div class="admin-small-box box-rose">
+                                    <div class="box-inner">
+                                        <div class="box-stat" id="admin-stat-abandoned-carts">{{ $adminAbandonedCartStats['unconverted'] ?? 0 }} Carts</div>
+                                        <div class="box-label" id="admin-stat-abandoned-carts-sub">Abandoned Carts (₹{{ number_format($adminAbandonedCartStats['potential_revenue'] ?? 0) }} potential)</div>
+                                    </div>
+                                    <span class="material-symbols-outlined box-bg-icon">remove_shopping_cart</span>
+                                    <a href="javascript:void(0)" class="box-footer" onclick="switchAdminSection('abandoned-carts')">
+                                        <span>Inspect drop-offs</span>
+                                        <span class="material-symbols-outlined" style="font-size:14px;">arrow_forward</span>
+                                    </a>
+                                </div>
                             </div>
 
                             <!-- Split Grid: Live Bidding & Recent Bookings -->
@@ -4195,6 +4214,132 @@
                                         </table>
                                     </div>
                                     <div class="admin-pagination-bar" id="pag-bar-dashboard-bookings"></div>
+                                </div>
+                            </div>
+
+                            <!-- Abandoned Carts & Checkout Drop-offs Log (Dashboard Overview) -->
+                            <div class="card" style="margin-top:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:#e11d48; font-size:18px;">remove_shopping_cart</span>
+                                            <span>Abandoned Carts &amp; Checkout Drop-offs</span>
+                                        </h3>
+                                        <p class="card-subtitle">Customers &amp; guests who started booking or checkout without completing payment</p>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:8px;">
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="refreshDashboardAbandonedCarts()" title="Refresh abandoned cart log">
+                                            <span class="material-symbols-outlined" style="font-size:14px;">refresh</span>
+                                            <span>Refresh</span>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="switchAdminSection('abandoned-carts')">View All Drop-offs</button>
+                                    </div>
+                                </div>
+                                <div class="admin-table-responsive">
+                                    <table class="admin-data-table admin-table-compact">
+                                        <thead>
+                                            <tr>
+                                                <th>Customer / Contact</th>
+                                                <th>Route &amp; Cab</th>
+                                                <th>Dropped At</th>
+                                                <th>Est. Fare</th>
+                                                <th>Last Activity</th>
+                                                <th>Status</th>
+                                                <th style="text-align:right;">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-dashboard-abandoned-carts-tbody">
+                                            @forelse(($adminAbandonedCarts ?? collect())->take(8) as $ac)
+                                            @php
+                                                $acPres = $ac->presentForAdmin(false);
+                                                $acEff = $acPres['effective_status'];
+                                                $acBadgeClass = match($acEff) {
+                                                    'contacted' => 'badge-info',
+                                                    'in_progress' => 'badge-gold',
+                                                    'converted' => 'badge-success',
+                                                    'dismissed' => 'badge-secondary',
+                                                    default => 'badge-danger',
+                                                };
+                                                $acStatusLabel = match($acEff) {
+                                                    'in_progress' => 'Live Checkout',
+                                                    'contacted' => 'Contacted',
+                                                    'converted' => 'Converted',
+                                                    'dismissed' => 'Dismissed',
+                                                    default => 'Abandoned',
+                                                };
+                                            @endphp
+                                            <tr>
+                                                <td>
+                                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                        <span style="font-weight:700; color:#0f172a; font-size:12.5px;">{{ $acPres['customer_name'] }}</span>
+                                                        <span class="admin-badge {{ $acPres['is_guest'] ? 'badge-secondary' : 'badge-primary' }}" style="font-size:9px; padding:1px 5px;">{{ $acPres['is_guest'] ? 'Guest' : 'Customer' }}</span>
+                                                    </div>
+                                                    <div style="font-size:11px; color:#64748b;">
+                                                        @if($acPres['customer_phone'])
+                                                            <a href="tel:{{ $acPres['customer_phone'] }}" style="color:#0284c7; text-decoration:none; font-weight:600;">{{ $acPres['customer_phone'] }}</a>
+                                                        @endif
+                                                        @if($acPres['customer_email'])
+                                                            <span>{{ $acPres['customer_phone'] ? ' • ' : '' }}{{ $acPres['customer_email'] }}</span>
+                                                        @elseif(!$acPres['customer_phone'])
+                                                            <span>No contact entered yet</span>
+                                                        @endif
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div style="font-size:12px; font-weight:600; color:#0f172a;">{{ $acPres['route_summary'] }}</div>
+                                                    <div style="font-size:10.5px; color:#64748b;">
+                                                        {{ strtoupper((string) ($acPres['trip_type'] ?: $acPres['service_type'])) }}
+                                                        @if($acPres['fleet_category'])
+                                                            &bull; <strong>{{ strtoupper((string) $acPres['fleet_category']) }}</strong>
+                                                        @endif
+                                                        @if($acPres['departure_time'])
+                                                            &bull; {{ $acPres['departure_time'] }}
+                                                        @endif
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <span class="admin-badge badge-warning" style="font-size:10px;">{{ $acPres['stage_label'] }}</span>
+                                                </td>
+                                                <td style="font-weight:800; color:#0f172a;">
+                                                    {{ $acPres['estimated_total'] > 0 ? '₹'.number_format($acPres['estimated_total']) : '—' }}
+                                                </td>
+                                                <td style="font-size:11.5px; color:#475569;">{{ $acPres['last_activity_human'] ?: 'Just now' }}</td>
+                                                <td>
+                                                    <span class="admin-badge {{ $acBadgeClass }}" style="font-size:10px;">{{ $acStatusLabel }}</span>
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <div style="display:inline-flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">
+                                                        <button type="button" class="btn-action-icon btn-action-view" onclick="openAbandonedCartModal({{ $ac->id }})" title="Inspect Stage Trace &amp; Follow Up">
+                                                            <span class="material-symbols-outlined">visibility</span>
+                                                        </button>
+                                                        @if($acPres['customer_phone'])
+                                                        <a href="tel:{{ $acPres['customer_phone'] }}" class="btn-action-icon" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;" title="Call Customer">
+                                                            <span class="material-symbols-outlined">call</span>
+                                                        </a>
+                                                        @endif
+                                                        @if($acPres['whatsapp_phone'])
+                                                        <a href="https://wa.me/{{ $acPres['whatsapp_phone'] }}?text={{ urlencode('Hi '.$acPres['customer_name'].', we noticed you were checking a trip ('.$acPres['route_summary'].') on Intercity Wheels. Need any help completing your booking?') }}" target="_blank" rel="noopener noreferrer" class="btn-action-icon" style="background:#ecfdf5; color:#047857; border:1px solid #6ee7b7;" title="Follow up on WhatsApp">
+                                                            <span class="material-symbols-outlined">chat</span>
+                                                        </a>
+                                                        @endif
+                                                        <button type="button" class="btn-action-icon" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe;" onclick="openAbandonedCartModal({{ $ac->id }}, 'email')" title="Send Recovery Email">
+                                                            <span class="material-symbols-outlined">mail</span>
+                                                        </button>
+                                                        <button type="button" class="btn-action-icon" style="background:#fef3c7; color:#92400e; border:1px solid #fde68a;" onclick="openAbandonedCartModal({{ $ac->id }}, 'convert')" title="Manually Convert to Booking">
+                                                            <span class="material-symbols-outlined">add_task</span>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr data-empty-row="1">
+                                                <td colspan="7" style="text-align:center; color:#94a3b8; padding:20px;">
+                                                    No abandoned carts logged yet. Drop-offs during cab or berth checkout will appear here automatically.
+                                                </td>
+                                            </tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
                         </div>
@@ -4548,6 +4693,126 @@
                                     </table>
                                 </div>
                                 <div class="admin-pagination-bar" id="pag-bar-admin-bookings"></div>
+                            </div>
+                        </div>
+
+                        <!-- 3B. ABANDONED CARTS & CHECKOUT DROP-OFFS -->
+                        <div class="admin-section" id="admin-sec-abandoned-carts">
+                            <div class="card" style="margin-bottom:20px;">
+                                <div class="card-header" style="flex-wrap:wrap; gap:12px;">
+                                    <div>
+                                        <h3 class="card-title">
+                                            <span class="material-symbols-outlined" style="color:#e11d48; font-size:20px; vertical-align:middle;">remove_shopping_cart</span>
+                                            <span>Abandoned Carts &amp; Checkout Drop-off Log</span>
+                                        </h3>
+                                        <p class="card-subtitle">Track incomplete bookings from vehicle selection, passenger checkout, login gate, and payment screens for recovery follow-up</p>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="loadAdminAbandonedCarts(1)" title="Refresh Abandoned Carts">
+                                            <span class="material-symbols-outlined" style="font-size:15px;">refresh</span>
+                                            <span>Refresh</span>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline" onclick="clearAdminAbandonedCarts('dismissed')" title="Remove dismissed cart records">
+                                            <span class="material-symbols-outlined" style="font-size:15px;">cleaning_services</span>
+                                            <span>Clear Dismissed</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Summary KPI Strip -->
+                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:16px;">
+                                    <div style="background:#fff1f2; border:1px solid #fecdd3; border-radius:10px; padding:12px 14px;">
+                                        <div style="font-size:11px; font-weight:700; color:#be123c; text-transform:uppercase;">Unconverted Carts</div>
+                                        <div id="ac-kpi-unconverted" style="font-size:22px; font-weight:800; color:#881337; margin-top:2px;">{{ $adminAbandonedCartStats['unconverted'] ?? 0 }}</div>
+                                    </div>
+                                    <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:12px 14px;">
+                                        <div style="font-size:11px; font-weight:700; color:#0369a1; text-transform:uppercase;">With Contact Info</div>
+                                        <div id="ac-kpi-with-contact" style="font-size:22px; font-weight:800; color:#0c4a6e; margin-top:2px;">{{ $adminAbandonedCartStats['with_contact'] ?? 0 }}</div>
+                                    </div>
+                                    <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:12px 14px;">
+                                        <div style="font-size:11px; font-weight:700; color:#b45309; text-transform:uppercase;">Potential Revenue</div>
+                                        <div id="ac-kpi-potential" style="font-size:22px; font-weight:800; color:#78350f; margin-top:2px;">₹{{ number_format($adminAbandonedCartStats['potential_revenue'] ?? 0) }}</div>
+                                    </div>
+                                    <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:12px 14px;">
+                                        <div style="font-size:11px; font-weight:700; color:#15803d; text-transform:uppercase;">Recovered / Converted</div>
+                                        <div id="ac-kpi-converted" style="font-size:22px; font-weight:800; color:#14532d; margin-top:2px;">{{ $adminAbandonedCartStats['converted'] ?? 0 }} <span style="font-size:12px; font-weight:700;">({{ $adminAbandonedCartStats['conversion_rate'] ?? 0 }}%)</span></div>
+                                    </div>
+                                </div>
+
+                                <!-- Filter & Search Toolbar -->
+                                <div class="admin-bookings-toolbar">
+                                    <div class="admin-search-box">
+                                        <span class="material-symbols-outlined">search</span>
+                                        <input type="text" id="admin-ac-search-input" placeholder="Search customer, phone, email, route, city..." oninput="debouncedLoadAdminAbandonedCarts()">
+                                    </div>
+                                    <div class="admin-toolbar-filters">
+                                        <div class="admin-filter-item">
+                                            <label>Status:</label>
+                                            <select id="admin-ac-filter-status" onchange="loadAdminAbandonedCarts(1)">
+                                                <option value="unconverted" selected>Unconverted (Abandoned + Live + Contacted)</option>
+                                                <option value="abandoned">Abandoned Only</option>
+                                                <option value="in_progress">Live Checkout (&lt;15m)</option>
+                                                <option value="contacted">Contacted</option>
+                                                <option value="converted">Converted to Booking</option>
+                                                <option value="dismissed">Dismissed</option>
+                                                <option value="all">All Logs</option>
+                                            </select>
+                                        </div>
+                                        <div class="admin-filter-item">
+                                            <label>Stage:</label>
+                                            <select id="admin-ac-filter-stage" onchange="loadAdminAbandonedCarts(1)">
+                                                <option value="all">All Stages</option>
+                                                <option value="route_search">Step 1: Route Search</option>
+                                                <option value="vehicle_selection">Step 2: Vehicle Selection</option>
+                                                <option value="checkout_details">Step 3: Passenger &amp; Checkout</option>
+                                                <option value="login_gate">Login Gate</option>
+                                                <option value="payment_method">Payment Method Modal</option>
+                                                <option value="upi_qr">UPI QR Screen</option>
+                                                <option value="upi_utr">UPI UTR Screen</option>
+                                                <option value="berth_selection">Sleeper Berth Checkout</option>
+                                            </select>
+                                        </div>
+                                        <div class="admin-filter-item">
+                                            <label>Type:</label>
+                                            <select id="admin-ac-filter-trip-type" onchange="loadAdminAbandonedCarts(1)">
+                                                <option value="all">All Types</option>
+                                                <option value="oneway">One-Way</option>
+                                                <option value="roundtrip">Round-Trip</option>
+                                                <option value="local">Local Hourly</option>
+                                                <option value="airport">Airport</option>
+                                                <option value="bus">Sleeper Bus</option>
+                                            </select>
+                                        </div>
+                                        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:#334155; cursor:pointer; padding:4px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;">
+                                            <input type="checkbox" id="admin-ac-filter-contact" onchange="loadAdminAbandonedCarts(1)">
+                                            <span>Has Contact</span>
+                                        </label>
+                                        <button type="button" class="btn btn-xs btn-outline" onclick="resetAdminAbandonedCartFilters()">Reset</button>
+                                        <span class="admin-count-pill" id="admin-ac-total-pill">{{ $adminAbandonedCartStats['unconverted'] ?? 0 }} Records</span>
+                                    </div>
+                                </div>
+
+                                <div class="admin-table-responsive">
+                                    <table class="admin-data-table admin-table-compact admin-mobile-card-table" id="admin-abandoned-carts-table">
+                                        <thead>
+                                            <tr>
+                                                <th>LAST ACTIVITY &amp; CREATED</th>
+                                                <th>CUSTOMER &amp; CONTACT</th>
+                                                <th>ROUTE, PICKUP &amp; CAB</th>
+                                                <th>DROP-OFF STAGE</th>
+                                                <th>EST. FARE</th>
+                                                <th>STATUS</th>
+                                                <th style="text-align:right;">ACTIONS</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="admin-abandoned-carts-tbody">
+                                            <tr>
+                                                <td colspan="7" style="text-align:center; padding:28px; color:#94a3b8;">Loading abandoned carts...</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="admin-pagination-bar" id="pag-bar-admin-abandoned-carts"></div>
                             </div>
                         </div>
 
@@ -11857,6 +12122,236 @@ $routeCitySuggestions = collect($serviceLocations ?? [])->pluck('name')
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-email-log-modal')">Close</button>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== -->
+<!-- MODAL: ADMIN ABANDONED CART DETAIL & FOLLOW-UP           -->
+<!-- ======================================================== -->
+<div class="modal-overlay" id="admin-abandoned-cart-modal" data-static-backdrop="1">
+    <div class="modal-dialog" style="max-width: 780px;">
+        <div class="modal-header">
+            <h3 class="modal-title" style="display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-outlined" style="color:#e11d48; font-size:20px;">remove_shopping_cart</span>
+                <span>Abandoned Cart Inspection &amp; Recovery</span>
+                <span id="ac-modal-guest-badge" class="admin-badge badge-secondary" style="font-size:10px;">Guest</span>
+            </h3>
+            <button type="button" class="modal-close-btn" onclick="closeModal('admin-abandoned-cart-modal')">×</button>
+        </div>
+        <div class="modal-body" style="padding:16px 20px; max-height:82vh; overflow-y:auto;">
+            <input type="hidden" id="ac-modal-id" value="">
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:14px; font-size:12px;">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:9px 11px;">
+                    <div style="color:#64748b; font-size:10.5px;">Customer / Visitor</div>
+                    <div id="ac-modal-customer" style="font-weight:700; color:#0f172a; margin-top:2px;">—</div>
+                    <div id="ac-modal-contact" style="color:#0284c7; font-size:11.5px; margin-top:2px; word-break:break-word;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:9px 11px;">
+                    <div style="color:#64748b; font-size:10.5px;">Abandoned At Stage &amp; Status</div>
+                    <div id="ac-modal-stage" style="font-weight:700; color:#b45309; margin-top:2px;">—</div>
+                    <div id="ac-modal-timestamps" style="color:#64748b; font-size:11px; margin-top:2px;">—</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:9px 11px;">
+                    <div style="color:#64748b; font-size:10.5px;">Estimated Total &amp; Payment</div>
+                    <div id="ac-modal-fare" style="font-weight:800; color:#0f172a; font-size:15px; margin-top:2px;">—</div>
+                    <div id="ac-modal-payment" style="color:#64748b; font-size:11px; margin-top:2px;">—</div>
+                </div>
+            </div>
+
+            <!-- Stage Trace Timeline -->
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; margin-bottom:14px;">
+                <div style="font-size:11px; font-weight:800; color:#92400e; text-transform:uppercase; margin-bottom:6px;">Stage Trace Timeline (Funnel Path)</div>
+                <div id="ac-modal-stage-trail" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11.5px;"></div>
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:14px; font-size:12px;">
+                <div style="font-size:11px; font-weight:800; color:#334155; text-transform:uppercase; margin-bottom:8px;">Trip &amp; Cart Snapshot</div>
+                <div id="ac-modal-trip-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;"></div>
+            </div>
+
+            <!-- Quick Recovery Actions Toolbar -->
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; padding:10px 12px; background:#f1f5f9; border-radius:8px;">
+                <span style="font-size:11px; font-weight:800; color:#334155; text-transform:uppercase; margin-right:4px;">Recovery Actions:</span>
+                <a id="ac-modal-call-btn" href="#" class="btn btn-xs btn-outline" style="display:none; background:#ffffff;">
+                    <span class="material-symbols-outlined" style="font-size:14px; color:#1d4ed8;">call</span>
+                    <span>Call</span>
+                </a>
+                <a id="ac-modal-wa-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline" style="display:none; color:#047857; border-color:#6ee7b7; background:#ecfdf5;">
+                    <span class="material-symbols-outlined" style="font-size:14px;">chat</span>
+                    <span>WhatsApp</span>
+                </a>
+                <button type="button" class="btn btn-xs btn-outline" style="color:#6d28d9; border-color:#ddd6fe; background:#f5f3ff;" onclick="toggleAbandonedCartActionPanel('email')">
+                    <span class="material-symbols-outlined" style="font-size:14px;">mail</span>
+                    <span>Send Recovery Email</span>
+                </button>
+                <button type="button" id="ac-modal-open-convert-btn" class="btn btn-xs btn-primary" onclick="toggleAbandonedCartActionPanel('convert')">
+                    <span class="material-symbols-outlined" style="font-size:14px;">add_task</span>
+                    <span>Manually Convert to Booking</span>
+                </button>
+            </div>
+
+            <!-- Recovery Email Composer Panel -->
+            <form id="ac-modal-email-panel" onsubmit="sendAbandonedCartRecoveryEmail(event)" style="display:none; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; padding:12px; margin-bottom:14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <strong style="font-size:12.5px; color:#4c1d95;">Send Recovery Email</strong>
+                    <button type="button" class="btn btn-xs btn-outline" onclick="toggleAbandonedCartActionPanel(null)">Hide</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:10px; margin-bottom:8px;">
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-email-to">Recipient Email *</label>
+                        <input type="email" id="ac-email-to" class="form-control" placeholder="customer@example.com" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-email-subject">Subject *</label>
+                        <input type="text" id="ac-email-subject" class="form-control" required>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label class="form-label" for="ac-email-message">Message *</label>
+                    <textarea id="ac-email-message" class="form-control" rows="4" required></textarea>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="submit" id="ac-email-send-btn" class="btn btn-sm btn-primary">
+                        <span class="material-symbols-outlined" style="font-size:15px;">send</span>
+                        <span>Send Email Now</span>
+                    </button>
+                </div>
+            </form>
+
+            <!-- Manual Conversion to Booking Panel -->
+            <form id="ac-modal-convert-panel" onsubmit="convertAbandonedCartToBooking(event)" style="display:none; background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:12px; margin-bottom:14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <strong style="font-size:12.5px; color:#14532d;">Manually Convert Abandoned Cart to Booking</strong>
+                    <button type="button" class="btn btn-xs btn-outline" onclick="toggleAbandonedCartActionPanel(null)">Hide</button>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:10px;">
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-name">Customer Name *</label>
+                        <input type="text" id="ac-conv-name" class="form-control" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-phone">Customer Phone *</label>
+                        <input type="text" id="ac-conv-phone" class="form-control" placeholder="+91 98XXXXXXXX" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-email">Customer Email</label>
+                        <input type="email" id="ac-conv-email" class="form-control" placeholder="Optional">
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-from-city">From City *</label>
+                        <input type="text" id="ac-conv-from-city" class="form-control" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-to-city">To City *</label>
+                        <input type="text" id="ac-conv-to-city" class="form-control" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-pickup">Pickup Address *</label>
+                        <input type="text" id="ac-conv-pickup" class="form-control" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-drop">Drop Address *</label>
+                        <input type="text" id="ac-conv-drop" class="form-control" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-departure">Pickup Date &amp; Time</label>
+                        <input type="text" id="ac-conv-departure" class="form-control" placeholder="e.g. 2026-12-31 09:00 AM">
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-trip-type">Trip Type</label>
+                        <select id="ac-conv-trip-type" class="form-control">
+                            <option value="oneway">One-Way</option>
+                            <option value="roundtrip">Round-Trip</option>
+                            <option value="local">Local Hourly</option>
+                            <option value="airport">Airport</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-cab-type">Cab Category</label>
+                        <select id="ac-conv-cab-type" class="form-control">
+                            @foreach($allCarTypes ?? [] as $ct)
+                                <option value="{{ strtolower($ct->category_key) }}">{{ $ct->name }}</option>
+                            @endforeach
+                            <option value="sedan">Sedan</option>
+                            <option value="suv">SUV</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-total">Total Fare (₹) *</label>
+                        <input type="number" step="1" min="0" id="ac-conv-total" class="form-control" required>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-pay-mode">Payment Mode</label>
+                        <select id="ac-conv-pay-mode" class="form-control">
+                            <option value="cash">Cash / Pay Driver</option>
+                            <option value="part_pay">Partial Advance</option>
+                            <option value="full_upi">Manual UPI</option>
+                            <option value="full_online">Full Online</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-status">Initial Booking Status</label>
+                        <select id="ac-conv-status" class="form-control">
+                            <option value="Confirmed" selected>Confirmed</option>
+                            <option value="Requested">Requested</option>
+                            <option value="Driver Assigned">Driver Assigned</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-conv-driver">Allot Chauffeur (Optional)</label>
+                        <select id="ac-conv-driver" class="form-control">
+                            <option value="">— Open for Bidding / Later —</option>
+                            @foreach($allDrivers ?? [] as $d)
+                                <option value="{{ $d->id }}">{{ $d->name }} ({{ $d->vehicle_plate }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label class="form-label" for="ac-conv-notes">Conversion Note</label>
+                    <input type="text" id="ac-conv-notes" class="form-control" placeholder="Optional note (e.g. Confirmed over phone)">
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="submit" id="ac-conv-submit-btn" class="btn btn-sm btn-primary">
+                        <span class="material-symbols-outlined" style="font-size:15px;">check_circle</span>
+                        <span>Create Booking &amp; Mark Converted</span>
+                    </button>
+                </div>
+            </form>
+
+            <form id="ac-modal-update-form" onsubmit="saveAbandonedCartAdminUpdate(event)">
+                <div style="display:grid; grid-template-columns:180px 1fr; gap:12px; margin-bottom:12px;">
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-modal-status-select">Lead Status</label>
+                        <select id="ac-modal-status-select" class="form-control">
+                            <option value="abandoned">Abandoned</option>
+                            <option value="contacted">Contacted / Followed Up</option>
+                            <option value="dismissed">Dismissed</option>
+                            <option value="in_progress">In Progress</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="ac-modal-notes">Admin Follow-up Notes</label>
+                        <input type="text" id="ac-modal-notes" class="form-control" placeholder="e.g. Called customer, offered 10% coupon...">
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; border-top:1px solid var(--outline); padding-top:12px;">
+                    <button type="button" id="ac-modal-delete-btn" class="btn btn-sm btn-outline" style="color:#dc2626; border-color:#fecaca;" onclick="deleteCurrentAbandonedCart()">
+                        <span class="material-symbols-outlined" style="font-size:15px;">delete</span>
+                        <span>Delete</span>
+                    </button>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('admin-abandoned-cart-modal')">Close</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <span class="material-symbols-outlined" style="font-size:15px;">save</span>
+                            <span>Save Follow-up</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
         </div>
     </div>
 </div>

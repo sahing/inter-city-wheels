@@ -2425,7 +2425,7 @@ h4,
 /* Small-Boxes KPI Row */
 .admin-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }
@@ -2458,6 +2458,10 @@ h4,
 
 .admin-small-box.box-obsidian {
   background: linear-gradient(135deg, #1e293b 0%, #0b0f19 100%);
+}
+
+.admin-small-box.box-rose {
+  background: linear-gradient(135deg, #e11d48 0%, #9f1239 100%);
 }
 
 .box-inner {
@@ -13661,6 +13665,10 @@ td[data-booking-part].notif-part-highlight {
 
 #tab-admin #admin-sec-dashboard .admin-small-box.box-obsidian {
   --dashboard-accent: #475569;
+}
+
+#tab-admin #admin-sec-dashboard .admin-small-box.box-rose {
+  --dashboard-accent: #e11d48;
 }
 
 #tab-admin #admin-sec-dashboard .box-stat {

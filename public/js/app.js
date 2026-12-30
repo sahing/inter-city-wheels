@@ -3550,6 +3550,8 @@ async function refreshCabQuote() {
     renderRentalVehicles(activeRentalFilter, activeRentalSort);
   } else if (state.cab.currentStep === 3) {
     updateTotalCabFare();
+  } else if (typeof window.syncAbandonedCartSnapshot === 'function') {
+    window.syncAbandonedCartSnapshot({ stage: 'route_search', immediate: false });
   }
 }
 
@@ -4125,6 +4127,13 @@ window.goToCabStep = function (step) {
       state.cab.pickupAddress = pickupInput.value;
     }
   }
+
+  if (step >= 2 && typeof window.syncAbandonedCartSnapshot === 'function') {
+    window.syncAbandonedCartSnapshot({
+      stage: step === 2 ? 'vehicle_selection' : 'checkout_details',
+      immediate: true,
+    });
+  }
 };
 
 window.setQuickCabDate = function (preset) {
@@ -4515,7 +4524,8 @@ async function handleConfirmCabBooking() {
     payment_collection_by: chosenChannel === 'driver_collect' ? 'driver' : (chosenChannel === 'manual_upi' && selectedPayMode !== 'part_pay' ? 'platform' : undefined),
     dynamic_fields: dynamicFieldsData,
     save_to_profile: Boolean(document.getElementById('cab-save-to-profile')?.checked),
-    save_to_passenger_list: Boolean(document.getElementById('cab-save-to-passengers')?.checked)
+    save_to_passenger_list: Boolean(document.getElementById('cab-save-to-passengers')?.checked),
+    cart_token: typeof window.getActiveAbandonedCartToken === 'function' ? window.getActiveAbandonedCartToken() : undefined
   };
 
   try {
@@ -4636,6 +4646,9 @@ function handleCityChange() {
 }
 
 function finalizeCabBookingUi(b, fromCityName, toCityName, customerName) {
+  if (typeof window.resetAbandonedCartToken === 'function') {
+    window.resetAbandonedCartToken();
+  }
   state.cab.routeLocked = false;
   state.cab.lockedRoute = null;
   mintLocationRequestId('booking_completed');
@@ -7317,6 +7330,7 @@ window.switchAdminSection = function (sectionId) {
     'fleet': 'Drivers & Bidding Fleet',
     'car-types': 'Car Types & Fleet Setup',
     'bookings': 'Outstation Bookings & Dispatch Management',
+    'abandoned-carts': 'Abandoned Carts & Checkout Drop-offs',
     'users': 'Registered Users & Drivers Directory',
     'locations': 'Service Locations & Network Hubs',
     'cab-routes': 'Outstation Cab Routes & Highway Matrix',
@@ -7350,6 +7364,12 @@ window.switchAdminSection = function (sectionId) {
   }
   if (sectionId === 'page-management' && typeof window.renderAdminPromoCardsEditor === 'function') {
     window.renderAdminPromoCardsEditor();
+  }
+  if (sectionId === 'abandoned-carts' && typeof window.loadAdminAbandonedCarts === 'function') {
+    window.loadAdminAbandonedCarts(1);
+  }
+  if (sectionId === 'dashboard' && typeof window.refreshDashboardAbandonedCarts === 'function') {
+    window.refreshDashboardAbandonedCarts();
   }
 
   // 4. On mobile, automatically close sidebar after choosing item
@@ -7754,6 +7774,15 @@ function openPaymentModal(sourceType) {
   if (sourceType === 'bus') {
     amount = state.schedules.selectedSeats.reduce((sum, s) => sum + s.price, 0);
     summary = `${state.schedules.selectedSeats.length} Bus Berths (${state.schedules.route})`;
+    if (typeof window.syncAbandonedCartSnapshot === 'function') {
+      window.syncAbandonedCartSnapshot({
+        serviceType: 'bus',
+        stage: 'berth_selection',
+        estimatedTotal: amount,
+        routeSummary: state.schedules.route || '',
+        immediate: true,
+      });
+    }
   } else {
     // Charge exactly what the server quoted (P1-2). No local arithmetic.
     const serverQuote = state.cab.serverQuote && state.cab.serverQuote.quote;
@@ -7808,7 +7837,8 @@ window.confirmMockPayment = async function (method) {
       customer_email: window.CURRENT_USER?.email || 'traveller@intercitywheels.com',
       selected_units: state.schedules.selectedSeats.map(s => s.id),
       coach_code: state.schedules.selectedSeats[0]?.coach || state.schedules.coachCode || null,
-      passengers: state.schedules.passengers
+      passengers: state.schedules.passengers,
+      cart_token: typeof window.getActiveAbandonedCartToken === 'function' ? window.getActiveAbandonedCartToken() : undefined
     };
 
     let booked = null;
@@ -7837,6 +7867,9 @@ window.confirmMockPayment = async function (method) {
 
       if (res.ok && data.success && data.booking) {
         booked = data.booking;
+        if (typeof window.resetAbandonedCartToken === 'function') {
+          window.resetAbandonedCartToken();
+        }
       } else {
         showToast(data.message || 'Those berths could not be booked. Please pick again.', 'danger');
         return;
@@ -8121,6 +8154,9 @@ window.toggleUserMenu = function () {
 window.openLoginModal = function (role = 'customer', mode = 'signin') {
   if (role === 'customer' && typeof window.saveCheckoutDraftBeforeAuthIfActive === 'function') {
     window.saveCheckoutDraftBeforeAuthIfActive(role);
+  }
+  if (typeof window.syncAbandonedCartSnapshot === 'function' && (!window.INTERCITY_AUTH || !window.INTERCITY_AUTH.authenticated)) {
+    window.syncAbandonedCartSnapshot({ isLeaving: true, immediate: true });
   }
   selectLoginRole(role);
   if (typeof switchAuthMode === 'function') {
@@ -8773,6 +8809,13 @@ window.promptLoginBeforePayment = function (targetStep = 2) {
   } catch (err) {
     console.warn('Could not persist payment draft:', err);
   }
+  if (typeof window.syncAbandonedCartSnapshot === 'function') {
+    window.syncAbandonedCartSnapshot({
+      stage: 'login_gate',
+      isLeaving: true,
+      immediate: true,
+    });
+  }
 
   const modal = document.getElementById('booking-login-gate-modal');
   if (modal) {
@@ -9013,6 +9056,13 @@ window.beginBookingLoginGate = function (payload) {
     sessionStorage.setItem(PENDING_BOOKING_KEY, JSON.stringify(payload));
   } catch (err) {
     console.warn('Could not persist pending booking:', err);
+  }
+  if (typeof window.syncAbandonedCartSnapshot === 'function') {
+    window.syncAbandonedCartSnapshot({
+      stage: 'login_gate',
+      isLeaving: true,
+      immediate: true,
+    });
   }
 
   const modal = document.getElementById('booking-login-gate-modal');
@@ -21391,6 +21441,11 @@ window.openCheckoutPaymentStepModal = function (startStep = 2, autoProcess = fal
 
   modal.classList.add('active');
 
+  if (typeof window.syncAbandonedCartSnapshot === 'function') {
+    const payStage = Number(step) === 4 ? 'upi_utr' : (Number(step) === 3 ? 'upi_qr' : 'payment_method');
+    window.syncAbandonedCartSnapshot({ stage: payStage, immediate: true });
+  }
+
   window.setTimeout(() => {
     if (step === 4) {
       document.getElementById('step-modal-upi-utr')?.focus();
@@ -25219,5 +25274,960 @@ window.saveAdminInvoiceTemplate = async function (e) {
     document.addEventListener('DOMContentLoaded', bootstrapEnhancements);
   } else {
     bootstrapEnhancements();
+  }
+})();
+
+// ==========================================
+// Abandoned Cart Tracking & Admin Dashboard Log
+// ==========================================
+(function initAbandonedCartSystem() {
+  const CART_TOKEN_STORAGE_KEY = 'icw_cart_session_token';
+  let syncTimer = null;
+  let lastSyncSignature = '';
+  let cachedAdminCartsById = {};
+  let currentAcPage = 1;
+  let acSearchDebounce = null;
+
+  function generateCartToken() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `cart_${crypto.randomUUID().replace(/-/g, '')}`;
+    }
+    return `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+  }
+
+  window.getActiveAbandonedCartToken = function (createIfMissing = false) {
+    try {
+      let token = sessionStorage.getItem(CART_TOKEN_STORAGE_KEY) || '';
+      if (!token && createIfMissing) {
+        token = generateCartToken();
+        sessionStorage.setItem(CART_TOKEN_STORAGE_KEY, token);
+      }
+      return token || null;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  window.resetAbandonedCartToken = function () {
+    lastSyncSignature = '';
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    try {
+      sessionStorage.removeItem(CART_TOKEN_STORAGE_KEY);
+    } catch (_) { }
+  };
+
+  function isTrackableVisitor() {
+    const role = window.CURRENT_USER?.role || window.INTERCITY_AUTH?.role || null;
+    if (role === 'admin' || role === 'driver') return false;
+    if (typeof state !== 'undefined' && state?.cab?.editingBooking) return false;
+    return true;
+  }
+
+  function resolveStageFromState() {
+    const payModal = document.getElementById('checkout-payment-step-modal');
+    if (payModal && payModal.classList.contains('active')) {
+      const utrPane = document.getElementById('step-pay-pane-utr');
+      const qrPane = document.getElementById('step-pay-pane-qr');
+      if (utrPane && !utrPane.hidden) return 'upi_utr';
+      if (qrPane && !qrPane.hidden) return 'upi_qr';
+      return 'payment_method';
+    }
+    const loginModal = document.getElementById('booking-login-gate-modal');
+    if (loginModal && loginModal.classList.contains('active')) return 'login_gate';
+    const step = Number(state?.cab?.currentStep || 1);
+    if (step >= 3) return 'checkout_details';
+    if (step === 2) return 'vehicle_selection';
+    return 'route_search';
+  }
+
+  function hasActiveCabRouteInputs() {
+    const t = state?.cab?.tripType || 'oneway';
+    if (t === 'roundtrip') {
+      return Boolean(document.getElementById('rental-rt-from')?.value?.trim() && document.getElementById('rental-rt-to')?.value?.trim());
+    }
+    if (t === 'local') {
+      return Boolean(document.getElementById('rental-local-city')?.value?.trim());
+    }
+    if (t === 'airport') {
+      return Boolean(document.getElementById('rental-airport-name')?.value?.trim() && document.getElementById('rental-airport-address')?.value?.trim());
+    }
+    return Boolean(document.getElementById('rental-from-city')?.value?.trim() && document.getElementById('rental-to-city')?.value?.trim());
+  }
+
+  function resolveEstimatedTotal() {
+    const selectedKey = String(state?.cab?.selectedFleet || 'suv').toLowerCase();
+    const rawQ = state?.cab?.serverQuote?.quote;
+    const itemQ = state?.cab?.serverQuote?.itemized_breakdown?.[selectedKey];
+    if (rawQ && String(rawQ.fleet_category || '').toLowerCase() === selectedKey && Number(rawQ.total_amount) > 0) {
+      return Number(rawQ.total_amount);
+    }
+    if (itemQ && Number(itemQ.total) > 0) {
+      return Number(itemQ.total);
+    }
+    const txt = document.getElementById('fare-grand-total')?.textContent || '';
+    const num = Number(txt.replace(/[^0-9.]/g, ''));
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  }
+
+  function buildCabTrackingPayload(opts = {}) {
+    const draft = typeof window.captureCurrentBookingDraft === 'function'
+      ? window.captureCurrentBookingDraft(0)
+      : {};
+    const tripType = draft.tripType || state?.cab?.tripType || 'oneway';
+    let fromCity = '';
+    let toCity = '';
+    let departureTime = '';
+    let returnTime = '';
+
+    if (tripType === 'roundtrip') {
+      fromCity = draft.inputs?.['rental-rt-from']?.value || draft.fromCity || '';
+      toCity = draft.inputs?.['rental-rt-to']?.value || draft.toCity || '';
+      const d = draft.inputs?.['rental-rt-pickup-date']?.value || '';
+      const t = draft.inputs?.['rental-rt-pickup-time']?.value || '';
+      departureTime = [d, t].filter(Boolean).join(' ');
+      const rd = draft.inputs?.['rental-rt-return-date']?.value || '';
+      const rt = draft.inputs?.['rental-rt-return-time']?.value || '';
+      returnTime = [rd, rt].filter(Boolean).join(' ');
+    } else if (tripType === 'local') {
+      fromCity = draft.inputs?.['rental-local-city']?.value || draft.fromCity || '';
+      toCity = draft.localStops?.length ? draft.localStops.map(s => s.label).filter(Boolean).join(' -> ') : (draft.toCity || fromCity);
+      const d = draft.inputs?.['rental-local-date']?.value || '';
+      const t = draft.inputs?.['rental-local-time']?.value || '';
+      departureTime = [d, t].filter(Boolean).join(' ');
+    } else if (tripType === 'airport') {
+      const dir = draft.airportDirection || 'pickup';
+      const apt = draft.inputs?.['rental-airport-name']?.value || '';
+      const addr = draft.inputs?.['rental-airport-address']?.value || '';
+      fromCity = dir === 'drop' ? addr : apt;
+      toCity = dir === 'drop' ? apt : addr;
+      const d = draft.inputs?.['rental-airport-date']?.value || '';
+      const t = draft.inputs?.['rental-airport-time']?.value || '';
+      departureTime = [d, t].filter(Boolean).join(' ');
+    } else {
+      fromCity = draft.inputs?.['rental-from-city']?.value || draft.fromCity || '';
+      toCity = draft.inputs?.['rental-to-city']?.value || draft.toCity || '';
+      const d = draft.inputs?.['rental-pickup-date']?.value || draft.inputs?.['cab-pickup-date']?.value || '';
+      const t = draft.inputs?.['rental-pickup-time']?.value || draft.inputs?.['cab-pickup-time']?.value || '';
+      departureTime = [d, t].filter(Boolean).join(' ');
+    }
+
+    const stage = opts.stage || resolveStageFromState();
+    const step = Number(state?.cab?.currentStep || 2);
+    const estTotal = opts.estimatedTotal !== undefined ? Number(opts.estimatedTotal) : resolveEstimatedTotal();
+
+    return {
+      cart_token: window.getActiveAbandonedCartToken(true),
+      service_type: opts.serviceType || 'cab',
+      trip_type: tripType,
+      current_step: Math.max(1, Math.min(5, step)),
+      abandonment_stage: stage,
+      from_city: String(fromCity || '').trim().slice(0, 150) || null,
+      to_city: String(toCity || '').trim().slice(0, 150) || null,
+      route_summary: opts.routeSummary || (fromCity || toCity ? `${fromCity}${toCity ? ' → ' + toCity : ''}` : null),
+      pickup_location: String(draft.pickupLoc || '').trim().slice(0, 255) || null,
+      drop_location: String(draft.dropLoc || '').trim().slice(0, 255) || null,
+      departure_time: departureTime || null,
+      return_time: returnTime || null,
+      fleet_category: draft.selectedFleet || state?.cab?.selectedFleet || null,
+      local_package: draft.inputs?.['rental-local-package']?.value || null,
+      distance_km: Number(draft.distance || 0) > 0 ? Math.round(Number(draft.distance)) : null,
+      estimated_total: Number.isFinite(estTotal) ? estTotal : 0,
+      coupon_code: draft.appliedCoupon || draft.inputs?.['cab-coupon-input']?.value || null,
+      payment_mode: draft.payMode || null,
+      payment_channel: state?.cab?._stepPaymentChannel || null,
+      customer_name: String(draft.customerName || window.CURRENT_USER?.name || '').trim() || null,
+      customer_phone: String(draft.customerPhone || window.CURRENT_USER?.phone || '').trim() || null,
+      customer_email: String(draft.customerEmail || window.CURRENT_USER?.email || '').trim() || null,
+      is_leaving: Boolean(opts.isLeaving),
+      cart_payload: {
+        include_tolls: draft.includeTolls !== false,
+        pet_friendly: Boolean(draft.petFriendly),
+        night_allowance: Boolean(draft.nightAllowance),
+        luggage_carrier: Boolean(draft.luggageCarrier),
+        local_stops: Array.isArray(draft.localStops) ? draft.localStops : [],
+        round_trip_stops: Array.isArray(draft.roundTripStops) ? draft.roundTripStops : [],
+        dynamic_fields: draft.dynamicFields || {},
+        passengers_count: draft.passengersCount || '',
+        special_instructions: draft.specialInstructions || '',
+        selected_berths: opts.serviceType === 'bus' && Array.isArray(state?.schedules?.selectedSeats)
+          ? state.schedules.selectedSeats.map(s => s.id)
+          : [],
+      },
+    };
+  }
+
+  async function dispatchCartSync(opts = {}) {
+    if (!isTrackableVisitor()) return;
+
+    const serviceType = opts.serviceType || 'cab';
+    const stepNow = Number(state?.cab?.currentStep || 1);
+    if (serviceType === 'cab' && stepNow < 2 && !hasActiveCabRouteInputs() && !window.getActiveAbandonedCartToken(false)) {
+      return;
+    }
+
+    const payload = buildCabTrackingPayload(opts);
+    if (!payload.cart_token) return;
+    if (serviceType === 'cab' && !payload.from_city && !payload.to_city && !payload.customer_phone && !payload.customer_email) {
+      return;
+    }
+
+    const sig = JSON.stringify({
+      t: payload.cart_token,
+      s: payload.abandonment_stage,
+      l: payload.is_leaving,
+      f: payload.from_city,
+      to: payload.to_city,
+      fl: payload.fleet_category,
+      tot: payload.estimated_total,
+      n: payload.customer_name,
+      p: payload.customer_phone,
+      e: payload.customer_email,
+      pu: payload.pickup_location,
+      dr: payload.drop_location,
+      pm: payload.payment_mode,
+      cp: payload.coupon_code,
+    });
+
+    if (!opts.isLeaving && sig === lastSyncSignature) return;
+    lastSyncSignature = sig;
+
+    try {
+      await fetch('/api/abandoned-carts/track', {
+        method: 'POST',
+        keepalive: Boolean(opts.isLeaving),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+    } catch (_) {
+      // Never block user checkout UX for background tracking failures
+    }
+  }
+
+  window.syncAbandonedCartSnapshot = function (opts = {}) {
+    if (!isTrackableVisitor()) return;
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    if (opts.immediate || opts.isLeaving) {
+      dispatchCartSync(opts);
+      return;
+    }
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      dispatchCartSync(opts);
+    }, 1100);
+  };
+
+  function bindCheckoutAbandonmentListeners() {
+    const heroRouteIds = [
+      'rental-from-city',
+      'rental-to-city',
+      'rental-rt-from',
+      'rental-rt-to',
+      'rental-local-city',
+      'rental-local-package',
+      'rental-airport-name',
+      'rental-airport-address',
+    ];
+    heroRouteIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.dataset.acBound) return;
+      el.dataset.acBound = '1';
+      el.addEventListener('change', () => {
+        if (hasActiveCabRouteInputs()) {
+          window.syncAbandonedCartSnapshot({ stage: resolveStageFromState(), immediate: false });
+        }
+      });
+    });
+
+    const debouncedFieldIds = [
+      'cab-rider-name',
+      'cab-rider-phone',
+      'cab-rider-email',
+      'cab-pickup-address',
+      'cab-drop-address',
+      'cab-coupon-input',
+      'cab-special-instructions',
+      'cab-rider-passengers',
+    ];
+    debouncedFieldIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.dataset.acBound) return;
+      el.dataset.acBound = '1';
+      el.addEventListener('input', () => {
+        if (Number(state?.cab?.currentStep || 1) >= 2 || hasActiveCabRouteInputs()) {
+          window.syncAbandonedCartSnapshot({ immediate: false });
+        }
+      });
+      el.addEventListener('change', () => {
+        if (Number(state?.cab?.currentStep || 1) >= 2 || hasActiveCabRouteInputs()) {
+          window.syncAbandonedCartSnapshot({ immediate: true });
+        }
+      });
+    });
+
+    document.querySelectorAll('input[name="rental_pay_mode"], #addon-tolls, #addon-pet, #addon-night, #addon-luggage')
+      .forEach((el) => {
+        if (el.dataset.acBound) return;
+        el.dataset.acBound = '1';
+        el.addEventListener('change', () => {
+          if (Number(state?.cab?.currentStep || 1) >= 2) {
+            window.syncAbandonedCartSnapshot({ immediate: false });
+          }
+        });
+      });
+
+    const handlePageLeave = () => {
+      if (!isTrackableVisitor()) return;
+      const existingToken = window.getActiveAbandonedCartToken(false);
+      const step = Number(state?.cab?.currentStep || 1);
+      if (!existingToken && step < 2 && !hasActiveCabRouteInputs()) return;
+      window.syncAbandonedCartSnapshot({ isLeaving: true, immediate: true });
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        handlePageLeave();
+      }
+    });
+    window.addEventListener('pagehide', handlePageLeave);
+  }
+
+  // -------- Admin Dashboard & Abandoned Carts Section Helpers --------
+  function statusBadgeHtml(effStatus) {
+    const map = {
+      abandoned: { cls: 'badge-danger', label: 'Abandoned' },
+      in_progress: { cls: 'badge-gold', label: 'Live Checkout' },
+      contacted: { cls: 'badge-info', label: 'Contacted' },
+      converted: { cls: 'badge-success', label: 'Converted' },
+      dismissed: { cls: 'badge-secondary', label: 'Dismissed' },
+    };
+    const meta = map[effStatus] || map.abandoned;
+    return `<span class="admin-badge ${meta.cls}" style="font-size:10px;">${escapeHtml(meta.label)}</span>`;
+  }
+
+  function updateAbandonedCartAdminStats(stats) {
+    if (!stats || typeof stats !== 'object') return;
+    const unconverted = Number(stats.unconverted ?? 0);
+    const potential = Number(stats.potential_revenue ?? 0);
+    const converted = Number(stats.converted ?? 0);
+    const convRate = Number(stats.conversion_rate ?? 0);
+    const withContact = Number(stats.with_contact ?? 0);
+
+    const badge = document.getElementById('admin-badge-abandoned-carts-count');
+    if (badge) {
+      badge.textContent = String(unconverted);
+      badge.className = `admin-nav-badge ${unconverted > 0 ? 'badge-danger' : 'badge-secondary'}`;
+    }
+
+    const dashStat = document.getElementById('admin-stat-abandoned-carts');
+    if (dashStat) dashStat.textContent = `${unconverted} Carts`;
+
+    const dashSub = document.getElementById('admin-stat-abandoned-carts-sub');
+    if (dashSub) dashSub.textContent = `Abandoned Carts (₹${Math.round(potential).toLocaleString('en-IN')} potential)`;
+
+    const kpiUnconv = document.getElementById('ac-kpi-unconverted');
+    if (kpiUnconv) kpiUnconv.textContent = String(unconverted);
+
+    const kpiContact = document.getElementById('ac-kpi-with-contact');
+    if (kpiContact) kpiContact.textContent = String(withContact);
+
+    const kpiPot = document.getElementById('ac-kpi-potential');
+    if (kpiPot) kpiPot.textContent = `₹${Math.round(potential).toLocaleString('en-IN')}`;
+
+    const kpiConv = document.getElementById('ac-kpi-converted');
+    if (kpiConv) {
+      kpiConv.innerHTML = `${converted} <span style="font-size:12px; font-weight:700;">(${convRate}%)</span>`;
+    }
+  }
+
+  function renderDashboardAbandonedCartsRows(carts) {
+    const tbody = document.getElementById('admin-dashboard-abandoned-carts-tbody');
+    if (!tbody) return;
+    const list = Array.isArray(carts) ? carts.slice(0, 8) : [];
+
+    if (list.length === 0) {
+      tbody.innerHTML = `
+        <tr data-empty-row="1">
+          <td colspan="7" style="text-align:center; color:#94a3b8; padding:20px;">
+            No abandoned carts logged yet. Drop-offs during cab or berth checkout will appear here automatically.
+          </td>
+        </tr>`;
+      return;
+    }
+
+    tbody.innerHTML = list.map((c) => {
+      cachedAdminCartsById[c.id] = c;
+      const contactParts = [];
+      if (c.customer_phone) {
+        contactParts.push(`<a href="tel:${escapeHtml(c.customer_phone)}" style="color:#0284c7; text-decoration:none; font-weight:600;">${escapeHtml(c.customer_phone)}</a>`);
+      }
+      if (c.customer_email) {
+        contactParts.push(`<span>${escapeHtml(c.customer_email)}</span>`);
+      }
+      const contactHtml = contactParts.length ? contactParts.join(' • ') : '<span>No contact entered yet</span>';
+      const guestBadge = `<span class="admin-badge ${c.is_guest ? 'badge-secondary' : 'badge-primary'}" style="font-size:9px; padding:1px 5px;">${c.is_guest ? 'Guest' : 'Customer'}</span>`;
+      const waMsg = encodeURIComponent(`Hi ${c.customer_name || 'there'}, we noticed you were checking a trip (${c.route_summary}) on Intercity Wheels. Need any help completing your booking?`);
+      return `
+        <tr>
+          <td>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span style="font-weight:700; color:#0f172a; font-size:12.5px;">${escapeHtml(c.customer_name || 'Guest Visitor')}</span>
+              ${guestBadge}
+            </div>
+            <div style="font-size:11px; color:#64748b;">${contactHtml}</div>
+          </td>
+          <td>
+            <div style="font-size:12px; font-weight:600; color:#0f172a;">${escapeHtml(c.route_summary || 'Unspecified Route')}</div>
+            <div style="font-size:10.5px; color:#64748b;">
+              ${escapeHtml(String(c.trip_type || c.service_type || 'cab').toUpperCase())}
+              ${c.fleet_category ? ` &bull; <strong>${escapeHtml(String(c.fleet_category).toUpperCase())}</strong>` : ''}
+              ${c.departure_time ? ` &bull; ${escapeHtml(c.departure_time)}` : ''}
+            </div>
+          </td>
+          <td><span class="admin-badge badge-warning" style="font-size:10px;">${escapeHtml(c.stage_label || 'Checkout')}</span></td>
+          <td style="font-weight:800; color:#0f172a;">${Number(c.estimated_total) > 0 ? `₹${Math.round(c.estimated_total).toLocaleString('en-IN')}` : '—'}</td>
+          <td style="font-size:11.5px; color:#475569;">${escapeHtml(c.last_activity_human || 'Just now')}</td>
+          <td>${statusBadgeHtml(c.effective_status)}</td>
+          <td style="text-align:right;">
+            <div style="display:inline-flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">
+              <button type="button" class="btn-action-icon btn-action-view" onclick="openAbandonedCartModal(${Number(c.id)})" title="Inspect Stage Trace &amp; Follow Up">
+                <span class="material-symbols-outlined">visibility</span>
+              </button>
+              ${c.customer_phone ? `
+                <a href="tel:${escapeHtml(c.customer_phone)}" class="btn-action-icon" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;" title="Call Customer">
+                  <span class="material-symbols-outlined">call</span>
+                </a>` : ''}
+              ${c.whatsapp_phone ? `
+                <a href="https://wa.me/${escapeHtml(c.whatsapp_phone)}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn-action-icon" style="background:#ecfdf5; color:#047857; border:1px solid #6ee7b7;" title="Follow up on WhatsApp">
+                  <span class="material-symbols-outlined">chat</span>
+                </a>` : ''}
+              <button type="button" class="btn-action-icon" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe;" onclick="openAbandonedCartModal(${Number(c.id)}, 'email')" title="Send Recovery Email">
+                <span class="material-symbols-outlined">mail</span>
+              </button>
+              <button type="button" class="btn-action-icon" style="background:#fef3c7; color:#92400e; border:1px solid #fde68a;" onclick="openAbandonedCartModal(${Number(c.id)}, 'convert')" title="Manually Convert to Booking">
+                <span class="material-symbols-outlined">add_task</span>
+              </button>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  window.refreshDashboardAbandonedCarts = async function () {
+    try {
+      const res = await fetch('/api/admin/abandoned-carts?status=unconverted&per_page=8', {
+        headers: { 'Accept': 'application/json' },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success) {
+        updateAbandonedCartAdminStats(data.stats);
+        renderDashboardAbandonedCartsRows(data.carts || []);
+      }
+    } catch (_) { }
+  };
+
+  function renderAdminAbandonedCartsTable(carts, pagination) {
+    const tbody = document.getElementById('admin-abandoned-carts-tbody');
+    const pagBar = document.getElementById('pag-bar-admin-abandoned-carts');
+    const countPill = document.getElementById('admin-ac-total-pill');
+    const list = Array.isArray(carts) ? carts : [];
+
+    if (countPill) {
+      const total = pagination?.total ?? list.length;
+      countPill.textContent = `${total} Record${total === 1 ? '' : 's'}`;
+    }
+
+    if (!tbody) return;
+
+    if (list.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align:center; padding:32px 20px; color:#94a3b8;">
+            <span class="material-symbols-outlined" style="font-size:32px; color:#cbd5e1; display:block; margin-bottom:6px;">remove_shopping_cart</span>
+            <span>No abandoned cart logs match your current filters.</span>
+          </td>
+        </tr>`;
+    } else {
+      tbody.innerHTML = list.map((c) => {
+        cachedAdminCartsById[c.id] = c;
+        const guestBadge = `<span class="admin-badge ${c.is_guest ? 'badge-secondary' : 'badge-primary'}" style="font-size:9px; padding:1px 5px;">${c.is_guest ? 'Guest' : 'Customer'}</span>`;
+        const waMsg = encodeURIComponent(`Hi ${c.customer_name || 'there'}, we noticed you were checking a trip (${c.route_summary}) on Intercity Wheels. Need any help completing your booking?`);
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:700; color:#0f172a; font-size:12px;">${escapeHtml(c.last_activity_human || 'Just now')}</div>
+              <div class="cell-subtext">${escapeHtml(c.created_at_formatted || '')}</div>
+            </td>
+            <td>
+              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                <span style="font-weight:700; color:#0f172a; font-size:12.5px;">${escapeHtml(c.customer_name || 'Guest Visitor')}</span>
+                ${guestBadge}
+              </div>
+              <div class="cell-subtext">
+                ${c.customer_phone ? `<a href="tel:${escapeHtml(c.customer_phone)}" style="color:#0284c7; text-decoration:none; font-weight:600;">${escapeHtml(c.customer_phone)}</a>` : '<span style="color:#94a3b8;">No phone</span>'}
+                ${c.customer_email ? `<div>${escapeHtml(c.customer_email)}</div>` : ''}
+              </div>
+            </td>
+            <td>
+              <div style="font-weight:700; color:#0f172a; font-size:12px;">${escapeHtml(c.route_summary || 'Unspecified Route')}</div>
+              <div class="cell-subtext">
+                <span class="admin-badge badge-secondary" style="font-size:9.5px; padding:1px 5px;">${escapeHtml(String(c.trip_type || c.service_type || 'cab').toUpperCase())}</span>
+                ${c.fleet_category ? `<span class="admin-badge badge-primary" style="font-size:9.5px; padding:1px 5px;">${escapeHtml(String(c.fleet_category).toUpperCase())}</span>` : ''}
+                ${c.distance_km ? ` &bull; ${Number(c.distance_km)} km` : ''}
+                ${c.departure_time ? `<div>Pickup: ${escapeHtml(c.departure_time)}</div>` : ''}
+              </div>
+            </td>
+            <td>
+              <span class="admin-badge badge-warning" style="font-size:10px;">${escapeHtml(c.stage_label || 'Checkout')}</span>
+              ${c.coupon_code ? `<div class="cell-subtext">Coupon: <code>${escapeHtml(c.coupon_code)}</code></div>` : ''}
+            </td>
+            <td style="font-weight:800; color:#0f172a;">
+              ${Number(c.estimated_total) > 0 ? `₹${Math.round(c.estimated_total).toLocaleString('en-IN')}` : '—'}
+              ${c.payment_mode ? `<div class="cell-subtext">${escapeHtml(String(c.payment_mode).replace(/_/g, ' '))}</div>` : ''}
+            </td>
+            <td>
+              ${statusBadgeHtml(c.effective_status)}
+              ${c.converted_booking_ref ? `<div class="cell-subtext" style="color:#15803d; font-weight:700;">${escapeHtml(c.converted_booking_ref)}</div>` : ''}
+              ${c.admin_notes ? `<div class="cell-subtext" title="${escapeHtml(c.admin_notes)}">📝 ${escapeHtml(c.admin_notes.slice(0, 32))}${c.admin_notes.length > 32 ? '…' : ''}</div>` : ''}
+            </td>
+            <td style="text-align:right;">
+              <div style="display:inline-flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">
+                <button type="button" class="btn-action-icon btn-action-view" onclick="openAbandonedCartModal(${Number(c.id)})" title="Inspect Stage Trace &amp; Follow Up">
+                  <span class="material-symbols-outlined">visibility</span>
+                </button>
+                ${c.customer_phone ? `
+                  <a href="tel:${escapeHtml(c.customer_phone)}" class="btn-action-icon" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;" title="Call Customer">
+                    <span class="material-symbols-outlined">call</span>
+                  </a>` : ''}
+                ${c.whatsapp_phone ? `
+                  <a href="https://wa.me/${escapeHtml(c.whatsapp_phone)}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn-action-icon" style="background:#ecfdf5; color:#047857; border:1px solid #6ee7b7;" title="WhatsApp Follow-up">
+                    <span class="material-symbols-outlined">chat</span>
+                  </a>` : ''}
+                <button type="button" class="btn-action-icon" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe;" onclick="openAbandonedCartModal(${Number(c.id)}, 'email')" title="Send Recovery Email">
+                  <span class="material-symbols-outlined">mail</span>
+                </button>
+                ${c.status !== 'converted' ? `
+                  <button type="button" class="btn-action-icon" style="background:#fef3c7; color:#92400e; border:1px solid #fde68a;" onclick="openAbandonedCartModal(${Number(c.id)}, 'convert')" title="Manually Convert to Booking">
+                    <span class="material-symbols-outlined">add_task</span>
+                  </button>` : ''}
+                <button type="button" class="btn-action-icon btn-action-delete" onclick="deleteAdminAbandonedCart(${Number(c.id)})" title="Delete Log">
+                  <span class="material-symbols-outlined">delete</span>
+                </button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    if (pagBar && pagination) {
+      const cur = Number(pagination.current_page || 1);
+      const last = Number(pagination.last_page || 1);
+      const total = Number(pagination.total || 0);
+      pagBar.innerHTML = last > 1
+        ? `<div style="display:flex; justify-content:space-between; align-items:center; width:100%; font-size:12px; color:#64748b;">
+            <span>Page ${cur} of ${last} (${total} records)</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-xs btn-outline" ${cur <= 1 ? 'disabled' : ''} onclick="loadAdminAbandonedCarts(${cur - 1})">Previous</button>
+              <button type="button" class="btn btn-xs btn-outline" ${cur >= last ? 'disabled' : ''} onclick="loadAdminAbandonedCarts(${cur + 1})">Next</button>
+            </div>
+          </div>`
+        : '';
+    }
+  }
+
+  window.loadAdminAbandonedCarts = async function (page = 1) {
+    currentAcPage = Math.max(1, Number(page) || 1);
+    const params = new URLSearchParams();
+    params.set('page', String(currentAcPage));
+    params.set('per_page', '20');
+
+    const status = document.getElementById('admin-ac-filter-status')?.value || 'unconverted';
+    const stage = document.getElementById('admin-ac-filter-stage')?.value || 'all';
+    const tripType = document.getElementById('admin-ac-filter-trip-type')?.value || 'all';
+    const search = document.getElementById('admin-ac-search-input')?.value?.trim() || '';
+    const hasContact = Boolean(document.getElementById('admin-ac-filter-contact')?.checked);
+
+    params.set('status', status);
+    if (stage !== 'all') params.set('stage', stage);
+    if (tripType !== 'all') params.set('trip_type', tripType);
+    if (search) params.set('search', search);
+    if (hasContact) params.set('has_contact', '1');
+
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts?${params.toString()}`, {
+        headers: { 'Accept': 'application/json' },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        updateAbandonedCartAdminStats(data.stats);
+        renderAdminAbandonedCartsTable(data.carts || [], data.pagination || {});
+      }
+    } catch (err) {
+      console.error('loadAdminAbandonedCarts', err);
+    }
+  };
+
+  window.debouncedLoadAdminAbandonedCarts = function () {
+    if (acSearchDebounce) clearTimeout(acSearchDebounce);
+    acSearchDebounce = setTimeout(() => window.loadAdminAbandonedCarts(1), 280);
+  };
+
+  window.resetAdminAbandonedCartFilters = function () {
+    const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setV('admin-ac-search-input', '');
+    setV('admin-ac-filter-status', 'unconverted');
+    setV('admin-ac-filter-stage', 'all');
+    setV('admin-ac-filter-trip-type', 'all');
+    const chk = document.getElementById('admin-ac-filter-contact');
+    if (chk) chk.checked = false;
+    window.loadAdminAbandonedCarts(1);
+  };
+
+  window.toggleAbandonedCartActionPanel = function (panel = null) {
+    const emailPanel = document.getElementById('ac-modal-email-panel');
+    const convertPanel = document.getElementById('ac-modal-convert-panel');
+    if (emailPanel) emailPanel.style.display = panel === 'email' ? 'block' : 'none';
+    if (convertPanel) convertPanel.style.display = panel === 'convert' ? 'block' : 'none';
+  };
+
+  window.openAbandonedCartModal = async function (id, initialPanel = null) {
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts/${Number(id)}`, {
+        headers: { 'Accept': 'application/json' },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.cart) {
+        showToast(data.message || 'Could not load abandoned cart details.', 'danger');
+        return;
+      }
+      const c = data.cart;
+      cachedAdminCartsById[c.id] = c;
+
+      document.getElementById('ac-modal-id').value = String(c.id);
+      const guestBadge = document.getElementById('ac-modal-guest-badge');
+      if (guestBadge) {
+        guestBadge.textContent = c.is_guest ? 'Guest (Not Logged In)' : 'Registered Customer';
+        guestBadge.className = `admin-badge ${c.is_guest ? 'badge-secondary' : 'badge-primary'}`;
+      }
+
+      document.getElementById('ac-modal-customer').textContent = c.customer_name || 'Guest Visitor';
+      const contactParts = [c.customer_phone, c.customer_email].filter(Boolean);
+      document.getElementById('ac-modal-contact').textContent = contactParts.length ? contactParts.join(' • ') : 'No contact info captured';
+      document.getElementById('ac-modal-stage').textContent = `${c.stage_label} (${c.effective_status})`;
+      document.getElementById('ac-modal-timestamps').textContent = `Last activity: ${c.last_activity_human || 'Just now'} • Created: ${c.created_at_formatted || '—'}`;
+      document.getElementById('ac-modal-fare').textContent = Number(c.estimated_total) > 0 ? `₹${Math.round(c.estimated_total).toLocaleString('en-IN')}` : '—';
+      document.getElementById('ac-modal-payment').textContent = [c.payment_mode, c.payment_channel, c.coupon_code ? `Coupon: ${c.coupon_code}` : null].filter(Boolean).join(' • ') || 'Payment not selected yet';
+
+      // Render Stage Trace Timeline
+      const trailEl = document.getElementById('ac-modal-stage-trail');
+      if (trailEl) {
+        const trail = Array.isArray(c.stage_history) ? c.stage_history : [];
+        if (trail.length === 0) {
+          trailEl.innerHTML = `<span class="admin-badge badge-warning">${escapeHtml(c.stage_label || 'Checkout')}</span>`;
+        } else {
+          trailEl.innerHTML = trail.map((item, idx) => {
+            const isLast = idx === trail.length - 1;
+            const timeTxt = item.at ? new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+            const cls = isLast ? (c.status === 'converted' ? 'badge-success' : 'badge-danger') : 'badge-secondary';
+            const arrow = idx < trail.length - 1 ? '<span class="material-symbols-outlined" style="font-size:14px; color:#94a3b8;">arrow_forward</span>' : '';
+            return `<span class="admin-badge ${cls}" style="font-size:10.5px;">${escapeHtml(item.label || item.stage)}${timeTxt ? ` (${escapeHtml(timeTxt)})` : ''}</span>${arrow}`;
+          }).join('');
+        }
+      }
+
+      const payload = c.cart_payload || {};
+      const addons = [];
+      if (payload.include_tolls) addons.push('Tolls');
+      if (payload.pet_friendly) addons.push('Pet Friendly');
+      if (payload.night_allowance) addons.push('Night Allowance');
+      if (payload.luggage_carrier) addons.push('Luggage Carrier');
+
+      const rows = [
+        ['Route', c.route_summary || '—'],
+        ['Service / Trip Type', `${String(c.service_type || 'cab').toUpperCase()} / ${String(c.trip_type || 'oneway').toUpperCase()}`],
+        ['Pickup Address', c.pickup_location || '—'],
+        ['Drop Address', c.drop_location || '—'],
+        ['Pickup Time', c.departure_time || '—'],
+        ['Return Time', c.return_time || '—'],
+        ['Cab / Fleet', c.fleet_category ? String(c.fleet_category).toUpperCase() : '—'],
+        ['Distance / Package', c.local_package || (c.distance_km ? `${c.distance_km} km` : '—')],
+        ['Add-ons', addons.length ? addons.join(', ') : 'None'],
+        ['Converted Booking', c.converted_booking_ref || 'Not yet converted'],
+      ];
+      if (Array.isArray(payload.selected_berths) && payload.selected_berths.length) {
+        rows.push(['Selected Berths', payload.selected_berths.join(', ')]);
+      }
+      if (payload.special_instructions) {
+        rows.push(['Special Instructions', payload.special_instructions]);
+      }
+
+      document.getElementById('ac-modal-trip-grid').innerHTML = rows.map(([lbl, val]) => `
+        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; padding:7px 9px;">
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">${escapeHtml(lbl)}</div>
+          <div style="font-size:12px; color:#0f172a; font-weight:600; margin-top:2px; word-break:break-word;">${escapeHtml(val)}</div>
+        </div>
+      `).join('');
+
+      const statusSel = document.getElementById('ac-modal-status-select');
+      if (statusSel) {
+        statusSel.value = c.status === 'converted' ? 'abandoned' : (c.status || 'abandoned');
+        statusSel.disabled = c.status === 'converted';
+      }
+      document.getElementById('ac-modal-notes').value = c.admin_notes || '';
+
+      const callBtn = document.getElementById('ac-modal-call-btn');
+      if (callBtn) {
+        if (c.customer_phone) {
+          callBtn.href = `tel:${c.customer_phone}`;
+          callBtn.style.display = 'inline-flex';
+        } else {
+          callBtn.style.display = 'none';
+        }
+      }
+
+      const waBtn = document.getElementById('ac-modal-wa-btn');
+      if (waBtn) {
+        if (c.whatsapp_phone) {
+          const msg = encodeURIComponent(`Hi ${c.customer_name || 'there'}, we noticed you were checking a trip (${c.route_summary}) on Intercity Wheels. Need any help completing your booking?`);
+          waBtn.href = `https://wa.me/${c.whatsapp_phone}?text=${msg}`;
+          waBtn.style.display = 'inline-flex';
+        } else {
+          waBtn.style.display = 'none';
+        }
+      }
+
+      // Pre-fill Recovery Email Composer
+      const emailTo = document.getElementById('ac-email-to');
+      const emailSub = document.getElementById('ac-email-subject');
+      const emailMsg = document.getElementById('ac-email-message');
+      if (emailTo) emailTo.value = c.customer_email || '';
+      if (emailSub) emailSub.value = `Complete your Intercity Wheels trip (${c.route_summary || 'Outstation Cab'})`;
+      if (emailMsg) {
+        const fareTxt = Number(c.estimated_total) > 0 ? ` (Estimated fare: ₹${Math.round(c.estimated_total).toLocaleString('en-IN')})` : '';
+        emailMsg.value = `Hi ${c.customer_name || 'Traveller'},\n\nWe noticed you left your trip search (${c.route_summary || 'Intercity Cab'})${fareTxt} incomplete on Intercity Wheels.\n\nReply to this email or call our support team and we will confirm your ride right away!\n\nRegards,\nIntercity Wheels Dispatch Team`;
+      }
+
+      // Pre-fill Manual Convert Form
+      const setConv = (fid, val) => { const el = document.getElementById(fid); if (el) el.value = val ?? ''; };
+      const parsedFrom = c.from_city || (c.route_summary ? String(c.route_summary).split('→')[0]?.trim() : '') || '';
+      const parsedTo = c.to_city || (c.route_summary && String(c.route_summary).includes('→') ? String(c.route_summary).split('→')[1]?.trim() : parsedFrom) || '';
+      setConv('ac-conv-name', c.customer_name && c.customer_name !== 'Guest Visitor' ? c.customer_name : '');
+      setConv('ac-conv-phone', c.customer_phone || '');
+      setConv('ac-conv-email', c.customer_email || '');
+      setConv('ac-conv-from-city', parsedFrom);
+      setConv('ac-conv-to-city', parsedTo);
+      setConv('ac-conv-pickup', c.pickup_location || (parsedFrom ? `${parsedFrom} Central` : ''));
+      setConv('ac-conv-drop', c.drop_location || (parsedTo ? `${parsedTo} Central` : ''));
+      setConv('ac-conv-departure', c.departure_time || '');
+      setConv('ac-conv-trip-type', ['oneway', 'roundtrip', 'local', 'airport'].includes(c.trip_type) ? c.trip_type : 'oneway');
+      setConv('ac-conv-cab-type', String(c.fleet_category || 'sedan').toLowerCase());
+      setConv('ac-conv-total', Number(c.estimated_total) > 0 ? String(Math.round(c.estimated_total)) : '0');
+      setConv('ac-conv-pay-mode', ['cash', 'part_pay', 'full_upi', 'full_online'].includes(c.payment_mode) ? c.payment_mode : 'cash');
+      setConv('ac-conv-status', 'Confirmed');
+      setConv('ac-conv-driver', '');
+      setConv('ac-conv-notes', '');
+
+      const openConvBtn = document.getElementById('ac-modal-open-convert-btn');
+      if (openConvBtn) {
+        openConvBtn.disabled = c.status === 'converted';
+        openConvBtn.style.display = c.status === 'converted' ? 'none' : 'inline-flex';
+      }
+
+      window.toggleAbandonedCartActionPanel(initialPanel === 'convert' && c.status === 'converted' ? null : initialPanel);
+
+      document.getElementById('admin-abandoned-cart-modal')?.classList.add('active');
+    } catch (err) {
+      console.error('openAbandonedCartModal', err);
+      showToast('Failed to inspect abandoned cart.', 'danger');
+    }
+  };
+
+  window.sendAbandonedCartRecoveryEmail = async function (event) {
+    event.preventDefault();
+    const id = document.getElementById('ac-modal-id')?.value;
+    if (!id) return;
+    const btn = document.getElementById('ac-email-send-btn');
+    const email = document.getElementById('ac-email-to')?.value?.trim() || '';
+    const subject = document.getElementById('ac-email-subject')?.value?.trim() || '';
+    const message = document.getElementById('ac-email-message')?.value?.trim() || '';
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts/${Number(id)}/send-recovery-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ email, subject, message }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Recovery email sent.', 'success');
+        if (data.stats) updateAbandonedCartAdminStats(data.stats);
+        if (data.cart) {
+          cachedAdminCartsById[data.cart.id] = data.cart;
+          document.getElementById('ac-modal-notes').value = data.cart.admin_notes || '';
+          const statusSel = document.getElementById('ac-modal-status-select');
+          if (statusSel && data.cart.status) statusSel.value = data.cart.status;
+        }
+        window.toggleAbandonedCartActionPanel(null);
+        window.refreshDashboardAbandonedCarts();
+        if (document.getElementById('admin-sec-abandoned-carts')?.classList.contains('active')) {
+          window.loadAdminAbandonedCarts(currentAcPage);
+        }
+      } else {
+        showToast(data.message || 'Could not send recovery email.', 'danger');
+      }
+    } catch (err) {
+      console.error('sendAbandonedCartRecoveryEmail', err);
+      showToast('Network error sending recovery email.', 'danger');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.convertAbandonedCartToBooking = async function (event) {
+    event.preventDefault();
+    const id = document.getElementById('ac-modal-id')?.value;
+    if (!id) return;
+    const btn = document.getElementById('ac-conv-submit-btn');
+
+    const payload = {
+      customer_name: document.getElementById('ac-conv-name')?.value?.trim() || '',
+      customer_phone: document.getElementById('ac-conv-phone')?.value?.trim() || '',
+      customer_email: document.getElementById('ac-conv-email')?.value?.trim() || null,
+      from_city: document.getElementById('ac-conv-from-city')?.value?.trim() || '',
+      to_city: document.getElementById('ac-conv-to-city')?.value?.trim() || '',
+      pickup_location: document.getElementById('ac-conv-pickup')?.value?.trim() || '',
+      drop_location: document.getElementById('ac-conv-drop')?.value?.trim() || '',
+      departure_time: document.getElementById('ac-conv-departure')?.value?.trim() || null,
+      trip_type: document.getElementById('ac-conv-trip-type')?.value || 'oneway',
+      cab_type: document.getElementById('ac-conv-cab-type')?.value || 'sedan',
+      total_amount: Number(document.getElementById('ac-conv-total')?.value || 0),
+      payment_mode: document.getElementById('ac-conv-pay-mode')?.value || 'cash',
+      status: document.getElementById('ac-conv-status')?.value || 'Confirmed',
+      assigned_driver_id: document.getElementById('ac-conv-driver')?.value ? Number(document.getElementById('ac-conv-driver').value) : null,
+      notes: document.getElementById('ac-conv-notes')?.value?.trim() || null,
+    };
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts/${Number(id)}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Cart converted to booking!', 'success');
+        if (data.stats) updateAbandonedCartAdminStats(data.stats);
+        closeModal('admin-abandoned-cart-modal');
+        window.refreshDashboardAbandonedCarts();
+        if (document.getElementById('admin-sec-abandoned-carts')?.classList.contains('active')) {
+          window.loadAdminAbandonedCarts(currentAcPage);
+        }
+        if (typeof window.reloadAdminBookings === 'function') {
+          window.reloadAdminBookings();
+        }
+      } else {
+        showToast(data.message || 'Could not convert cart to booking.', 'danger');
+      }
+    } catch (err) {
+      console.error('convertAbandonedCartToBooking', err);
+      showToast('Network error converting cart.', 'danger');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.saveAbandonedCartAdminUpdate = async function (event) {
+    event.preventDefault();
+    const id = document.getElementById('ac-modal-id')?.value;
+    if (!id) return;
+    const status = document.getElementById('ac-modal-status-select')?.value;
+    const admin_notes = document.getElementById('ac-modal-notes')?.value || '';
+
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts/${Number(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ status, admin_notes }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Saved follow-up update.', 'success');
+        if (data.stats) updateAbandonedCartAdminStats(data.stats);
+        closeModal('admin-abandoned-cart-modal');
+        window.refreshDashboardAbandonedCarts();
+        if (document.getElementById('admin-sec-abandoned-carts')?.classList.contains('active')) {
+          window.loadAdminAbandonedCarts(currentAcPage);
+        }
+      } else {
+        showToast(data.message || 'Could not update abandoned cart.', 'danger');
+      }
+    } catch (err) {
+      console.error('saveAbandonedCartAdminUpdate', err);
+      showToast('Network error saving follow-up.', 'danger');
+    }
+  };
+
+  window.deleteAdminAbandonedCart = async function (id) {
+    if (!confirm('Delete this abandoned cart record?')) return;
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts/${Number(id)}`, {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json' },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast('Abandoned cart record deleted.', 'success');
+        if (data.stats) updateAbandonedCartAdminStats(data.stats);
+        window.refreshDashboardAbandonedCarts();
+        if (document.getElementById('admin-sec-abandoned-carts')?.classList.contains('active')) {
+          window.loadAdminAbandonedCarts(currentAcPage);
+        }
+      }
+    } catch (err) {
+      console.error('deleteAdminAbandonedCart', err);
+    }
+  };
+
+  window.deleteCurrentAbandonedCart = async function () {
+    const id = document.getElementById('ac-modal-id')?.value;
+    if (!id) return;
+    await window.deleteAdminAbandonedCart(Number(id));
+    closeModal('admin-abandoned-cart-modal');
+  };
+
+  window.clearAdminAbandonedCarts = async function (scope = 'dismissed') {
+    if (!confirm('Clear dismissed abandoned cart logs?')) return;
+    try {
+      const res = await fetch(`/api/admin/abandoned-carts?scope=${encodeURIComponent(scope)}`, {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json' },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Cleared logs.', 'success');
+        if (data.stats) updateAbandonedCartAdminStats(data.stats);
+        window.refreshDashboardAbandonedCarts();
+        window.loadAdminAbandonedCarts(1);
+      }
+    } catch (err) {
+      console.error('clearAdminAbandonedCarts', err);
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindCheckoutAbandonmentListeners);
+  } else {
+    bindCheckoutAbandonmentListeners();
   }
 })();
